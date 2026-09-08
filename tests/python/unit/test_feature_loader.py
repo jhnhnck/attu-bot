@@ -234,9 +234,20 @@ class TestBasePackage:
         assert len(names) == len(set(names))
 
     def test_load_bearing_entries_present(self):
-        """entries backing a real command, task, or route must never silently vanish;
-        'version' is excluded - its own inline comment marks it a deliberate stub"""
+        """entries backing a real task or route must never silently vanish;
+        'version' is excluded - its own inline comment marks it a deliberate stub.
+        'ping' is deliberately never here - see the comment above BASE_PACKAGE"""
         from nova_core.loader import BASE_PACKAGE
 
         names = {spec.name for spec in BASE_PACKAGE}
-        assert {'ping', 'db-backup', 'error-hook', 'bridge-health'} <= names
+        assert {'db-backup', 'error-hook', 'bridge-health'} <= names
+
+    def test_ping_not_in_base_package(self):
+        """/ping is registered synchronously before bot.run() in nova_core/client/__init__.py's
+        _register_core_commands(), not through this loader; see the comment above BASE_PACKAGE
+        for why (on_ready runs after pycord's connect-time command sync, too late for a
+        liveness check to ride along without racing that sync)"""
+        from nova_core.loader import BASE_PACKAGE
+
+        names = {spec.name for spec in BASE_PACKAGE}
+        assert 'ping' not in names

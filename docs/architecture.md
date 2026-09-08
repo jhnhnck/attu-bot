@@ -19,7 +19,7 @@ Entry point: `apps/bot/doom-bot.py` launches the Discord bot (pycord).
 
 | file | role |
 |---|---|
-| `__init__.py` | startup pipeline - `start_bot_loop()`, `_check_deps()`, `_load_event_handlers()`, `_register_core_commands()`, `_load_extensions()`; `/ping` registered here as an intentional exception to the extension pattern |
+| `__init__.py` | startup pipeline - `start_bot_loop()`, `_check_deps()`, `_load_event_handlers()`, `_register_core_commands()`, `_load_extensions()`; `/ping` registered here (not via `loader.py`) as it must be part of the first application-command sync at connect, before `on_ready` - it is the bot's own liveness check, must survive everything else being broken, and must not race pycord's connect-time auto-sync |
 | `core.py` | module-level singletons: `bot` (discord.Bot), `config` (NovaConfig), `db` (MongoStorage); leaf module - import always via `nova_core.client.core` |
 | `events.py` | bot event handlers (`on_ready`, `on_message`, `on_member_join`, `on_application_command_error`, `before_invoke`); `_shutdown()` helper |
 | `embeds.py` | `make_embed()` - standard embed builder with auto-theme color and timestamp |

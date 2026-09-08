@@ -4,9 +4,7 @@
 import importlib
 from collections import namedtuple
 from collections.abc import Callable
-from typing import cast
 
-import discord
 import structlog
 
 from nova_core.manifest import FeatureManifest
@@ -18,16 +16,11 @@ logger = structlog.stdlib.get_logger(__name__)
 
 BasePackageSpec = namedtuple('BasePackageSpec', ['name', 'tasks', 'setup'])
 
-
-def _register_ping_command(bot) -> None:
-    """add the top-level /ping slash command to the bot."""
-    from nova_core.client import command_ping
-
-    bot.add_application_command(cast('discord.ApplicationCommand', command_ping))
-
-
+# /ping is deliberately not here - it is registered synchronously before bot.run() in
+# nova_core/client/__init__.py's _register_core_commands(), not through this pipeline.
+# see the comment on _register_core_commands() for why: this loader only wires up after
+# connecting, and ping has to answer even when everything wired here is broken.
 BASE_PACKAGE: tuple[BasePackageSpec, ...] = (
-    BasePackageSpec(name='ping', tasks=[], setup=_register_ping_command),
     BasePackageSpec(name='version', tasks=[], setup=None),  # no implementation yet; nova-w3 fills in
     BasePackageSpec(name='db-backup', tasks=[db_backup_task], setup=None),
     BasePackageSpec(name='error-hook', tasks=[error_hook_task], setup=None),

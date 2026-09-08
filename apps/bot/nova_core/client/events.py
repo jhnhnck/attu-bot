@@ -125,9 +125,9 @@ async def _do_ready_init():  # ruff: ignore[too-many-statements] - ready init ha
         await _shutdown(exit_code=1)
         return
 
-    # startup sequence:
+    # startup sequence (/ping is registered earlier, before bot.run() - not part of this):
     #   1. init_database: db connection established
-    #   2. loader.load_base: base package tasks and commands wired (ping, version, db-backup, error-hook, reload-watcher, bridge-health)
+    #   2. loader.load_base: base package tasks and setup wired (version, db-backup, error-hook, bridge-health)
     #   3. loader.load_all: feature manifest pass; tasks, events, commands, docs/repos, migrations wired
     #   4. register_bot_tasks (shim): hardwired tasks remaining until w3 migrates each feature
     #   5. scheduler.start_all: all registered tasks begin running

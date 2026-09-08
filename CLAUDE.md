@@ -54,6 +54,7 @@ when operating as a sub-agent (spawned via the agent tool), assume other agents 
 - **`resvg` dependency**: the bot checks for `/usr/local/bin/resvg` at startup and exits if missing - it is bundled in the Docker image only
 - **`TEST_MODE` env var**: when set, the bot exits cleanly after reaching ready state without a 60-second restart delay; migrations are also skipped
 - **`wip/` directory**: excluded from all linting and type checks; use it for exploratory or in-progress work
+- **`/ping` registration**: `/ping` is the bot's own liveness check - it must be registered synchronously in `nova_core/client/__init__.py`'s `_register_core_commands()`, before `bot.run()` connects, never through the feature-loader pipeline (`loader.py`'s `load_base`/`load_all`, which only runs from `on_ready`). `on_ready` fires *after* pycord's gateway is already ready and after its own connect-time command sync; anything registered there rides a second, later sync, and if that one fails silently (pycord's default event error handling logs and moves on, it does not crash the bot), the command stays missing with nothing else visibly broken. moving ping into `BASE_PACKAGE` once already did this (fixed; see the comments on `_register_core_commands()` and `BASE_PACKAGE`) - don't repeat it, and don't add other startup-critical wiring to `on_ready` either without weighing the same risk
 
 ## personality
 

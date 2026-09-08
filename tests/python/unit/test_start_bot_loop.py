@@ -82,14 +82,12 @@ class TestStartBotLoopPipeline:
     """unit: start_bot_loop() pipeline steps are called in the correct order"""
 
     def test_happy_path_all_steps_called(self):
-        """startup pipeline fires: on_init, dep check, load handlers, load extensions, bot.run.
-        ping is no longer registered here; it is registered via load_base(BASE_PACKAGE) in _do_ready_init().
-        """
+        """startup pipeline fires: on_init, dep check, load handlers, register ping, load extensions, bot.run."""
         with (
             patch.object(nova_core.config, 'on_init') as mock_init,
             patch('shutil.which', return_value='/usr/bin/resvg'),
             patch('nova_core.client._load_event_handlers') as mock_handlers,
-            patch.object(nova_core.bot, 'add_application_command'),
+            patch.object(nova_core.bot, 'add_application_command') as mock_add_cmd,
             patch.object(nova_core.bot, 'load_extension'),
             patch.object(nova_core.bot, 'run') as mock_run,
         ):
@@ -97,6 +95,7 @@ class TestStartBotLoopPipeline:
 
             mock_init.assert_called_once()
             mock_handlers.assert_called_once()
+            mock_add_cmd.assert_called_once_with(nova_core.command_ping)
             mock_run.assert_called_once()
 
     def test_config_on_init_called_before_dep_check(self):
@@ -131,6 +130,26 @@ class TestStartBotLoopPipeline:
 
         assert call_order[0] == 'events'
         assert all(v == 'ext' for v in call_order[1:])
+
+    def test_ping_registered_before_extensions_and_run(self):
+        """/ping must be part of the first application-command sync at connect, so it has to be
+        added before bot.run() - and therefore before any extension load can fail and before
+        connecting at all. registering it later (e.g. from on_ready) races pycord's auto-sync
+        at on_connect, which deletes an already-registered /ping before the deferred add runs."""
+        call_order = []
+
+        with (
+            patch.object(nova_core.config, 'on_init'),
+            patch('shutil.which', return_value='/usr/bin/cmd'),
+            patch('nova_core.client._load_event_handlers'),
+            patch.object(nova_core.bot, 'add_application_command', side_effect=lambda _: call_order.append('ping')),
+            patch.object(nova_core.bot, 'load_extension', side_effect=lambda _: call_order.append('ext')),
+            patch.object(nova_core.bot, 'run', side_effect=lambda _: call_order.append('run')),
+        ):
+            nova_core.start_bot_loop()
+
+        assert call_order[0] == 'ping'
+        assert call_order[-1] == 'run'
 
     def test_bot_run_called_with_token(self):
         """bot.run() receives config.bot_token"""
@@ -288,18 +307,19 @@ class TestLoadExtensions:
 
 
 class TestRegisterCoreCommands:
-    """unit: _register_core_commands() is a no-op shim.
+    """unit: _register_core_commands() registers /ping synchronously, before bot.run().
 
-    ping is now registered via load_base(BASE_PACKAGE) in _do_ready_init(); this shim
-    remains as a placeholder for future top-level commands.
+    /ping is the bot's own liveness check; it must not go through the feature-loader
+    pipeline (loader.py's load_base/load_all), which only runs after connecting from
+    on_ready and can fail for reasons unrelated to whether the bot process is alive.
     """
 
-    def test_adds_no_commands(self):
-        """shim does not register any commands directly"""
+    def test_registers_ping(self):
+        """/ping is added directly"""
         with patch.object(nova_core.bot, 'add_application_command') as mock_add:
             nova_core._register_core_commands()
 
-        mock_add.assert_not_called()
+        mock_add.assert_called_once_with(nova_core.command_ping)
 
 
 # --- extensions_list ---

@@ -6,6 +6,7 @@ import logging
 import pkgutil
 import shutil
 import sys
+from typing import cast
 
 import discord
 import structlog
@@ -42,6 +43,12 @@ logger.info('initializing')
 
 # message-style wants an imperative fragment; /ping and /pong are third person and
 # matched word-for-word on purpose
+#
+# /ping is the bot's own liveness check, so it must be registered synchronously here,
+# in this file, before bot.run() connects (see _register_core_commands()) - not through
+# the feature-loader pipeline (loader.py's load_base/load_all), which only runs after
+# connecting and can fail on things unrelated to whether the bot process is alive (db,
+# config, other features). it answers even when everything else is broken.
 @discord.slash_command(name='ping', description='pings you')
 async def command_ping(ctx: ApplicationContext):
     latency_ms = round(ctx.bot.latency * 1000)
@@ -91,9 +98,16 @@ def _load_event_handlers():
 def _register_core_commands():
     """register top-level slash commands that are not part of any extension.
 
-    ping is now registered via load_base(BASE_PACKAGE) in _do_ready_init(); this shim
-    remains for test compatibility and any future top-level commands added before nova-w3.
+    runs before bot.run() so /ping is part of the very first application-command sync at
+    connect, not a second one issued later from on_ready. registering it there instead
+    (as tried in 9d9bc68) raced pycord's auto-sync at on_connect: that sync fires before
+    the deferred registration ever runs, sees /ping missing locally, and deletes it from
+    discord outright (delete_existing=True is the sync_commands() default); recovery then
+    depended on a later resync succeeding, with nothing surfacing it when that resync
+    failed. don't move ping's registration into loader.py/BASE_PACKAGE.
     """
+    logger.info('loading commands')
+    bot.add_application_command(cast('discord.ApplicationCommand', command_ping))
 
 
 def _load_extensions():
