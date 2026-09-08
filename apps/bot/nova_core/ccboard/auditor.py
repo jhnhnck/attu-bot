@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """nova_core.ccboard.auditor | discovery / reconciliation / orphan-cleanup task.
 
-design notes (see notes/features/ccboard.md for the full correctness invariants):
+design notes (see docs/features/ccboard.md for the full correctness invariants):
   * every mutating pass takes ccboard.get_lock(message_id) just like the
     watcher and manager
   * any bot-initiated reaction removal goes through the watcher's
@@ -61,7 +61,7 @@ def _get_bot():
 
 
 async def _fetch_discord_message(guild_id: int, channel_id: int, message_id: int) -> discord.Message | None:
-    """fetch one discord message; return None on any expected failure mode"""
+    """fetch one discord message; return None on any expected failure mode."""
     from nova_core.client.core import bot
 
     try:
@@ -182,7 +182,7 @@ def _classify_existing_match(
     db_row: ReactionDocument,
     weights_updated_at: int,
 ) -> None:
-    """one user is in both live and db: place them in to_replace, to_recount, or matching"""
+    """one user is in both live and db: place them in to_replace, to_recount, or matching."""
     if db_row.emoji_str == live_row.emoji_str and db_row.is_super == live_row.is_super:
         if _is_stale(db_row, weights_updated_at):
             diff.to_recount.append(db_row)
@@ -248,7 +248,7 @@ def _compute_diff(
 
 
 def _summarize_diff(diff: _ReconcileDiff, *, partial: bool, dry_run: bool, message_id: int) -> str:
-    """compact one-line summary for the slash-command response"""
+    """compact one-line summary for the slash-command response."""
     parts = [
         f'msg={message_id}',
         f'add={len(diff.to_add)}',
@@ -266,7 +266,7 @@ def _summarize_diff(diff: _ReconcileDiff, *, partial: bool, dry_run: bool, messa
 
 
 def _diff_details(diff: _ReconcileDiff, *, partial: bool) -> dict:
-    """structured details suitable for logs and PassResult.details"""
+    """structured details suitable for logs and PassResult.details."""
     return {
         'add': len(diff.to_add),
         'replace': len(diff.to_replace),

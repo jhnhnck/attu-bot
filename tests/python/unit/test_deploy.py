@@ -158,9 +158,6 @@ class TestCheckContainerHealth:
         assert problems == ['?: state=dead']
 
 
-# --- abort ---
-
-
 # --- pyproject.toml version bump regex ---
 
 

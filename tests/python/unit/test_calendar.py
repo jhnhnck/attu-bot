@@ -254,7 +254,7 @@ class TestFormatYearLine:
 
 # --- haracalnde_date() ---
 #
-# Epoch: time=1704067200 (2024-01-01 00:00 utc), year=1, length=14, rollover=17:00 utc
+# epoch: time=1704067200 (2024-01-01 00:00 utc), year=1, length=14, rollover=17:00 utc
 # epoch_at_rollover = 1704128400 (Jan 1 2024 17:00 utc)
 # year1_span: start=1704128400, end=1705338000 (Jan 15 17:00 utc)
 # year2_span: start=1705338000, end=1706547600 (Jan 29 17:00 utc)

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""nova_core.eggs.repositories | mongodb repositories for the eggs feature."""
+"""nova_core.eggs.repositories | MongoDB repositories for the eggs feature."""
 
 from pymongo import ASCENDING
 from pymongo.asynchronous.database import AsyncDatabase
@@ -8,7 +8,7 @@ from nova_core.eggs.documents import EggDocument, EggUserDocument
 
 
 class EggRepository:
-    """Repository for egg collection documents"""
+    """repository for egg collection documents."""
 
     COLLECTION = 'eggs'
 
@@ -33,7 +33,7 @@ class EggRepository:
         return None
 
     async def get_oldest_ready(self, guild_id: int, user_id: int) -> EggDocument | None:
-        """Fetch the oldest unhatched egg that is ready to hatch"""
+        """fetch the oldest unhatched egg that is ready to hatch."""
         import time
 
         doc = await self.db[self.COLLECTION].find_one(
@@ -46,7 +46,7 @@ class EggRepository:
         return None
 
     async def get_next_unhatched(self, guild_id: int, user_id: int) -> EggDocument | None:
-        """Fetch the next unhatched egg (soonest hatches_at)"""
+        """fetch the next unhatched egg (soonest hatches_at)."""
         doc = await self.db[self.COLLECTION].find_one(
             {'guild_id': guild_id, 'user_id': user_id, 'hatched': False},
             sort=[('hatches_at', ASCENDING)],
@@ -69,11 +69,11 @@ class EggRepository:
         )
 
     async def count_hatched(self) -> int:
-        """Return total count of hatched eggs across all guilds"""
+        """return total count of hatched eggs across all guilds."""
         return await self.db[self.COLLECTION].count_documents({'hatched': True})
 
     async def get_user_egg_stats(self, guild_id: int, user_id: int) -> 'tuple[int, int, dict[str, int]]':
-        """Return (total_collected, total_hatched, unique_results_per_rarity) in one query.
+        """return (total_collected, total_hatched, unique_results_per_rarity) in one query.
 
         unique_results_per_rarity maps rarity -> count of distinct creature emojis hatched.
         """
@@ -95,7 +95,7 @@ class EggRepository:
         return total_collected, total_hatched, {r: len(s) for r, s in seen.items()}
 
     async def leaderboard_most_hatched(self, guild_id: int, limit: int = 10) -> list[dict]:
-        """Return top users by total hatched egg count for a guild"""
+        """return top users by total hatched egg count for a guild."""
         pipeline = [
             {'$match': {'guild_id': guild_id, 'hatched': True}},
             {'$group': {'_id': '$user_id', 'total': {'$sum': 1}}},
@@ -106,7 +106,7 @@ class EggRepository:
         return await cursor.to_list(length=None)
 
     async def leaderboard_most_unique(self, guild_id: int, limit: int = 10) -> list[dict]:
-        """Return top users by count of distinct hatched creature types for a guild"""
+        """return top users by count of distinct hatched creature types for a guild."""
         pipeline = [
             {'$match': {'guild_id': guild_id, 'hatched': True, 'result': {'$ne': None}}},
             {'$group': {'_id': {'user_id': '$user_id', 'result': '$result'}}},
@@ -124,7 +124,7 @@ class EggRepository:
         )
 
     async def get_oldest_unhatched_by_rarity(self, guild_id: int, user_id: int, rarity: str) -> 'EggDocument | None':
-        """Fetch the oldest unhatched egg of a specific rarity for a user"""
+        """fetch the oldest unhatched egg of a specific rarity for a user."""
         doc = await self.db[self.COLLECTION].find_one(
             {'guild_id': guild_id, 'user_id': user_id, 'hatched': False, 'rarity': rarity},
             sort=[('hatches_at', ASCENDING)],
@@ -135,7 +135,7 @@ class EggRepository:
         return None
 
     async def get_oldest_hatched_by_result(self, guild_id: int, user_id: int, result: str) -> 'EggDocument | None':
-        """Fetch the oldest hatched egg with a specific result emoji for a user"""
+        """fetch the oldest hatched egg with a specific result emoji for a user."""
         doc = await self.db[self.COLLECTION].find_one(
             {'guild_id': guild_id, 'user_id': user_id, 'hatched': True, 'result': result},
             sort=[('collected_at', ASCENDING)],
@@ -146,7 +146,7 @@ class EggRepository:
         return None
 
     async def list_unhatched(self, guild_id: int, user_id: int) -> 'list[EggDocument]':
-        """Return all unhatched eggs for a user, sorted by hatches_at ascending"""
+        """return all unhatched eggs for a user, sorted by hatches_at ascending."""
         cursor = self.db[self.COLLECTION].find(
             {'guild_id': guild_id, 'user_id': user_id, 'hatched': False},
             sort=[('hatches_at', ASCENDING)],
@@ -158,7 +158,7 @@ class EggRepository:
         return docs
 
     async def list_hatched(self, guild_id: int, user_id: int) -> 'list[EggDocument]':
-        """Return all hatched eggs for a user, sorted by collected_at ascending"""
+        """return all hatched eggs for a user, sorted by collected_at ascending."""
         cursor = self.db[self.COLLECTION].find(
             {'guild_id': guild_id, 'user_id': user_id, 'hatched': True},
             sort=[('collected_at', ASCENDING)],
@@ -171,7 +171,7 @@ class EggRepository:
 
 
 class EggUserRepository:
-    """Repository for per-user egg state documents"""
+    """repository for per-user egg state documents."""
 
     COLLECTION = 'egg_users'
 
@@ -206,7 +206,7 @@ class EggUserRepository:
         )
 
     async def list_all(self, guild_id: int) -> list[EggUserDocument]:
-        """Return all egg user documents for a guild"""
+        """return all egg user documents for a guild."""
         cursor = self.db[self.COLLECTION].find({'guild_id': guild_id})
         docs = []
         async for doc in cursor:

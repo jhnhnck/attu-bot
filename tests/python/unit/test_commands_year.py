@@ -28,15 +28,13 @@ class TestYearCheckCommand:
         from nova_core.client.calendar import AttuYearSpan
         from nova_core.commands.year import year_check
 
-        # Mock get_year_span to return a completed year
         mock_span_obj = AttuYearSpan(
             start_time=1704067200,  # 2024-01-01
             end_time=1705276800,  # 2024-01-15
             duration=14,
         )
 
-        # Current year is 2, so year 1 is prior
-        # Also need to patch Year.get to avoid database access
+        # current year is 2, so year 1 is prior; Year.get is patched to avoid database access
         with patch('nova_core.commands.year.get_year_span', new_callable=AsyncMock, return_value=mock_span_obj), patch('nova_core.commands.year.get_year_status', return_value=(7, 2)), patch('nova_core.client.years.Year.get', new_callable=AsyncMock, return_value=None):
             await year_check(mock_ctx, year=1)
 
@@ -87,7 +85,7 @@ class TestYearCheckCommand:
 
         mock_ctx.respond.assert_called_once()
         response = mock_ctx._responses[0]['args'][0]
-        # Should show "Advancing to Year 2 PC" but not "Happy New Year!" (not at boundary)
+        # should show "Advancing to Year 2 PC" but not "Happy New Year!" (not at boundary)
         assert 'Advancing to 2 PC' in response
         assert 'Happy New Year!' not in response
 
@@ -188,12 +186,11 @@ class TestYearSearchCommand:
         from nova_core.commands.year import year_search
 
         cfg = make_guild()
-        # Add some channels to config
         cfg.channels.lore_channels = [100, 200]
         cfg.channels.canon_channels = [300]
         cfg.channels.meta_chat = 400
 
-        # Mock the channels - need to properly set the name attribute
+        # need to properly set the name attribute, which a bare MagicMock() won't have
         def mock_get_channel(cid):
             mock = MagicMock()
             mock.name = f'channel-{cid}'
@@ -259,13 +256,11 @@ class TestYearLinkCommand:
         cfg = make_guild()
         cfg.channels.lore_channels = [test_guild + 100]
 
-        # Mock channel
         mock_channel = MagicMock()
         mock_channel.id = test_guild + 100
         mock_channel.type = ChannelType.text
         mock_ctx.guild.get_channel_or_thread = MagicMock(return_value=mock_channel)
 
-        # Mock find_marker_link
         with patch('nova_core.commands.year.find_marker_link') as mock_find:
             mock_find.return_value = 'https://discord.com/channels/123/456/789'
 
@@ -286,7 +281,6 @@ class TestYearLinkCommand:
         cfg = make_guild()
         cfg.channels.lore_channels = [test_guild + 100]
 
-        # Mock channel
         mock_channel = MagicMock()
         mock_channel.id = test_guild + 100
         mock_channel.type = ChannelType.text
@@ -338,7 +332,7 @@ class TestYearLinkCommand:
         cfg = make_guild()
         cfg.channels.lore_channels = [test_guild + 100]
 
-        # Mock channel that's NOT in lore channels
+        # deliberately not in lore_channels above
         mock_channel = MagicMock()
         mock_channel.id = test_guild + 999
         mock_channel.type = ChannelType.text
@@ -361,7 +355,6 @@ class TestYearLinkCommand:
         cfg = make_guild()
         cfg.channels.lore_channels = [test_guild + 100]
 
-        # Mock voice channel
         mock_channel = MagicMock()
         mock_channel.id = test_guild + 100
         mock_channel.type = ChannelType.voice

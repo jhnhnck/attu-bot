@@ -17,7 +17,7 @@ from nova_core.starboard.repositories import StarboardRepository
 
 logger = structlog.stdlib.get_logger(__name__)
 
-# module-level singleton seeded by database/__init__.py
+# module-level singleton; wired by nova_core.starboard.init_repos()
 _starboard_repo: StarboardRepository | None = None
 
 # per-message locks to serialize reaction processing and prevent concurrent races
@@ -44,7 +44,7 @@ def _get_repo() -> StarboardRepository:
     return _starboard_repo
 
 
-# --- Helpers ---
+# --- helpers ---
 
 
 def _parse_color(hex_str: str) -> int:
@@ -185,7 +185,7 @@ def dominant_color(
     fallback: int | None = None,
     super_reactions: dict[str, list[int]] | None = None,
 ) -> int:
-    """return the color for the emoji with the highest weighted reaction count"""
+    """return the color for the emoji with the highest weighted reaction count."""
     from nova_core.client.util import theme_color
 
     super_reactions = super_reactions or {}
@@ -202,7 +202,7 @@ def build_content(
     emoji_colors: dict[str, str],
     super_reactions: dict[str, list[int]] | None = None,
 ) -> str:
-    """build the starboard message content string - e.g. '⭐ **4** | 🌟 **1.5** | https://...'"""
+    """build the starboard message content string - e.g. '⭐ **4** | 🌟 **1.5** | https://...'."""
     super_reactions = super_reactions or {}
     parts = []
     # all configured emojis with any reaction (normal or super), sorted by weighted count desc
@@ -239,14 +239,14 @@ def parse_starboard_content(content: str) -> tuple[dict[str, int], str | None]:
 
 
 def parse_jump_url(url: str) -> tuple[int, int, int] | None:
-    """extract (guild_id, channel_id, message_id) from a discord jump url, or None"""
+    """extract (guild_id, channel_id, message_id) from a discord jump url, or None."""
     m = _JUMP_URL_RE.match(url)
     if m:
         return int(m.group(1)), int(m.group(2)), int(m.group(3))
     return None
 
 
-# --- Embed Builder ---
+# --- embed builder ---
 
 
 async def build_embeds(  # noqa: PLR0912, PLR0915 - embed assembly requires handling many optional message content types
@@ -341,7 +341,7 @@ async def build_embeds(  # noqa: PLR0912, PLR0915 - embed assembly requires hand
 
 
 def _is_image(attachment: dict) -> bool:
-    """return True if the attachment is an image or otherwise looks like one"""
+    """return True if the attachment is an image or otherwise looks like one."""
     url = attachment.get('url')
     if not url:
         return False
@@ -351,7 +351,7 @@ def _is_image(attachment: dict) -> bool:
     return _looks_like_image_url(url)
 
 
-# --- Reaction Processing ---
+# --- reaction processing ---
 
 
 async def _remove_reaction_from_discord(channel_id: int, message_id: int, user_id: int, emoji_str: str) -> None:

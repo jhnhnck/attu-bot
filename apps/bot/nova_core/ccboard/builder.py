@@ -54,13 +54,13 @@ def _jump_url(snapshot: MessageDocument) -> str:
 
 
 def _is_voice_attachment(attachment: dict) -> bool:
-    """detect a discord voice memo attachment by content type"""
+    """detect a discord voice memo attachment by content type."""
     ct = attachment.get('content_type', '')
     return ct.startswith('audio/')
 
 
 def _looks_like_gif_embed(stored: dict) -> bool:
-    """return True if the stored embed represents a gif/gifv link preview"""
+    """return True if the stored embed represents a gif/gifv link preview."""
     url = (stored.get('url') or '').lower()
     if any(host in url for host in _GIF_HOST_HINTS):
         return True
@@ -69,7 +69,7 @@ def _looks_like_gif_embed(stored: dict) -> bool:
 
 
 def _resolve_gif_url(stored: dict) -> str | None:
-    """prefer the actual gif/video url over the png preview proxy discord substitutes"""
+    """prefer the actual gif/video url over the png preview proxy discord substitutes."""
     video = stored.get('video_url')
     if video:
         return video
@@ -83,7 +83,7 @@ def _resolve_gif_url(stored: dict) -> str | None:
 
 
 def rule_base(entry: BoardEntryDocument, config: GuildCCBoard, state: _State) -> _State:
-    """seed the main embed with author, timestamp, jump url, and color"""
+    """seed the main embed with author, timestamp, jump url, and color."""
     snapshot = entry.snapshot
     state.jump_url = _jump_url(snapshot)
     color_hex = config.positive_color if entry.net_points > 0 else config.negative_color
@@ -148,7 +148,7 @@ def rule_reply_context(entry: BoardEntryDocument, config: GuildCCBoard, state: _
 
 
 def rule_text_content(entry: BoardEntryDocument, config: GuildCCBoard, state: _State) -> _State:
-    """copy the snapshot text into the main embed description"""
+    """copy the snapshot text into the main embed description."""
     text = entry.snapshot.content.text
     if text:
         state.main_embed.description = text
@@ -222,7 +222,7 @@ def rule_link_previews(entry: BoardEntryDocument, config: GuildCCBoard, state: _
 
 
 def rule_sticker(entry: BoardEntryDocument, config: GuildCCBoard, state: _State) -> _State:
-    """surface sticker-only messages using the cdn url as the image"""
+    """surface sticker-only messages using the cdn url as the image."""
     content = entry.snapshot.content
     if not content.sticker_urls:
         return state
@@ -237,7 +237,7 @@ def rule_sticker(entry: BoardEntryDocument, config: GuildCCBoard, state: _State)
 
 
 def rule_voice_memo(entry: BoardEntryDocument, config: GuildCCBoard, state: _State) -> _State:
-    """recognise voice memos and replace the empty preview with a notice"""
+    """recognize voice memos and replace the empty preview with a notice."""
     attachments = entry.snapshot.content.attachments
     if not attachments:
         return state
@@ -254,7 +254,7 @@ def rule_voice_memo(entry: BoardEntryDocument, config: GuildCCBoard, state: _Sta
 
 
 def rule_gif(entry: BoardEntryDocument, config: GuildCCBoard, state: _State) -> _State:
-    """hoist gif/gifv embeds to use the actual gif url instead of the png proxy"""
+    """hoist gif/gifv embeds to use the actual gif url instead of the png proxy."""
     stored_list = entry.snapshot.content.embeds
     for stored in stored_list:
         if not _looks_like_gif_embed(stored):
@@ -270,7 +270,7 @@ def rule_gif(entry: BoardEntryDocument, config: GuildCCBoard, state: _State) -> 
 
 
 def rule_forwarded(entry: BoardEntryDocument, config: GuildCCBoard, state: _State) -> _State:
-    """tag forwarded messages with a footer marker"""
+    """tag forwarded messages with a footer marker."""
     if entry.snapshot.content.forwarded:
         state.main_embed.set_footer(text='forwarded message')
     return state

@@ -79,9 +79,7 @@ def _reset(cfg, *, test_mode: bool = True):
     cfg._events['ready'].clear()
 
 
-# ============================================================
-# Bot ready path (_do_ready_init)
-# ============================================================
+# --- bot ready path (_do_ready_init) ---
 
 
 class TestBotReadyPath:

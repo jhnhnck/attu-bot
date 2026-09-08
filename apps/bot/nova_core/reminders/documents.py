@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict
 
 
 class ReminderDocument(BaseModel):
-    """MongoDB document for a scheduled in-universe date reminder"""
+    """MongoDB document for a scheduled in-universe date reminder."""
 
     model_config = ConfigDict(extra='ignore')
 

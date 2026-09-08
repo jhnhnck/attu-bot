@@ -128,7 +128,7 @@ class StarboardRepository:
         return await self._sync_totals(message_id)
 
     async def remove_reaction(self, message_id: int, emoji: str, user_id: int) -> StarredMessageDocument | None:
-        """remove a user from the normal reaction list; returns the updated doc or None if not found"""
+        """remove a user from the normal reaction list; returns the updated doc or None if not found."""
         if '.' in emoji:
             logger.warn(f'starboard: rejected emoji with dot in name: {emoji!r}')
             return None
@@ -145,7 +145,7 @@ class StarboardRepository:
         return await self._sync_totals(message_id)
 
     async def remove_super_reaction(self, message_id: int, emoji: str, user_id: int) -> StarredMessageDocument | None:
-        """remove a user from the super reaction list; returns the updated doc or None if not found"""
+        """remove a user from the super reaction list; returns the updated doc or None if not found."""
         if '.' in emoji:
             logger.warn(f'starboard: rejected emoji with dot in name: {emoji!r}')
             return None
@@ -193,7 +193,7 @@ class StarboardRepository:
         return await self._sync_totals(message_id)
 
     async def set_starboard_message(self, message_id: int, starboard_message_id: int | None):
-        """link or unlink a starboard channel post to this document"""
+        """link or unlink a starboard channel post to this document."""
         result = await self.db[self.COLLECTION].update_one(
             {'message_id': message_id},
             {'$set': {'starboard_message_id': starboard_message_id}},
@@ -202,19 +202,19 @@ class StarboardRepository:
             logger.warn(f'starboard: set_starboard_message matched 0 docs for message_id {message_id}')
 
     async def set_reply_created(self, message_id: int):
-        """mark that a reply post has been sent for an uneditable predecessor post"""
+        """mark that a reply post has been sent for an uneditable predecessor post."""
         await self.db[self.COLLECTION].update_one(
             {'message_id': message_id},
             {'$set': {'reply_created': True}},
         )
 
     async def delete(self, message_id: int) -> bool:
-        """delete a starred message document by message_id; returns True if a document was deleted"""
+        """delete a starred message document by message_id; returns True if a document was deleted."""
         result = await self.db[self.COLLECTION].delete_one({'message_id': message_id})
         return result.deleted_count > 0
 
     async def get_random(self, guild_id: int, min_total: int, max_total: int | None = None) -> StarredMessageDocument | None:
-        """return a random document matching the total_reactions range using $sample"""
+        """return a random document matching the total_reactions range using $sample."""
         match: dict = {'guild_id': guild_id, 'total_reactions': {'$gte': min_total}}
         if max_total is not None:
             match['total_reactions']['$lte'] = max_total
@@ -227,7 +227,7 @@ class StarboardRepository:
         return None
 
     async def leaderboard_most_stars(self, guild_id: int, limit: int = 10) -> list[dict]:
-        """top users by total stars received (sum of all reaction list lengths on their messages)"""
+        """top users by total stars received (sum of all reaction list lengths on their messages)."""
         pipeline = [
             {'$match': {'guild_id': guild_id}},
             {'$project': {'author_id': 1, 'reactions_arr': {'$objectToArray': '$reactions'}}},
@@ -241,7 +241,7 @@ class StarboardRepository:
         return await cursor.to_list(length=limit)
 
     async def leaderboard_most_starred(self, guild_id: int, limit: int = 10) -> list[dict]:
-        """top users by number of messages that reached the starboard"""
+        """top users by number of messages that reached the starboard."""
         pipeline = [
             {'$match': {'guild_id': guild_id, 'starboard_message_id': {'$ne': None}}},
             {'$group': {'_id': '$author_id', 'starred_messages': {'$sum': 1}}},
@@ -252,7 +252,7 @@ class StarboardRepository:
         return await cursor.to_list(length=limit)
 
     async def leaderboard_most_given(self, guild_id: int, limit: int = 10) -> list[dict]:
-        """top users by total stars given across all emojis"""
+        """top users by total stars given across all emojis."""
         pipeline = [
             {'$match': {'guild_id': guild_id}},
             {'$project': {'reactions_arr': {'$objectToArray': '$reactions'}}},
@@ -266,11 +266,11 @@ class StarboardRepository:
         return await cursor.to_list(length=limit)
 
     async def total_for_guild(self, guild_id: int) -> int:
-        """count of all starred message documents for a guild"""
+        """count of all starred message documents for a guild."""
         return await self.db[self.COLLECTION].count_documents({'guild_id': guild_id})
 
     async def sum_reactions_for_guild(self, guild_id: int) -> int:
-        """sum of total_reactions across all documents for a guild"""
+        """sum of total_reactions across all documents for a guild."""
         pipeline = [
             {'$match': {'guild_id': guild_id}},
             {'$group': {'_id': None, 'total': {'$sum': '$total_reactions'}}},
@@ -285,14 +285,14 @@ class StarboardRepository:
         return [StarredMessageDocument(**{k: v for k, v in doc.items() if k != '_id'}) for doc in docs]
 
     async def mark_source_deleted(self, message_id: int) -> None:
-        """mark a starred doc's source message as deleted so backfill skips it"""
+        """mark a starred doc's source message as deleted so backfill skips it."""
         await self.db[self.COLLECTION].update_one(
             {'message_id': message_id},
             {'$set': {'source_deleted': True}},
         )
 
     async def get_all_pending(self, guild_id: int) -> list[StarredMessageDocument]:
-        """return starred docs that have not yet been posted to the starboard channel"""
+        """return starred docs that have not yet been posted to the starboard channel."""
         cursor = self.db[self.COLLECTION].find({'guild_id': guild_id, 'starboard_message_id': None, 'source_deleted': {'$ne': True}})
         docs = await cursor.to_list(length=None)
         return [StarredMessageDocument(**{k: v for k, v in doc.items() if k != '_id'}) for doc in docs]

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""tests.python.integration.test_attu_logging_contract | phase-0 invariants for attu_logging.configure()."""
+"""tests.python.integration.test_attu_logging_contract | contract invariants for attu_logging.configure()."""
 
 import io
 import logging
@@ -20,9 +20,7 @@ _LEVEL_PREFIX_RE = re.compile(r'^\[(trace|alert|debug|info|warning|error|critica
 _ANSI_RE = re.compile(r'\x1b\[[0-9;]*[a-zA-Z]')
 
 
-# ============================================================
-# R1 - configure-vs-import timing
-# ============================================================
+# --- R1 - configure-vs-import timing ---
 
 
 class TestConfigureRanBeforeStructlogBindings:
@@ -57,9 +55,7 @@ class TestConfigureRanBeforeStructlogBindings:
         assert 'add_log_level' in proc_names, f'add_log_level missing from processor chain: {proc_names!r}'
 
 
-# ============================================================
-# R3 - configure() idempotency
-# ============================================================
+# --- R3 - configure() idempotency ---
 
 
 class TestConfigureIdempotent:
@@ -87,9 +83,7 @@ class TestConfigureIdempotent:
         assert sys.stderr in streams, 'no _attu_owned handler points at stderr'
 
 
-# ============================================================
-# R4 - library-noise pinning
-# ============================================================
+# --- R4 - library-noise pinning ---
 
 
 class TestLibraryNoisePins:
@@ -111,9 +105,7 @@ class TestLibraryNoisePins:
         assert actual == expected, f'discord.http level: expected {logging.getLevelName(expected)}, got {logging.getLevelName(actual)} (DEBUG env set: {"DEBUG" in os.environ})'
 
 
-# ============================================================
-# Rendered record shape - pin the contract the container-logs skill relies on
-# ============================================================
+# --- rendered record shape - pin the contract the container-logs skill relies on ---
 
 
 class TestRenderedRecordShape:
@@ -147,9 +139,7 @@ class TestRenderedRecordShape:
         assert _LEVEL_PREFIX_RE.search(stripped), f'rendered record does not match the container-logs grep contract: {stripped!r}'
 
 
-# ============================================================
-# shared-models logger via configure path
-# ============================================================
+# --- shared-models logger via configure path ---
 
 
 class TestSharedModelsLoggerPath:

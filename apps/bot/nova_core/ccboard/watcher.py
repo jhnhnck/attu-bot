@@ -330,8 +330,8 @@ async def handle_reaction_add(  # noqa: PLR0911 - early returns mirror the 10-st
 ) -> None:
     """process a raw_reaction_add event for a configured ccboard emoji.
 
-    follows the 10-step flow in notes/plans/ccboard.md: redirect resolution, snapshot
-    backfill, self-star auto-remove, one-vote enforcement, upsert, recompute.
+    follows the 10-step flow: redirect resolution, snapshot backfill, self-star
+    auto-remove, one-vote enforcement, upsert, recompute.
     """
     try:
         guild_cfg = config.guild(guild_id)

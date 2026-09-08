@@ -24,10 +24,10 @@ logger = structlog.stdlib.get_logger(__name__)
 
 
 async def _try_init_indexes(repo: object, label: str, timeout_sec: float = 90.0) -> None:
-    """Call repo.init_indexes(), logging a warning instead of raising on failure.
+    """call repo.init_indexes(), logging a warning instead of raising on failure.
 
     FerretDB/DocumentDB builds RUM indexes non-concurrently and can block for minutes
-    on large collections. This lets the bot start while indexes finish in the background.
+    on large collections; this lets the bot start while indexes finish in the background.
     """
     try:
         await asyncio.wait_for(repo.init_indexes(), timeout=timeout_sec)  # type: ignore[union-attr]
@@ -55,11 +55,11 @@ def _wire_repos(
 
 
 async def init_database(url: str, name: str):
-    """Connect to MongoDB and initialize all repository indexes.
+    """connect to MongoDB and initialize all repository indexes.
 
-    Args:
-        url: MongoDB connection URL
-        name: Database name
+    args:
+        url: MongoDB connection url
+        name: database name
     """
     from nova_core.client.core import config, db
 

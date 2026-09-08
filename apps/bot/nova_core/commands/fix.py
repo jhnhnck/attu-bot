@@ -121,7 +121,7 @@ async def job_reconcile_guild(guild_id: int, status_msg: discord.Message | None 
     await _safe_edit(status_msg, summary)
 
 
-# --- Extension Def ---
+# --- extension def ---
 
 
 def setup(bot: Bot):

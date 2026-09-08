@@ -16,7 +16,7 @@ from nova_core.config import UnauthorizedGuild
 
 logger = structlog.stdlib.get_logger(__name__)
 
-# --- Marker Commands ---
+# --- marker commands ---
 
 marker_group = SlashCommandGroup('marker', default_member_permissions=Permissions.all(), description='manage year markers (admin only)')
 
@@ -113,7 +113,7 @@ async def marker_clear(ctx: ApplicationContext, year: int, channel: discord.Text
         await ctx.respond(f"there's no marker for {year} PC in {channel.mention}", ephemeral=True)
 
 
-# --- Extension Def ---
+# --- extension def ---
 
 
 def setup(bot: Bot):

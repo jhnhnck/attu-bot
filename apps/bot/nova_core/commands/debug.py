@@ -69,7 +69,7 @@ async def command_version(ctx: ApplicationContext):
     await ctx.respond(embed=embed)
 
 
-# --- Extension Def ---
+# --- extension def ---
 
 
 def setup(bot: Bot):

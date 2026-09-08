@@ -15,7 +15,7 @@ from nova_core.client.util import format_message_link, is_bot_owner
 
 logger = structlog.stdlib.get_logger(__name__)
 
-# --- Query Commands ---
+# --- query commands ---
 
 query_group = SlashCommandGroup('query', default_member_permissions=Permissions.all(), description='search for specific messages (admin only)')
 
@@ -48,7 +48,7 @@ async def query_pins(ctx: ApplicationContext, channel: discord.TextChannel):
             await ctx.channel.send(f'##{format_year_line(year)}\n' + '\n'.join(pins))
 
 
-# --- Extension Def ---
+# --- extension def ---
 
 
 def setup(bot: Bot):

@@ -22,11 +22,11 @@ _give_filter_choices = ['hatched', 'unhatched']
 _give_page_size = 24
 
 
-# --- Views ---
+# --- views ---
 
 
 def _offer_text(from_mention: str, to_mention: str, egg: EggDocument, egg_jump_url: str) -> str:
-    """Build the public offer message content."""
+    """build the public offer message content."""
     if egg.hatched:
         creature = egg.result or '?'
         content = f'{from_mention} wants to give {to_mention} a {creature}. accept?'
@@ -41,7 +41,7 @@ def _offer_text(from_mention: str, to_mention: str, egg: EggDocument, egg_jump_u
 
 
 class EggGiftOfferView(discord.ui.View):
-    """Public offer message with Accept/Decline buttons for egg gifting."""
+    """public offer message with accept/decline buttons for egg gifting."""
 
     def __init__(self, egg: EggDocument, from_id: int, from_mention: str, to_id: int, to_mention: str, to_display: str, guild_id: int):
         super().__init__(timeout=3600)
@@ -90,7 +90,7 @@ class EggGiftOfferView(discord.ui.View):
 
 
 class _EggSelectMenu(discord.ui.Select):
-    """Select menu populated with a user's unique eggs for gifting."""
+    """select menu populated with a user's unique eggs for gifting."""
 
     def __init__(self, all_options: list[discord.SelectOption], offset: int, from_id: int, from_mention: str, to_id: int, to_mention: str, to_display: str, guild_id: int):
         self.all_options = all_options
@@ -146,14 +146,14 @@ class _EggSelectMenu(discord.ui.Select):
 
 
 class EggSelectView(discord.ui.View):
-    """Ephemeral view wrapping _EggSelectMenu."""
+    """ephemeral view wrapping _EggSelectMenu."""
 
     def __init__(self, all_options: list[discord.SelectOption], offset: int, from_id: int, from_mention: str, to_id: int, to_mention: str, to_display: str, guild_id: int):
         super().__init__(timeout=120)
         self.add_item(_EggSelectMenu(all_options, offset, from_id, from_mention, to_id, to_mention, to_display, guild_id))
 
 
-# --- Commands ---
+# --- commands ---
 
 
 @discord.slash_command(name='egg', description='collect an egg')
@@ -351,7 +351,7 @@ async def eggs_leaderboard_collected(ctx: ApplicationContext):
     await ctx.respond(embed=embed)
 
 
-# --- Extension Def ---
+# --- extension def ---
 
 
 def setup(bot: Bot):

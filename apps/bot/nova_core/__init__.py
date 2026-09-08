@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """nova_core | package metadata."""
 
-# --- Metadata ---
+# --- metadata ---
 
 __title__ = 'AttuBot'
 __author__ = 'jhnhnck'

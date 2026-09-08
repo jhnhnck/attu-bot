@@ -20,7 +20,7 @@ logger = structlog.stdlib.get_logger(__name__)
 
 _MESSAGE_LINK_RE = re.compile(r'https://discord\.com/channels/(\d+)/(\d+)/(\d+)')
 
-# --- Link Commands ---
+# --- link commands ---
 
 link_group = SlashCommandGroup('link', description='family tree links')
 family_group = link_group.create_subgroup('family', description='register and view FamilyEcho family trees')
@@ -162,7 +162,7 @@ async def family_upload(ctx: ApplicationContext, name: str, file: discord.Attach
     await ctx.respond(f'registered family **{name.strip()}**; use `/link family view name:{name.strip()}` to get a viewer link')
 
 
-# --- Extension Def ---
+# --- extension def ---
 
 
 def setup(bot: Bot):

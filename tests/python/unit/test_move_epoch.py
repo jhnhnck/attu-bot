@@ -20,7 +20,6 @@ class TestMoveEpochYearUpdates:
         guild_id = 1234567890
         current_year = 5
 
-        # Mock Year.get to return an existing year
         existing_year = make_year(guild=guild_id, year=current_year, start_time=1700000000, notes='')
 
         with (
@@ -34,7 +33,6 @@ class TestMoveEpochYearUpdates:
             mock_status.return_value = (150, current_year)  # 150 elapsed days
             mock_span.return_value = MagicMock(start_time=1700000000, end_time=1710000000, duration=365)
 
-            # Mock config
             mock_guild_config = MagicMock()
             mock_guild_config.epoch.paused = False
             mock_guild_config.epoch.year = current_year
@@ -46,13 +44,12 @@ class TestMoveEpochYearUpdates:
             mock_config.primary.return_value = mock_guild_config
             mock_config.get_guild_by_role.return_value.id = guild_id
 
-            # Call move_epoch with a longer length (extend scenario)
+            # extend scenario: longer length than the current elapsed span
             await move_epoch(400)
 
-            # Verify Year.get was called
             mock_get.assert_called_once_with(guild_id, current_year)
 
-            # Verify update was called with a note
+            # verify update was called with a note
             mock_update.assert_called_once()
             call_kwargs = mock_update.call_args[1]
             assert 'notes' in call_kwargs
@@ -89,10 +86,9 @@ class TestMoveEpochYearUpdates:
             mock_config.primary.return_value = mock_guild_config
             mock_config.get_guild_by_role.return_value.id = guild_id
 
-            # Call move_epoch with a shorter length (shorten scenario - new length < elapsed)
+            # shorten scenario: new length < elapsed
             await move_epoch(100)
 
-            # Verify update was called with a note
             mock_update.assert_called_once()
             call_kwargs = mock_update.call_args[1]
             assert 'notes' in call_kwargs
@@ -117,7 +113,7 @@ class TestMoveEpochYearUpdates:
             mock_span.return_value = MagicMock(start_time=1700000000, end_time=1731456000, duration=365)
 
             mock_guild_config = MagicMock()
-            mock_guild_config.epoch.paused = True  # Paused state
+            mock_guild_config.epoch.paused = True  # paused state
             mock_guild_config.epoch.year = current_year
             mock_guild_config.epoch.time = 1700000000
             mock_guild_config.epoch.length = 365
@@ -127,10 +123,8 @@ class TestMoveEpochYearUpdates:
             mock_config.primary.return_value = mock_guild_config
             mock_config.get_guild_by_role.return_value.id = guild_id
 
-            # Call move_epoch to resume
             await move_epoch(365)
 
-            # Verify update was called with a note
             mock_update.assert_called_once()
             call_kwargs = mock_update.call_args[1]
             assert 'notes' in call_kwargs
@@ -143,7 +137,7 @@ class TestMoveEpochYearUpdates:
         guild_id = 1234567890
         current_year = 5
 
-        # Year already has a note from previous change
+        # year already has a note from previous change
         existing_year = make_year(
             guild=guild_id,
             year=current_year,
@@ -173,17 +167,16 @@ class TestMoveEpochYearUpdates:
             mock_config.primary.return_value = mock_guild_config
             mock_config.get_guild_by_role.return_value.id = guild_id
 
-            # Call move_epoch
             await move_epoch(400)
 
-            # Verify the note was appended, not replaced
+            # verify the note was appended, not replaced
             mock_update.assert_called_once()
             call_kwargs = mock_update.call_args[1]
             assert 'notes' in call_kwargs
             notes = call_kwargs['notes']
             assert 'Previous change note' in notes
             assert 'epoch extended' in notes
-            assert '\n' in notes  # Notes should be on separate lines
+            assert '\n' in notes  # notes should be on separate lines
 
     @pytest.mark.asyncio
     @freeze_time('2024-06-15 12:00:00')
@@ -193,7 +186,7 @@ class TestMoveEpochYearUpdates:
         current_year = 5
 
         with patch('nova_core.client.years.Year.get', new_callable=AsyncMock) as mock_get, patch('nova_core.client.calendar.get_year_status') as mock_status, patch('nova_core.client.calendar.get_year_span', new_callable=AsyncMock) as mock_span, patch('nova_core.client.calendar.config') as mock_config:
-            mock_get.return_value = None  # No Year record exists
+            mock_get.return_value = None  # no Year record exists
             mock_status.return_value = (150, current_year)
             mock_span.return_value = MagicMock(start_time=1700000000, end_time=1731456000, duration=365)
 
@@ -208,8 +201,8 @@ class TestMoveEpochYearUpdates:
             mock_config.primary.return_value = mock_guild_config
             mock_config.get_guild_by_role.return_value.id = guild_id
 
-            # Should not raise an exception
+            # should not raise an exception
             await move_epoch(400)
 
-            # Verify Year.get was called but nothing else failed
+            # Year.get was still called; nothing else failed either
             mock_get.assert_called_once_with(guild_id, current_year)

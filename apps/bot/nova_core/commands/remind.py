@@ -142,7 +142,7 @@ async def remind_cancel(ctx: ApplicationContext, reminder_id: str):
     await ctx.respond(f'reminder for **{date_str}** cancelled')
 
 
-# --- Extension Def ---
+# --- extension def ---
 
 
 def setup(bot: Bot):

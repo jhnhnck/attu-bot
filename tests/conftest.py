@@ -334,7 +334,7 @@ def mock_db():
     Example:
         def test_something(mock_db):
             with patch('nova_core.client.core.db.get_db', return_value=mock_db):
-                # Your test code
+                # your test code
                 pass
     """
     return MagicMock()
@@ -349,7 +349,7 @@ def mock_db_and_repos():
 
     Example:
         def test_something(mock_db_and_repos):
-            # Database is mocked and repos are reset
+            # database is mocked and repos are reset
             pass
     """
     mock_database = MagicMock()
@@ -407,7 +407,7 @@ def mock_all_repos():
         async def test_rollover(mock_all_repos):
             mock_all_repos['year'].get_latest = AsyncMock(return_value=year_doc)
             mock_all_repos['marker'].get = AsyncMock(return_value=marker_doc)
-            # Test code using both repos
+            # test code using both repos
     """
     year_repo = AsyncMock()
     marker_repo = AsyncMock()

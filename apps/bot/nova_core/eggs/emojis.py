@@ -11,7 +11,7 @@ logger = structlog.stdlib.get_logger(__name__)
 
 
 async def render_egg(rarity: str) -> bytes:
-    """Render the egg SVG for the given rarity to PNG bytes."""
+    """render the egg SVG for the given rarity to PNG bytes."""
     from pathlib import Path
 
     from nova_core.client.core import config
@@ -27,9 +27,9 @@ _progress_segments = ['left_full', 'left_empty', 'none_full', 'none_empty', 'rig
 
 
 async def ensure_egg_emojis(guild: discord.Guild) -> dict[str, discord.Emoji]:
-    """Ensure all five rarity egg emojis exist on guild; create any that are missing.
+    """ensure all five rarity egg emojis exist on guild; create any that are missing.
 
-    Returns a mapping of rarity -> Emoji.
+    returns a mapping of rarity -> Emoji.
     """
     from nova_core.client.core import config
 
@@ -52,10 +52,10 @@ async def ensure_egg_emojis(guild: discord.Guild) -> dict[str, discord.Emoji]:
 
 
 async def ensure_progress_emojis(guild: discord.Guild) -> dict[str, discord.Emoji]:
-    """Ensure all 6 progress bar emojis exist on guild; create any missing.
+    """ensure all 6 progress bar emojis exist on guild; create any missing.
 
-    Returns mapping of segment_key -> Emoji.
-    Keys: left_full, left_empty, none_full, none_empty, right_full, right_empty.
+    returns mapping of segment_key -> Emoji.
+    keys: left_full, left_empty, none_full, none_empty, right_full, right_empty.
     """
     from pathlib import Path
 
@@ -81,10 +81,10 @@ async def ensure_progress_emojis(guild: discord.Guild) -> dict[str, discord.Emoj
 
 
 def render_progress_bar(filled: int, total: int, segments: int = 10) -> str:
-    """Render a Discord emoji progress bar string.
+    """render a discord emoji progress bar string.
 
     segments = total bar width (1 left cap + middles + 1 right cap).
-    Falls back to unicode blocks if progress_emojis not configured.
+    falls back to unicode blocks if progress_emojis not configured.
     """
     from nova_core.client.core import config
 

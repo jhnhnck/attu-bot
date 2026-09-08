@@ -28,11 +28,11 @@ def _get_repo() -> ReminderRepository:
     return _reminder_repo
 
 
-# --- Helpers ---
+# --- helpers ---
 
 
 def format_attu_date(reminder: ReminderDocument) -> str:
-    """Format a reminder's target date as a human-readable haracalnde date string."""
+    """format a reminder's target date as a human-readable haracalnde date string."""
     if reminder.attu_month is None:
         return f'{reminder.attu_year} PC'
     if reminder.attu_day is None:
@@ -41,9 +41,9 @@ def format_attu_date(reminder: ReminderDocument) -> str:
 
 
 async def compute_fire_time(reminder: ReminderDocument) -> datetime | None:
-    """Convert a reminder's haracalnde date to a real-world datetime.
+    """convert a reminder's haracalnde date to a real-world datetime.
 
-    Returns None if the fire time cannot be computed (paused or unauthorized guild).
+    returns None if the fire time cannot be computed (paused or unauthorized guild).
     """
     try:
         cfg = config.guild(reminder.guild_id)
@@ -71,7 +71,7 @@ async def compute_fire_time(reminder: ReminderDocument) -> datetime | None:
 
 
 async def _deliver_reminder(reminder: ReminderDocument) -> None:
-    """Send the reminder notification in the original channel, falling back to meta_chat."""
+    """send the reminder notification in the original channel, falling back to meta_chat."""
     guild = bot.get_guild(reminder.guild_id)
     if guild is None:
         logger.warning(f'reminder {reminder.reminder_id}: guild {reminder.guild_id} not found')
@@ -107,13 +107,13 @@ async def _deliver_reminder(reminder: ReminderDocument) -> None:
         logger.exception(f'reminder {reminder.reminder_id}: failed to send')
 
 
-# --- Task ---
+# --- task ---
 
 
 class ReminderTask(BaseTask):
-    """Wakes up at the exact time of the next pending reminder and delivers it.
+    """wakes up at the exact time of the next pending reminder and delivers it.
 
-    Uses dynamic scheduling via next_run() - sleeps until the earliest fire time
+    uses dynamic scheduling via next_run() - sleeps until the earliest fire time
     across all unfired reminders rather than polling on a fixed interval.
     """
 
@@ -125,7 +125,7 @@ class ReminderTask(BaseTask):
         await bot.wait_until_ready()
 
     async def next_run(self) -> datetime | None:
-        """Return the earliest real-world fire time across all unfired reminders."""
+        """return the earliest real-world fire time across all unfired reminders."""
         repo = _get_repo()
         reminders = await repo.list_all_unfired()
 
@@ -155,7 +155,7 @@ class ReminderTask(BaseTask):
 
     @webhook_logging(scope=logger)
     async def run(self) -> None:
-        """Fire any overdue reminders."""
+        """fire any overdue reminders."""
         repo = _get_repo()
         reminders = await repo.list_all_unfired()
         now_ts = int(datetime.now().astimezone().timestamp())

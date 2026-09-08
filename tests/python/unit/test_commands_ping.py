@@ -43,7 +43,6 @@ class TestPongCommand:
         from nova_core.commands.debug import command_pong
 
         ctx = mock_ctx_factory(user_id=999, is_owner=True)
-        # Mock config.is_owner to return True
         with patch('nova_core.commands.debug.config.is_owner', return_value=True):
             await command_pong(ctx)
 
@@ -62,10 +61,8 @@ class TestPongCommand:
 
         ctx = mock_ctx_factory(user_id=888, is_owner=False)
 
-        # Create a mock scheduler with an add_job method
         mock_scheduler = MagicMock()
 
-        # Mock config.is_owner to return False and the tasks module scheduler
         with patch('nova_core.commands.debug.config.is_owner', return_value=False), patch.object(tasks_module, 'scheduler', mock_scheduler):
             await command_pong(ctx)
 
@@ -74,7 +71,6 @@ class TestPongCommand:
         assert 'Ping!' in response
         assert '<:rockball:1308981475114225694>' in response
 
-        # Verify a background task was created
         mock_scheduler.add_job.assert_called_once()
         call_args = mock_scheduler.add_job.call_args
-        assert 'PongTask' in call_args[0][1]  # task name contains 'PongTask'
+        assert 'PongTask' in call_args[0][1]

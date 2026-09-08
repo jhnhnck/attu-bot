@@ -42,7 +42,7 @@ def _get_view_repo() -> 'WikiViewRepository':
 
 
 def build_wiki_embed(summary: PageSummary, site_info: SiteInfo) -> tuple[discord.Embed, str]:
-    """build a discord embed representing a wiki page summary; returns (embed, page_url)"""
+    """build a discord embed representing a wiki page summary; returns (embed, page_url)."""
     key = summary.title.replace(' ', '_')
     url = site_info.page_url(key)
 
@@ -62,7 +62,7 @@ def build_wiki_embed(summary: PageSummary, site_info: SiteInfo) -> tuple[discord
 
 
 class WikiLinkView(discord.ui.View):
-    """simple view with a single link button to open a wiki page"""
+    """simple view with a single link button to open a wiki page."""
 
     def __init__(self, url: str):
         super().__init__(timeout=None)
@@ -70,7 +70,7 @@ class WikiLinkView(discord.ui.View):
 
 
 class WikiLookupView(discord.ui.View):
-    """paginated view for cycling through wiki search results - persistent across reboots"""
+    """paginated view for cycling through wiki search results - persistent across reboots."""
 
     def __init__(self, message_id: int, invoker_user_id: int, pages: list[SearchResult], site_info: SiteInfo, initial_embed: discord.Embed, initial_url: str, current_index: int = 0):
         super().__init__(timeout=None)
@@ -84,7 +84,7 @@ class WikiLookupView(discord.ui.View):
         self._build_buttons()
 
     def _build_buttons(self) -> None:
-        """clear and rebuild buttons for the current state"""
+        """clear and rebuild buttons for the current state."""
         self.clear_items()
 
         # link button is always first
@@ -119,13 +119,13 @@ class WikiLookupView(discord.ui.View):
         return True
 
     async def cleanup(self) -> None:
-        """remove from db and disable buttons"""
+        """remove from db and disable buttons."""
         with contextlib.suppress(Exception):
             await _get_view_repo().delete(self._message_id)
         self.disable_all_items()
 
     async def _fetch_and_update(self, interaction: discord.Interaction) -> None:
-        """fetch the summary for the current index and update the message"""
+        """fetch the summary for the current index and update the message."""
         await interaction.response.defer()
         wiki = get_wiki()
         page = self._pages[self._index]
@@ -158,7 +158,7 @@ class WikiLookupView(discord.ui.View):
 
 logger = structlog.stdlib.get_logger(__name__)
 
-# --- Wiki Commands ---
+# --- wiki commands ---
 
 wiki_group = SlashCommandGroup('wiki', description='search and manage the wiki')
 
@@ -243,7 +243,7 @@ async def wiki_lookup(ctx: ApplicationContext, query: str):
         bot.add_view(view, message_id=message_id)
 
 
-# --- Wiki Admin Commands ---
+# --- wiki admin commands ---
 
 
 @wiki_group.command(name='block', description='block a user from editing the wiki (admin only)')
@@ -268,7 +268,7 @@ async def wiki_block(ctx: ApplicationContext, user: str, reason: str):
         await attu_logging.webhook.send_to_webhook(Exception(f'wiki.admin.block() failed for user "{user}" after 3 retries'))
 
 
-# --- Extension Def ---
+# --- extension def ---
 
 
 def setup(bot: Bot):

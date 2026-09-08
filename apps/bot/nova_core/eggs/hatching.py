@@ -29,7 +29,7 @@ _PRESENCE_DEBOUNCE_SECONDS: float = 15.0
 
 
 def _egg_emoji_str(rarity: str) -> str:
-    """Return the formatted custom emoji string for a rarity, or the key as fallback."""
+    """return the formatted custom emoji string for a rarity, or the key as fallback."""
     emoji_id = config.theme.egg_emojis.get(rarity)
     if emoji_id:
         return f'<:{rarity}_egg:{emoji_id}>'
@@ -37,9 +37,9 @@ def _egg_emoji_str(rarity: str) -> str:
 
 
 async def get_or_create_user_thread(guild_id: int, user_id: int, username: str, user_doc: EggUserDocument | None = None) -> discord.Thread | None:
-    """Retrieve the egg thread for a user, creating it if it doesn't exist yet.
+    """retrieve the egg thread for a user, creating it if it doesn't exist yet.
 
-    Returns None if the eggs channel is not configured (channels.eggs == 0 or channel not in cache).
+    returns None if the eggs channel is not configured (channels.eggs == 0 or channel not in cache).
     """
     if user_doc is None:
         user_doc = await _egg_user_repo.get(guild_id, user_id)
@@ -80,11 +80,11 @@ async def get_or_create_user_thread(guild_id: int, user_id: int, username: str, 
 
 
 async def collect_egg(guild_id: int, user_id: int, username: str) -> tuple[str, float | None]:
-    """Collect an egg for a user.
+    """collect an egg for a user.
 
-    Returns (jump_url, None) on success.
-    Returns ('cooldown', ready_at) when the user is still on cooldown (ready_at is a unix timestamp).
-    Returns ('no_channel', None) when the eggs channel is not configured.
+    returns (jump_url, None) on success.
+    returns ('cooldown', ready_at) when the user is still on cooldown (ready_at is a unix timestamp).
+    returns ('no_channel', None) when the eggs channel is not configured.
     """
     cooldown = config.hatch.tuning.collect_cooldown_seconds
     now = int(time.time())
@@ -131,7 +131,7 @@ async def collect_egg(guild_id: int, user_id: int, username: str) -> tuple[str, 
 
 
 async def run_hatch_animation(message: discord.Message | discord.PartialMessage, result: str, rarity: str) -> None:
-    """Run the three-stage hatch animation on a thread message."""
+    """run the three-stage hatch animation on a thread message."""
     wait_time = random.randint(config.hatch.tuning.animation_wait_min, config.hatch.tuning.animation_wait_max)
     await asyncio.sleep(wait_time)
     await message.edit(content='💢')
@@ -150,12 +150,12 @@ async def run_hatch_animation(message: discord.Message | discord.PartialMessage,
 
 
 async def hatch_egg(guild_id: int, user_id: int) -> tuple[str, float | None]:
-    """Hatch the oldest ready egg for a user.
+    """hatch the oldest ready egg for a user.
 
-    Returns (jump_url, None) when a hatch was triggered.
-    Returns ('cooldown', ready_at) when the user is on hatch cooldown.
-    Returns ('', next_hatches_at) when no egg is ready yet.
-    Returns ('no_eggs', None) when the user has no eggs at all.
+    returns (jump_url, None) when a hatch was triggered.
+    returns ('cooldown', ready_at) when the user is on hatch cooldown.
+    returns ('', next_hatches_at) when no egg is ready yet.
+    returns ('no_eggs', None) when the user has no eggs at all.
     """
     cooldown = config.hatch.tuning.hatch_cooldown_seconds
     if cooldown > 0:
@@ -204,10 +204,10 @@ async def hatch_egg(guild_id: int, user_id: int) -> tuple[str, float | None]:
 
 
 async def transfer_egg(guild_id: int, egg_id: str, from_user_id: int, to_user_id: int, to_username: str) -> str:
-    """Transfer an egg from one user to another. Returns the jump_url of the new message.
+    """transfer an egg from one user to another. returns the jump_url of the new message.
 
-    Deletes the original thread message and reposts the egg in the recipient's thread.
-    Raises ValueError if the egg is not found or not owned by from_user_id.
+    deletes the original thread message and reposts the egg in the recipient's thread.
+    raises ValueError if the egg is not found or not owned by from_user_id.
     """
     egg = await _egg_repo.get(egg_id)
     if egg is None or egg.user_id != from_user_id or egg.guild_id != guild_id:

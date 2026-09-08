@@ -21,7 +21,7 @@ BasePackageSpec = namedtuple('BasePackageSpec', ['name', 'tasks', 'setup'])
 # see the comment on _register_core_commands() for why: this loader only wires up after
 # connecting, and ping has to answer even when everything wired here is broken.
 BASE_PACKAGE: tuple[BasePackageSpec, ...] = (
-    BasePackageSpec(name='version', tasks=[], setup=None),  # no implementation yet; nova-w3 fills in
+    BasePackageSpec(name='version', tasks=[], setup=None),  # version info is served by GET /bridge/ops/info/version in bridge/router.py; no task or setup needed here
     BasePackageSpec(name='db-backup', tasks=[db_backup_task], setup=None),
     BasePackageSpec(name='error-hook', tasks=[error_hook_task], setup=None),
     BasePackageSpec(name='bridge-health', tasks=[], setup=None),  # HTTP GET /bridge/health in bridge/router.py; wired by FastAPI decorator at import time

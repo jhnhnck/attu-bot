@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """tests.python.unit.test_feature_manifest | type-checked fixture for FeatureManifest.
 
-instantiates a full ccboard-shaped manifest (from notes/nova-core.md) with mock classes
-to validate field types before nova-w3 declares real manifests.
+instantiates a full ccboard-shaped manifest with mock classes to validate field types
+without importing the real feature.
 """
 
 import pytest

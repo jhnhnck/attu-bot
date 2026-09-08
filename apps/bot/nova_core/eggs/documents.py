@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-"""nova_core.eggs.documents | mongodb document models for the eggs feature."""
+"""nova_core.eggs.documents | MongoDB document models for the eggs feature."""
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
 
 class EggDocument(BaseModel):
-    """MongoDB document for a collected egg"""
+    """MongoDB document for a collected egg."""
 
     model_config = ConfigDict(extra='ignore')
 
@@ -26,7 +26,7 @@ class EggDocument(BaseModel):
 
 
 class EggUserDocument(BaseModel):
-    """MongoDB document tracking per-user egg state"""
+    """MongoDB document tracking per-user egg state."""
 
     model_config = ConfigDict(extra='ignore')
 

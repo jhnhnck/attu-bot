@@ -55,7 +55,7 @@ def _starboard_enabled(guild_id: int) -> bool:
         return True
 
 
-# --- Manifest event handlers ---
+# --- manifest event handlers ---
 # registered via bot.add_listener() by FeatureContext._wire_event_handlers().
 # guild_id guard is required; handlers also check sb.channel_id and sb.emojis internally.
 

@@ -168,7 +168,7 @@ async def haracalnde_date(timestamp: int, guild: int | None = None) -> str:
     return f'{day}-{month} {era}'
 
 
-# TODO: Shouldn't this be on the guild object
+# TODO: shouldn't this be on the guild object
 async def move_epoch(length: int, guild: int | None = None):
     from nova_core.client.years import Year
 
@@ -208,7 +208,7 @@ async def move_epoch(length: int, guild: int | None = None):
     await cfg.set_year_length(length)
     logger.info(f'[{cfg!s}] epoch set: {cfg.epoch.year} PC at <t:{cfg.epoch.time}:f>, length {cfg.epoch.length} days')
 
-    # Update the current Year record with epoch change note
+    # update the current Year record with epoch change note
     current_year_record = await Year.get(guild_id, current_year)
     if current_year_record:
         existing_notes = current_year_record.notes

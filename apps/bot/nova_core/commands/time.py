@@ -13,7 +13,7 @@ from nova_core.tasks import nova_year_task, scheduler
 
 logger = structlog.stdlib.get_logger(__name__)
 
-# --- Time Commands ---
+# --- time commands ---
 
 time_group = SlashCommandGroup('time', default_member_permissions=Permissions.all(), description='control the passage of time (admin only)')
 
@@ -64,7 +64,7 @@ async def time_dilate(ctx: ApplicationContext, days):
         await ctx.respond(f'time set to **{guild.epoch.length} days per year**; epoch at **{guild.epoch.year} PC** (<t:{guild.epoch.time}:f>)')
 
 
-# --- Extension Def ---
+# --- extension def ---
 
 
 def setup(bot: Bot):

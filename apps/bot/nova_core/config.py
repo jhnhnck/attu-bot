@@ -29,7 +29,7 @@ def _version_gte(version: str, minimum: str) -> bool:
 # config object double for this file to avoid import loop
 _config: 'NovaConfig'
 
-# --- Components ---
+# --- components ---
 
 
 class RawConfig(TypedDict):
@@ -72,7 +72,7 @@ class BotTheme(BaseModel):
         await _config.config_repo.save_theme(self)
 
 
-# NOTE: API Keys stored in .toml file
+# NOTE: API keys stored in .toml file
 class WikiAuth(BaseModel):
     key: str
     page: str
@@ -94,11 +94,11 @@ class GuildChannels(BaseModel):
 
 
 class GuildEpoch(BaseModel):
-    time: int = 0  # TODO: Can we unify all stored dates under one class?
+    time: int = 0  # TODO: can we unify all stored dates under one class?
     year: int = 1
     length: int = 14
     paused: bool = True
-    rollover_minutes: int = 1020  # Minutes since midnight (17:00 = 17*60 = 1020)
+    rollover_minutes: int = 1020  # minutes since midnight (17:00 = 17*60 = 1020)
 
     @model_validator(mode='before')
     @classmethod
@@ -113,7 +113,7 @@ class GuildEpoch(BaseModel):
         return data
 
     def get_rollover_time(self) -> datetime.time:
-        """Get rollover time as datetime.time object with timezone"""
+        """get rollover time as a datetime.time object with timezone."""
         hours = self.rollover_minutes // 60
         minutes = self.rollover_minutes % 60
         return datetime.time(hours, minutes, tzinfo=_config.timezone)
@@ -245,7 +245,7 @@ class NovaConfigRepr(TypedDict):
     wiki: WikiAuth
 
 
-# --- Exceptions ---
+# --- exceptions ---
 
 
 class ConfigLoadError(Exception):
@@ -260,7 +260,7 @@ class UnauthorizedGuild(Exception):
         super().__init__(self.message)
 
 
-# --- Config Class ---
+# --- config class ---
 
 
 class NovaConfig:
@@ -505,7 +505,7 @@ class NovaConfig:
         logger.debug('fetching guild names')
 
         async def _fetch_guild_name(guild_id: int) -> tuple[int, str | None]:
-            """Fetch guild name from bot cache, falling back to API if not cached"""
+            """fetch guild name from bot cache, falling back to API if not cached."""
             guild_obj = bot.get_guild(guild_id)
             if guild_obj is None:
                 try:
@@ -559,10 +559,10 @@ class NovaConfig:
         return user in self.owner_ids
 
     async def load_globals(self):
-        """Reload system config from database (for runtime updates only)
+        """reload system config from database (for runtime updates only).
 
-        Note: During startup, system config is loaded directly in on_load() to avoid
-        redundant database queries. This method is only used for runtime reloads.
+        NOTE: during startup, system config is loaded directly in on_load() to avoid
+        redundant database queries; this method is only used for runtime reloads.
         """
         system = await self.config_repo.get_system()
         if system:

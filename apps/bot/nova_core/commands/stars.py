@@ -405,7 +405,7 @@ async def stars_most_given(ctx: ApplicationContext):
     await _leaderboard_embed(ctx, rows, 'total_given', 'stars given', 'Most Stars Given')
 
 
-# --- Extension Def ---
+# --- extension def ---
 
 
 def setup(bot: Bot):

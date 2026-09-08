@@ -18,7 +18,7 @@ from nova_core.client.years import Year
 
 logger = structlog.stdlib.get_logger(__name__)
 
-# --- Year Commands ---
+# --- year commands ---
 
 year_group = SlashCommandGroup('year', description='look up current, past and future years')
 
@@ -140,7 +140,7 @@ async def year_link(ctx: ApplicationContext, year: int, channel: TextChannel | N
         await ctx.respond(f'{year} PC: {link}')
 
 
-# --- Extension Def ---
+# --- extension def ---
 
 
 def setup(bot: Bot):

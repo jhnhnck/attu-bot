@@ -8,7 +8,7 @@ from nova_core.reminders.documents import ReminderDocument
 
 
 class ReminderRepository:
-    """Repository for scheduled in-universe date reminders"""
+    """repository for scheduled in-universe date reminders."""
 
     COLLECTION = 'reminders'
 
@@ -35,7 +35,7 @@ class ReminderRepository:
         return None
 
     async def get_by_prefix(self, prefix: str, guild_id: int, user_id: int) -> ReminderDocument | None:
-        """Fetch a reminder by id prefix (first 8 chars), scoped to guild + user"""
+        """fetch a reminder by id prefix (first 8 chars), scoped to guild + user."""
         import re
 
         pattern = f'^{re.escape(prefix)}'
@@ -50,14 +50,14 @@ class ReminderRepository:
         return None
 
     async def update_message_id(self, reminder_id: str, message_id: int) -> None:
-        """Store the bot response message id for jump URL construction"""
+        """store the bot response message id for jump URL construction."""
         await self.db[self.COLLECTION].update_one(
             {'reminder_id': reminder_id},
             {'$set': {'message_id': message_id}},
         )
 
     async def list_active_for_user(self, guild_id: int, user_id: int) -> list[ReminderDocument]:
-        """Return all unfired reminders for a user in a guild, sorted by target date"""
+        """return all unfired reminders for a user in a guild, sorted by target date."""
         cursor = self.db[self.COLLECTION].find(
             {'guild_id': guild_id, 'user_id': user_id, 'fired': False},
             sort=[('attu_year', ASCENDING), ('attu_month', ASCENDING), ('attu_day', ASCENDING)],
@@ -66,7 +66,7 @@ class ReminderRepository:
         return [ReminderDocument(**{k: v for k, v in d.items() if k != '_id'}) for d in docs]
 
     async def list_all_unfired(self) -> list[ReminderDocument]:
-        """Return all unfired reminders across all guilds"""
+        """return all unfired reminders across all guilds."""
         docs = await self.db[self.COLLECTION].find({'fired': False}).to_list(None)
         return [ReminderDocument(**{k: v for k, v in d.items() if k != '_id'}) for d in docs]
 
@@ -77,6 +77,6 @@ class ReminderRepository:
         )
 
     async def delete(self, reminder_id: str) -> bool:
-        """Delete a reminder; returns True if a document was deleted"""
+        """delete a reminder; returns True if a document was deleted."""
         result = await self.db[self.COLLECTION].delete_one({'reminder_id': reminder_id})
         return result.deleted_count > 0

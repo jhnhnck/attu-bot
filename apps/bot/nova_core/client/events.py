@@ -129,7 +129,7 @@ async def _do_ready_init():  # ruff: ignore[too-many-statements] - ready init ha
     #   1. init_database: db connection established
     #   2. loader.load_base: base package tasks and setup wired (version, db-backup, error-hook, bridge-health)
     #   3. loader.load_all: feature manifest pass; tasks, events, commands, docs/repos, migrations wired
-    #   4. register_bot_tasks (shim): hardwired tasks remaining until w3 migrates each feature
+    #   4. register_bot_tasks (shim): registers tasks not yet wired through the feature manifest system
     #   5. scheduler.start_all: all registered tasks begin running
     try:
         from nova_core.client.core import db
