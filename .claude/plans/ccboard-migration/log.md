@@ -21,3 +21,5 @@ completion checklist
 - local scope only - yes. no production backup, Discord calls, deployment, push or real guild conversion
 
 phase 1 still needs an isolated restored copy, controlled guild and permission for Discord interactions. track backup evidence and live results independently. discovery and recount are bounded manual operations. no guarantee of full recovery.
+
+phase 0 committed as 68f3d78. verified ancestry on local trunk with git merge-base --is-ancestor. no remote landing or operator run.
