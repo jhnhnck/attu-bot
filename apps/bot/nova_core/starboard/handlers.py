@@ -456,7 +456,7 @@ async def backfill_message_reactions(message: discord.Message, guild_id: int, *,
         return
 
     sb = guild_config.starboard
-    if not sb.channel_id or not sb.emojis:
+    if not sb.enabled or not sb.channel_id or not sb.emojis:
         return
 
     # don't process reactions on the starboard channel itself (unless called from recheck)

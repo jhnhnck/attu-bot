@@ -424,7 +424,7 @@ class AuditorTask(BaseTask):
             return PassResult(kind='reconcile_entry', dry_run=dry_run, summary='Failed: ccboard.emojis is empty; configure weights first')
 
         entry = await ccboard._entry_repo.get(message_id)
-        if entry is None:
+        if entry is None or entry.guild_id != guild_id:
             return PassResult(kind='reconcile_entry', dry_run=dry_run, summary=f'Failed: no ccboard entry for message {message_id}')
 
         lock = ccboard.get_lock(message_id)

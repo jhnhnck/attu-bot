@@ -101,6 +101,7 @@ def test_select_guild_success():
         if url.endswith('/roles'):
             return _resp(roles)
         raise AssertionError(f'unexpected url: {url}')
+
     client = MagicMock()
     client.request.side_effect = _side
 
@@ -137,6 +138,7 @@ def test_select_guild_channels_error_returns_false():
         if url.endswith('/channels'):
             return _resp({'detail': 'not found'}, status=404)
         raise AssertionError(f'unexpected url: {url}')
+
     client = MagicMock()
     client.request.side_effect = _side
 
@@ -170,6 +172,7 @@ def test_select_guild_sets_all_state():
         if url.endswith('/roles'):
             return _resp(roles)
         raise AssertionError(f'unexpected url: {url}')
+
     client = MagicMock()
     client.request.side_effect = _side
 
@@ -205,6 +208,7 @@ def test_refresh_updates_state():
         if url.endswith('/roles'):
             return _resp(new_roles)
         raise AssertionError(f'unexpected url: {url}')
+
     client = MagicMock()
     client.request.side_effect = _side
 
@@ -241,6 +245,7 @@ def test_refresh_preserves_current_guild():
         if url.endswith('/roles'):
             return _resp([])
         raise AssertionError(f'unexpected url: {url}')
+
     client = MagicMock()
     client.request.side_effect = _side
 
@@ -317,3 +322,21 @@ def test_require_guild_true_when_set():
     session.current_guild = {'id': '111', 'name': 'Test Guild', 'slug': 'test-guild', 'role': 'primary'}
     result = session.require_guild()
     assert result is True
+
+
+@pytest.mark.parametrize('operation', ['convert', 'recover'])
+@pytest.mark.parametrize(('args', 'dry_run'), [('', True), (' --confirm', False)])
+def test_ccboard_explicit_confirmation(operation, args, dry_run):
+    from nova_admin import AdminCmd
+
+    session = _session()
+    client = MagicMock()
+    client.request.return_value = _resp({'summary': 'done', 'stats': {'entries_processed': 2}})
+    shell = AdminCmd(session, client)
+    shell.do_ccboard(operation + args)
+    session.current_guild = {'slug': 'example'}
+    shell.do_ccboard(operation + ' --confirm extra')
+    client.request.assert_not_called()
+    shell.do_ccboard(operation + args)
+    assert client.request.call_args.args == ('POST', f'http://localhost:8000/api/admin/ops/example/ccboard/{operation}')
+    assert client.request.call_args.kwargs['json'] == {'dry_run': dry_run}

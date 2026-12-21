@@ -2,7 +2,7 @@
 
 if we started AttuBot over, we'd keep the monorepo and build a modular monolith around feature services. a slash command, a scheduled task, and an admin request should all be able to advance a year through the same operation. the calendar should work without starting a Discord client.
 
-the [architecture reference](architecture.md) describes the current system. the changes below are proposals, except for the decision to retire legacy starboard in favor of CCBoard. the cutover procedure is still open.
+the [architecture reference](architecture.md) describes the current system. the changes below are proposals, except for the decision to retire legacy starboard in favor of CCBoard. the [cutover procedure](features/ccboard.md#starboard-cutover) awaits rehearsal.
 
 ## lessons for a rebuild
 
@@ -46,13 +46,9 @@ following a calendar change currently means tracing commands, client models, sch
 
 maintaining two board implementations leaves fixes unevenly distributed. CCBoard already handles multi-image galleries and media cases that remain in the legacy backlog. make [CCBoard](features/ccboard.md) the sole implementation and keep `/stars` as the proposed user-facing interface.
 
-the existing converter copies entries and weighted reactions and preserves board message IDs. it has no operator entry point yet. before retirement, settle these migration questions.
+the admin CLI previews the copy with `ccboard convert`. the converter preserves board message IDs. recovery starts from a verified backup and uses discovery and recount where possible. reactions since the backup can be lost. reverse synchronization is outside the migration scope.
 
-- how will operators preview skipped emoji, missing snapshots, and score changes?
-- how will reactions added or removed during conversion reach the final board?
-- how will we verify that existing posts and links survive without duplicate publication?
-- how will rollback preserve reactions received after CCBoard takes over?
-- which rendering helpers must move out of legacy code before deletion?
+before retirement, verify the gap in reaction tracking during conversion, check existing links for duplicate publication and move rendering helpers out of legacy code.
 
 ### 8. separate startup from reconnects
 

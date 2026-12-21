@@ -33,9 +33,9 @@ _see the [meta](#meta) section at the end of this file for format reference._
 
 ### ccboard
 
-all phases shipped on `feat/ccboard` (pending merge): foundation models/repos, builder, tier-3 config, watcher with echo suppression + echo-suppression, manager + sweeps, `/fix stars convert` migration, `/fix ccboard {regen,purge}`, `/debug ccboard show_reactions`, per-entry reconcile + recount (2.2/2.3), guild-wide reconcile + scoped discovery (2.4), orphan-post cleanup (2.5), `/stars {random,lost,leaderboard,recheck}` with per-guild ccboard/legacy gate (2.6–2.8), legacy-retirement routing (2.9/2.10). ccboard-cutover prep also shipped: `starboard.enabled` gate + web toggle + migration runbook. `ccboard.enabled=False` is the default; legacy starboard remains active until a guild opts in. 🎯 carried in from plan: ccboard (2026-06-05)
+the [starboard cutover](features/ccboard.md#starboard-cutover) uses `ccboard convert` in the admin CLI. rehearsal, per-guild cutover and retirement are tracked in `.claude/plans/ccboard-migration/`. carried from plan: ccboard (2026-06-05)
 
-- ⭕ `high priority` `medium effort` before enabling ccboard on any production guild, run the watcher↔auditor concurrent-lock smoke check: add a real reaction to a tracked message while `/fix ccboard recount <link> confirm:True` runs on the same message; verify no duplicate `ReactionDocument`, no phantom, no point-aggregate corruption. this is the live-discord verification that unit tests cannot cover. 🎯 carried in from plan: ccboard #13 (2026-06-05)
+- ⭕ `high priority` `medium effort` before enabling ccboard on any production guild, run the watcher↔auditor concurrent-lock smoke check: add a real reaction to a tracked message while `ccboard recount <link> --confirm` runs on the same message; verify no duplicate `ReactionDocument`, no phantom, no point-aggregate corruption. this is the live-discord verification that unit tests cannot cover. 🎯 carried in from plan: ccboard #13 (2026-06-05)
 - ⭕ `medium priority` `medium effort` wiki-attribution pass: parse the wiki editor username from webhook notification messages (first markdown link, pattern `[Username](wiki-url)`) and resolve to a discord user via a `wiki_identities` collection. gated behind a separate flag or manual-only trigger. 🎯 carried in from plan: ccboard #7 (2026-06-05)
 - ⭕ `medium priority` `medium effort` `effective_author_id` re-resolution path: backfill misses do not retroactively update once the reply target becomes available. add a periodic sweep or a `/fix ccboard reattribute <link>` command. 🎯 carried in from plan: ccboard #8 (2026-06-05)
 - ⭕ `medium priority` `low effort` decide on extension reload vs. always-loaded: today the ccboard handlers gate on `enabled` per call. if slash command visibility becomes a concern, register guild-scoped commands or wire `bot.reload_extension()` into the reload watcher's `ccboard.enabled` diff. 🎯 carried in from plan: ccboard #10 (2026-06-05)
@@ -231,6 +231,6 @@ bugs go in `docs/bugs.md`, not here. this file is for features, refactors, audit
 ### metadata
 
 ```yaml
-last_updated: 2026-09-07
+last_updated: 2026-12-21
 total_completed: 78
 ```

@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 import structlog
 from fastapi import APIRouter, Depends, FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 
 from nova_core import __config_version__, __schema__
 from nova_core.bridge import discord_integration as di
@@ -144,6 +144,11 @@ class GuildIdRequest(BaseModel):
     guild_id: int
 
 
+class CcboardConvertRequest(BaseModel):
+    guild_id: str
+    dry_run: StrictBool = True
+
+
 class CcboardPurgeRequest(BaseModel):
     guild_id: int
     message_id: int
@@ -245,7 +250,24 @@ async def ops_ccboard_purge(req: CcboardPurgeRequest) -> dict[str, Any]:
     return {'purged': True, 'message_id': entry.message_id, 'deleted_post': deleted_post}
 
 
-@signed.post('/bridge/ops/ccboard/recover')
+@signed.post('/ops/ccboard/convert')
+async def ops_ccboard_convert(req: CcboardConvertRequest) -> dict[str, Any]:
+    from nova_core.ccboard.migration import ConversionBlockedError, convert_guild
+    from nova_core.config import UnauthorizedGuild
+
+    if not req.guild_id.isdecimal() or len(req.guild_id) > 20:
+        raise HTTPException(status_code=400, detail='invalid guild id')
+    try:
+        stats = await convert_guild(int(req.guild_id), dry_run=req.dry_run)
+    except UnauthorizedGuild as err:
+        raise HTTPException(status_code=404, detail='guild unavailable') from err
+    except ConversionBlockedError as err:
+        logger.warning(f'ccboard conversion blocked for guild {req.guild_id}', exc_info=True)
+        return {'dry_run': req.dry_run, 'blocked': err.reason}
+    return {'dry_run': req.dry_run, 'stats': stats}
+
+
+@signed.post('/ops/ccboard/recover')
 async def ops_ccboard_recover(req: CcboardRecoverRequest) -> dict[str, Any]:
     from nova_core.ccboard.auditor import auditor_task
 
@@ -261,7 +283,7 @@ async def ops_ccboard_cleanup(req: CcboardCleanupRequest) -> dict[str, Any]:
     return {'summary': result.summary, 'mutated': result.mutated, 'dry_run': result.dry_run, 'details': result.details}
 
 
-@signed.post('/bridge/ops/ccboard/recount')
+@signed.post('/ops/ccboard/recount')
 async def ops_ccboard_recount(req: CcboardRecountRequest) -> dict[str, Any]:
     from nova_core.ccboard.auditor import auditor_task
 

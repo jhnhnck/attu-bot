@@ -270,3 +270,78 @@ class TestConvertMigration:
         assert stats['skipped_no_config'] == 1
         assert stats['entries_processed'] == 0
         assert await convert_repos['entry'].get(msg_id) is None
+
+
+async def test_preview_matches_paused_conversion(convert_repos, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from nova_core.ccboard import migration
+
+    cfg = convert_repos['cfg']
+    cfg.ccboard.enabled = False
+    await convert_repos['sb'].upsert(_starred(msg_id, reactions={'⭐': [user_1, user_2], '💀': [user_2]}))
+    await convert_repos['sb'].upsert(_starred(msg_id_bot_reply, super_reactions={'⭐': [user_1]}, starboard_message_id=None))
+    await convert_repos['msg'].upsert(_message(msg_id))
+    fetch = AsyncMock(return_value=None)
+    monkeypatch.setattr(migration, '_fetch_message_from_discord', fetch)
+
+    preview = await migration.convert_guild(test_guild)
+    fetch.assert_not_awaited()
+    assert not await convert_repos['entry'].has_guild_data(test_guild)
+    assert not await convert_repos['reaction'].has_guild_data(test_guild)
+    assert preview['missing_snapshots'] == 1
+    assert preview['linked_below_threshold'] == preview['linked_posts'] == 1
+    assert preview['unlinked_above_threshold'] == 1
+    assert preview['collapsed_votes'] == 2
+    assert preview['reactions_migrated'] == 3
+
+    cfg.starboard.enabled = False
+    result = await migration.convert_guild(test_guild, dry_run=False)
+    assert result == {**preview, 'placeholder': 1}
+    entry = await convert_repos['entry'].get(msg_id)
+    assert entry.starboard_message_id == sb_post_id
+    assert (entry.net_points, entry.positive_points, entry.is_dirty) == (0, 1, False)
+    assert (await convert_repos['entry'].get(msg_id_bot_reply)).positive_points == 3
+    assert (await convert_repos['sb'].get(msg_id)).starboard_message_id == sb_post_id
+    assert not await convert_repos['entry'].has_guild_data(test_guild + 1)
+    with pytest.raises(migration.ConversionBlockedError, match='already contains'):
+        await migration.convert_guild(test_guild, dry_run=False)
+    await convert_repos['entry'].delete(msg_id)
+    await convert_repos['entry'].delete(msg_id_bot_reply)
+    with pytest.raises(migration.ConversionBlockedError, match='already contains'):
+        await migration.convert_guild(test_guild, dry_run=False)
+
+
+async def test_unweighted_history_blocks_entire_copy(convert_repos):
+    from nova_core.ccboard.migration import ConversionBlockedError, convert_guild
+
+    cfg = convert_repos['cfg']
+    cfg.starboard.enabled = cfg.ccboard.enabled = False
+    await convert_repos['sb'].upsert(_starred(msg_id))
+    await convert_repos['sb'].upsert(_starred(msg_id_bot_reply, super_reactions={'old': [user_2]}))
+    assert (await convert_guild(test_guild))['skipped_unweighted_emojis'] == 1
+    with pytest.raises(ConversionBlockedError, match='historical emoji'):
+        await convert_guild(test_guild, dry_run=False)
+    assert not await convert_repos['entry'].has_guild_data(test_guild)
+
+
+async def test_interrupted_copy_requires_inspection(convert_repos, monkeypatch):
+    from nova_core.ccboard.migration import ConversionBlockedError, convert_guild
+
+    cfg = convert_repos['cfg']
+    cfg.starboard.enabled = cfg.ccboard.enabled = False
+    await convert_repos['sb'].upsert(_starred(msg_id))
+    await convert_repos['msg'].upsert(_message(msg_id))
+    original = convert_repos['reaction'].upsert_active
+
+    async def change_settings(doc):
+        await original(doc)
+        cfg.ccboard.enabled = True
+
+    monkeypatch.setattr(convert_repos['reaction'], 'upsert_active', change_settings)
+    with pytest.raises(ConversionBlockedError, match='settings changed'):
+        await convert_guild(test_guild, dry_run=False)
+    cfg.ccboard.enabled = False
+    with pytest.raises(ConversionBlockedError, match='already contains'):
+        await convert_guild(test_guild, dry_run=False)
+    assert (await convert_repos['sb'].get(msg_id)).starboard_message_id == sb_post_id

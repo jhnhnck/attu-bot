@@ -1294,3 +1294,15 @@ async def test_check_and_announce_sweep_swallows_send_error(mock_sb_repo_for_swe
 
     # must not raise
     await _check_and_announce_sweep(test_guild, test_author, channel)
+
+
+async def test_paused_starboard_skips_backfill(make_starboard_guild, mock_sb_repo):
+    from nova_core.starboard.handlers import backfill_message_reactions
+    from nova_core.tasks.message_backfill import message_backfill_task
+
+    make_starboard_guild().starboard.enabled = False
+    message = MagicMock()
+    await backfill_message_reactions(message, test_guild, force=True)
+    await message_backfill_task._reconcile_pending_starred_docs(test_guild)
+    assert not message.mock_calls
+    assert not mock_sb_repo.mock_calls

@@ -707,3 +707,13 @@ class TestRecheckCCBoardRouting:
 
         assert 'does not look like a discord message link' in ctx._responses[0]['args'][0]
         assert ctx._responses[0]['kwargs'].get('ephemeral') is True
+
+
+async def test_paused_starboard_recheck(mock_ctx_factory, make_guild):
+    from nova_core.commands.stars import stars_recheck
+
+    make_guild().starboard.enabled = False
+    ctx = mock_ctx_factory(guild_id=test_guild)
+    await stars_recheck(ctx, f'https://discord.com/channels/{test_guild}/{msg_channel}/5001')
+    assert ctx._responses[0]['args'][0] == 'starboard rechecks are paused'
+    assert ctx._responses[0]['kwargs']['ephemeral']

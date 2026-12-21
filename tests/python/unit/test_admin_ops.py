@@ -156,7 +156,6 @@ def test_guild_op_404_unknown_slug(client, mock_bridge):
     mock_bridge.post_op.assert_not_awaited()
 
 
-
 def test_trigger_year_links_forwards_to_bridge(client, mock_bridge):
     r = client.post('/api/admin/ops/test-guild/trigger/year-links', headers=auth)
     assert r.status_code == 200
@@ -167,3 +166,31 @@ def test_info_epoch_forwards_to_bridge(client, mock_bridge):
     r = client.get('/api/admin/ops/test-guild/info/epoch', headers=auth)
     assert r.status_code == 200
     mock_bridge.get_op.assert_awaited_once_with('/bridge/ops/info/epoch', params={'guild_id': 111})
+
+
+@pytest.mark.parametrize(('body', 'dry_run'), [({}, True), ({'dry_run': False}, False)])
+def test_convert_forwards_string_guild_id(client, mock_bridge, body, dry_run):
+    response = client.post('/api/admin/ops/test-guild/ccboard/convert', json=body, headers=auth)
+    assert response.status_code == 200
+    mock_bridge.post_op.assert_awaited_once_with('/bridge/ops/ccboard/convert', {'guild_id': '111', 'dry_run': dry_run}, timeout=3600.0)
+
+
+def test_convert_rejects_invalid_or_blocked_requests(client, mock_bridge):
+    path = '/api/admin/ops/test-guild/ccboard/convert'
+    assert client.post(path, json={'dry_run': 'false'}, headers=auth).status_code == 422
+    assert client.post(path, json={}).status_code in (401, 403)
+    mock_bridge.post_op.assert_not_awaited()
+    mock_bridge.post_op.return_value = {'blocked': 'disable both boards before converting'}
+    response = client.post(path, json={'dry_run': False}, headers=auth)
+    assert response.status_code == 409
+    assert 'disable both' in response.json()['detail']
+
+
+@pytest.mark.parametrize('operation', ['recover', 'recount'])
+def test_ccboard_recovery_forwards_string_ids(client, mock_bridge, operation):
+    body = {'dry_run': True}
+    if operation == 'recount':
+        body['message_id'] = '123456789123456789'
+    response = client.post(f'/api/admin/ops/test-guild/ccboard/{operation}', json=body, headers=auth)
+    assert response.status_code == 200
+    mock_bridge.post_op.assert_awaited_once_with(f'/bridge/ops/ccboard/{operation}', {'guild_id': '111', **body}, timeout=120.0)

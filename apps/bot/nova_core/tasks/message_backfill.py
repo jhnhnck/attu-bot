@@ -200,11 +200,13 @@ class MessageBackfillTask(BaseTask):
 
     async def _reconcile_pending_starred_docs(self, guild_id: int) -> None:
         """re-check starred docs with no starboard post; catches stars added during an outage."""
-        from nova_core.client.core import config as _config
         from nova_core.starboard.handlers import _get_repo as _get_sb_repo
         from nova_core.starboard.handlers import _sync_starboard_post, backfill_message_reactions
 
         try:
+            guild_config = config.guild(guild_id)
+            if not guild_config.starboard.enabled:
+                return
             sb_repo = _get_sb_repo()
             pending = await sb_repo.get_all_pending(guild_id)
         except Exception as err:
@@ -216,12 +218,9 @@ class MessageBackfillTask(BaseTask):
 
         logger.debug(f'backfill: found {len(pending)} pending starred docs for guild {guild_id}')
 
-        try:
-            guild_config = _config.guild(guild_id)
-        except Exception:
-            return
-
         for starred_doc in pending:
+            if not config.guild(guild_id).starboard.enabled:
+                return
             try:
                 channel = bot.get_channel(starred_doc.channel_id)
                 if channel is None:
@@ -229,7 +228,7 @@ class MessageBackfillTask(BaseTask):
                 fresh_msg = await channel.fetch_message(starred_doc.message_id)  # type: ignore[union-attr]
                 await backfill_message_reactions(fresh_msg, guild_id)
                 updated = await sb_repo.get(starred_doc.message_id)
-                if updated:
+                if updated and config.guild(guild_id).starboard.enabled:
                     await _sync_starboard_post(guild_id, updated, guild_config)
             except discord.NotFound:
                 await sb_repo.mark_source_deleted(starred_doc.message_id)

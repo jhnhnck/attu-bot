@@ -364,14 +364,30 @@ class AdminCmd(cmd.Cmd):
     # --- ccboard ---
 
     def do_ccboard(self, arg: str) -> None:
-        """ccboard regen | purge <id> | recover | cleanup [--confirm] | recount [<id>] [--confirm] | reactions <id>."""
+        """ccboard convert [--confirm] | regen | purge <id> | recover [--confirm] | cleanup [--confirm] | recount [<id>] [--confirm] | reactions <id>."""
         parts = arg.split()
         if not parts:
-            print('usage: ccboard regen | purge <id> | recover | cleanup [--confirm] | recount [<id>] [--confirm] | reactions <id>')
+            print('usage: ccboard convert [--confirm] | regen | purge <id> | recover [--confirm] | cleanup [--confirm] | recount [<id>] [--confirm] | reactions <id>')
             return
         sub = parts[0]
 
-        if sub == 'regen':
+        if sub == 'convert':
+            if parts[1:] not in ([], ['--confirm']):
+                print('usage: ccboard convert [--confirm]')
+                return
+            if not self.session.require_guild():
+                return
+            slug = self.session.guild_slug()
+            dry_run = len(parts) == 1
+            print(f'{"previewing" if dry_run else "converting"} starboard for {slug}')
+            result = self.session._request(self.client, 'POST', f'/api/admin/ops/{slug}/ccboard/convert', json={'dry_run': dry_run})
+            if result is not None:
+                for key, value in result['stats'].items():
+                    print(f'{key} = {value:,}')
+                if dry_run:
+                    print('preview only - verify the backup and pause both boards before --confirm')
+
+        elif sub == 'regen':
             if not self.session.require_guild():
                 return
             slug = self.session.guild_slug()
@@ -396,11 +412,14 @@ class AdminCmd(cmd.Cmd):
                 print(f'purged entry {result["message_id"]}{post_note}')
 
         elif sub == 'recover':
+            if parts[1:] not in ([], ['--confirm']):
+                print('usage: ccboard recover [--confirm]')
+                return
             if not self.session.require_guild():
                 return
             slug = self.session.guild_slug()
             print('running (may take up to 90s)...')
-            result = self.session._request(self.client, 'POST', f'/api/admin/ops/{slug}/ccboard/recover', json={'dry_run': True})
+            result = self.session._request(self.client, 'POST', f'/api/admin/ops/{slug}/ccboard/recover', json={'dry_run': len(parts) == 1})
             if result is not None:
                 print(result['summary'])
 
@@ -437,7 +456,7 @@ class AdminCmd(cmd.Cmd):
                 self.client,
                 'POST',
                 f'/api/admin/ops/{slug}/ccboard/recount',
-                json={'message_id': message_id, 'dry_run': not confirm},
+                json={'message_id': str(message_id) if message_id is not None else None, 'dry_run': not confirm},
             )
             if result is not None:
                 print(result['summary'])
@@ -466,7 +485,7 @@ class AdminCmd(cmd.Cmd):
                         print(f'  {r["emoji_str"]} by {r["user_id"]} {r["point_value"]:+d}{super_tag}{removed}')
 
         else:
-            print('usage: ccboard regen | purge <id> | recover | cleanup [--confirm] | recount [<id>] [--confirm] | reactions <id>')
+            print('usage: ccboard convert [--confirm] | regen | purge <id> | recover [--confirm] | cleanup [--confirm] | recount [<id>] [--confirm] | reactions <id>')
 
     # --- trigger ---
 

@@ -29,7 +29,6 @@ see the [architecture retrospective](architecture-retrospective.md) for design l
 | `years.py` | `Year` runtime model + bot extension setup |
 | `calendar.py` | pure calendar math - `get_year_status()`, `get_year_span()`, `get_next_year()` |
 | `messages.py` | message storage, `build_message_doc()`, edit/delete log embeds |
-| `starboard.py` | starboard reaction processing (`handle_star_add`, `handle_star_remove`), embed builder, post sync logic |
 | `families.py` | FamilyEcho client - `is_family_file`, `get_viewer_url` (httpx POST), family repo accessors |
 | `logo.py` | logo generation and SVG-to-PNG rendering via `resvg` |
 | `migrations.py` | schema migration table |
@@ -99,6 +98,10 @@ background tasks managed by `TaskScheduler`. each task extends `BaseTask` (`on_s
 | `emojis.py` | SVG→PNG rendering and Discord custom emoji upload (`ensure_egg_emojis`) |
 | `hatching.py` | core game logic - `hatch_date()`, `collect_egg()`, `hatch_egg()`, `run_hatch_animation()`, `ensure_eggs_ready()` |
 
+## package: `apps/bot/nova_core/starboard/`
+
+legacy reaction processing, rendering and post synchronization live in `handlers.py`. the [CCBoard cutover](features/ccboard.md#starboard-cutover) keeps the legacy records for recovery.
+
 ## package: `apps/bot/nova_core/ccboard/`
 
 | file | role |
@@ -108,7 +111,7 @@ background tasks managed by `TaskScheduler`. each task extends `BaseTask` (`on_s
 | `builder.py` | embed pipeline - builds ccboard post embeds from messages |
 | `documents.py` | ccboard-specific pydantic document models |
 | `manager.py` | core reaction processing and post management |
-| `migration.py` | ccboard-specific schema migrations |
+| `migration.py` | guild-scoped starboard preview and conversion with preserved post IDs |
 | `repositories.py` | ccboard repository classes |
 | `watcher.py` | reaction event watcher |
 
@@ -170,7 +173,7 @@ use `from attu_logging import get_logger` everywhere; never the stdlib `logging`
 | `bridge_client.py` | async httpx client for calling the bridge using the identical HMAC signing scheme |
 | `deps.py` | fastapi dependency providers (db, config, bridge, api-key auth) |
 | `preflight.py` | startup checks (bridge reachable, db connected) |
-| `api/admin/` | api-key protected `/admin` routes - `guilds.py` (list, channels, roles), `config_routes.py` (get/patch guild config keys), `features.py` (enable/disable), `reload.py` (guild/theme/system), `ops.py` (backfill, ccboard repairs, triggers, info, inspect), `slugs.py` (guild slug resolution); driven by `scripts/nova_admin.py` |
+| `api/admin/` | api-key protected `/admin` routes - `guilds.py` (list, channels, roles), `config_routes.py` (get/patch guild config keys), `features.py` (enable/disable), `reload.py` (guild/theme/system), `ops.py` (backfill, ccboard repairs and `POST /api/admin/ops/{slug}/ccboard/convert`, triggers, info, inspect), `slugs.py` (guild slug resolution); driven by `scripts/nova_admin.py` |
 
 ---
 

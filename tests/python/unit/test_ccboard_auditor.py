@@ -973,3 +973,12 @@ def test_manifest_tasks_has_exactly_one_auditor():
 
     auditor_count = sum(1 for t in ccboard_mod.manifest.tasks if t.name == 'CCBoardAuditor')
     assert auditor_count == 1
+
+
+async def test_recount_rejects_another_guild(make_guild_ccboard, entry_doc, monkeypatch):
+    entry_doc.guild_id = guild_id + 1
+    fetch = AsyncMock()
+    monkeypatch.setattr(auditor_mod, '_fetch_discord_message', fetch)
+    result = await auditor_task.reconcile_entry(guild_id, message_id, dry_run=False)
+    assert 'no ccboard entry' in result.summary
+    fetch.assert_not_awaited()

@@ -20,6 +20,9 @@ class ReactionRepository:
     def __init__(self, db: AsyncDatabase):
         self.db = db
 
+    async def has_guild_data(self, guild_id: int) -> bool:
+        return await self.db[self.COLLECTION].find_one({'guild_id': guild_id}, {'_id': 1}) is not None
+
     async def init_indexes(self):
         # natural primary key; one vote per (message, user) at the db level
         await self.db[self.COLLECTION].create_index([('message_id', ASCENDING), ('user_id', ASCENDING)], unique=True)
@@ -143,6 +146,9 @@ class EntryRepository:
 
     def __init__(self, db: AsyncDatabase):
         self.db = db
+
+    async def has_guild_data(self, guild_id: int) -> bool:
+        return await self.db[self.COLLECTION].find_one({'guild_id': guild_id}, {'_id': 1}) is not None
 
     async def init_indexes(self):
         await self.db[self.COLLECTION].create_index('message_id', unique=True)

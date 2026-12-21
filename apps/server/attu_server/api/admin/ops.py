@@ -4,7 +4,7 @@
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 
 from attu_server.api.admin.guilds import _build_guild_slug_map
 from attu_server.api.admin.slugs import resolve_guild_id
@@ -28,6 +28,10 @@ class BackfillChannelBody(BaseModel):
 
 class BackfillGuildBody(BaseModel):
     lookback_days: int = 1
+
+
+class CcboardConvertBody(BaseModel):
+    dry_run: StrictBool = True
 
 
 class CcboardPurgeBody(BaseModel):
@@ -144,6 +148,20 @@ async def ops_ccboard_purge(
     return await bridge.post_op('/bridge/ops/ccboard/purge', {'guild_id': guild_id, 'message_id': body.message_id})
 
 
+@router.post('/ops/{slug}/ccboard/convert')
+async def ops_ccboard_convert(
+    slug: str,
+    body: CcboardConvertBody,
+    config: Annotated[ServerConfig, Depends(get_config)],
+    bridge: Annotated[BridgeClient, Depends(get_bridge)],
+) -> Any:
+    guild_id = await _resolve_guild(slug, config, bridge)
+    result = await bridge.post_op('/bridge/ops/ccboard/convert', {'guild_id': str(guild_id), 'dry_run': body.dry_run}, timeout=3600.0)
+    if 'blocked' in result:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=result['blocked'])
+    return result
+
+
 @router.post('/ops/{slug}/ccboard/recover')
 async def ops_ccboard_recover(
     slug: str,
@@ -154,7 +172,7 @@ async def ops_ccboard_recover(
     guild_id = await _resolve_guild(slug, config, bridge)
     return await bridge.post_op(
         '/bridge/ops/ccboard/recover',
-        {'guild_id': guild_id, 'dry_run': body.dry_run},
+        {'guild_id': str(guild_id), 'dry_run': body.dry_run},
         timeout=_LONG_TIMEOUT,
     )
 
@@ -184,7 +202,7 @@ async def ops_ccboard_recount(
     guild_id = await _resolve_guild(slug, config, bridge)
     return await bridge.post_op(
         '/bridge/ops/ccboard/recount',
-        {'guild_id': guild_id, 'message_id': body.message_id, 'dry_run': body.dry_run},
+        {'guild_id': str(guild_id), 'message_id': str(body.message_id) if body.message_id is not None else None, 'dry_run': body.dry_run},
         timeout=_LONG_TIMEOUT,
     )
 

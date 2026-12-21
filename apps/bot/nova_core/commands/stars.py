@@ -265,6 +265,10 @@ async def stars_recheck(ctx: ApplicationContext, message_link: str):  # noqa: PL
         await ctx.respond(result.summary)
         return
 
+    if not guild_config.starboard.enabled:
+        await ctx.respond('starboard rechecks are paused', ephemeral=True)
+        return
+
     try:
         _get_sb_repo()
     except RuntimeError:

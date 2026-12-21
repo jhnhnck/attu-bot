@@ -1,6 +1,6 @@
 # Starboard
 
-Reference for the starboard feature - behavior rules, embed structure, config, and code pointers.
+legacy starboard is being retired per guild. see the [CCBoard cutover](ccboard.md#starboard-cutover) before changing either switch.
 
 ---
 
@@ -10,6 +10,7 @@ Configured per-guild in MongoDB under `starboard`:
 
 | Field | Type | Purpose |
 |---|---|---|
+| `enabled` | `bool` | defaults to true. disabling pauses reaction events, legacy backfill and legacy rechecks |
 | `channel_id` | `int` | ID of the starboard channel |
 | `emojis` | `dict[str, str]` | maps emoji string to hex color (e.g. `{'⭐': '#EEDD20'}`) |
 | `valid_bots` | `list[int]` | bot IDs whose reactions are ignored (legacy ingress bots) |
@@ -121,6 +122,7 @@ document: `StarredMessageDocument`
 | Field | Type | Purpose |
 |---|---|---|
 | `message_id` | `int` | original message id (primary key) |
+| `enabled` | `bool` | defaults to true. disabling pauses reaction events, legacy backfill and legacy rechecks |
 | `channel_id` | `int` | original channel |
 | `guild_id` | `int` | guild |
 | `author_id` | `int` | message author |
@@ -152,5 +154,5 @@ only announces at exactly those counts - no announcement at 4, 6, etc. errors du
 ## metadata
 
 ```yaml
-last_updated: 3 September 2026
+last_updated: 2026-12-21
 ```
