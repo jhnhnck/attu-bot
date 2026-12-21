@@ -4,6 +4,8 @@ AttuBot (`doom-bot` repo) is a Discord bot for the Attu Project automating in-un
 
 Entry point: `apps/bot/doom-bot.py` launches the Discord bot (pycord).
 
+see the [architecture retrospective](architecture-retrospective.md) for design lessons and proposed changes.
+
 ---
 
 ## package: `apps/bot/nova_core/`
