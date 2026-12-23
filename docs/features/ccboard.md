@@ -40,6 +40,7 @@ per-guild in mongodb under `ccboard`:
 | `super_bonus` | `int` | extra magnitude for a super reaction (default 1). positive weights gain one, negative weights lose one and zero stays zero |
 | `account_links` | JSON object | alternate or previous account ID strings mapped directly to current primary account ID strings. defaults to `{}` |
 | `standalone_bot_posts` | list of strings | reviewed bot original IDs that should never credit a reply target during conversion or first tracking. defaults to `[]` |
+| `migration_overrides` | JSON object | conversion-only corrections keyed by legacy message ID strings. defaults to `{}` |
 | `migration_exclusions` | JSON object | original ID strings mapped to historical post ID strings or `null` for unlinked originals. defaults to `{}` |
 | `threshold` | `int` | minimum positive points to create a board post (default 2) |
 | `negative_threshold` | `int or null` | signed cutoff for negative votes alone. must be below zero. omitted or null disables this route to posting |
@@ -224,6 +225,30 @@ for reviewed standalone bot posts, set `ccboard.standalone_bot_posts` before con
 
 preview and confirmation check the reviewed pairs against the current guild before copying. missing originals, changed links or a protected post shared with an included entry block conversion. investigate the mismatch and repeat preview. excluded entries contribute no votes or scores and remain untouched in legacy storage. keep the map after cutover so discovery, reaction tracking and orphan cleanup continue to respect the exclusions. changing this setting does not undo an earlier import.
 
+### correct individual migration records
+
+the private review file records decisions and notes. only settings saved for the selected guild affect conversion. after backup, inspect `config get ccboard.migration_overrides`. preserve existing corrections when replacing the map. this example merges a display into an original and corrects two voters on that original. use actual IDs and configured emoji.
+
+```text
+config set ccboard.migration_overrides {"111":{"expected_post_id":null,"merge_into":"222"},"222":{"expected_post_id":"333","votes":{"444":{"emoji":"⭐","is_super":true},"555":null}}}
+config get ccboard.migration_overrides
+ccboard convert
+```
+
+each key is the original ID in the legacy collection. use decimal strings for every ID. each correction must include `expected_post_id`, the current board post ID or JSON `null` if unlinked. a mismatch or excluded source blocks conversion. omit a field to preserve it.
+
+| correction | effect |
+|---|---|
+| `original_id` | redirect the entry to a different stored message in the guild. its author and channel replace the legacy values. use a merge if that message already has a legacy entry |
+| `merge_into` | combine an unlinked duplicate with a retained original. specify only this field and `expected_post_id` on the duplicate. apply other changes on the retained entry. no chains or cycles |
+| `reply_to` | replace the reply with a stored same-guild target, or clear it with `null`. credit and self-vote filtering follow the corrected reply. the original must be stored too |
+| `post_id` | associate an unused stored bot post in the configured board channel that links to the corrected original. `null` detaches the post without editing or deleting it |
+| `votes` | map voter IDs to `{"emoji":"⭐"}`, optionally with `"is_super":true`, to add or replace a vote. use `null` to remove an existing vote. configured weights determine points |
+
+the converter applies exclusions first. when merging, matching votes by the same account count once. if two records disagree on emoji or super status, specify that voter's decision on the retained entry. normal self-vote and linked account rules apply afterward. the preview and confirmed copy use the same corrections. resume checks the settings and source records including the merged duplicates.
+
+these changes affect only the imported copy. they leave legacy records and Discord untouched. changing the setting after conversion does not rewrite CCBoard. a future live recount can replace manual vote corrections with the reactions it finds.
+
 ### preview and copy
 
 1. run `ccboard convert`. the converter reads stored data only. verify the source count, post links and expected vote count. resolve any unweighted emoji, including retired ones
@@ -234,7 +259,10 @@ preview and confirmation check the reviewed pairs against the current guild befo
 | report field | interpretation |
 |---|---|
 | `entries_processed`, `linked_posts` | included source messages and their existing post references |
-| `excluded_entries` | reviewed originals omitted before scoring and snapshot lookup. add this count to `entries_processed` to compare with the source |
+| `excluded_entries` | reviewed originals omitted before scoring. add this and `merged_entries` to `entries_processed` to compare with the legacy source count |
+| `overridden_entries`, `merged_entries` | source records with explicit corrections and the subset merged into other originals |
+| `merge_overlap_votes` | repeated voter accounts across merged records |
+| `added_votes`, `replaced_votes`, `removed_votes` | explicit vote edits before self-vote filtering and linked account scoring |
 | `reactions_migrated`, `collapsed_votes` | distinct votes and extra records merged for the same user and message. the last stored vote wins, with super votes processed last |
 | `skipped_self_votes` | votes from the credited author or their linked accounts skipped before import |
 | `linked_votes_suppressed` | additional linked account reactions retained in `reactions_migrated` but omitted from scores |

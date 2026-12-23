@@ -329,3 +329,39 @@ def test_ccboard_account_links(client, sample_doc, mock_bridge):
     repo.update_guild_field.assert_awaited_once_with(111, 'ccboard.account_links', links)
     mock_bridge.invalidate_guild_cache.assert_awaited_once_with(111)
     mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)
+
+
+@pytest.mark.parametrize(
+    'change',
+    [
+        {'original_id': '201'},
+        {'expected_post_id': None},
+        {'expected_post_id': None, 'post_id': 200},
+        {'expected_post_id': None, 'reply_to': 'unknown'},
+        {'expected_post_id': None, 'merge_into': '100'},
+        {'expected_post_id': None, 'merge_into': '201', 'post_id': None},
+        {'expected_post_id': None, 'votes': {'12': {'emoji': '⭐', 'is_super': 'false'}}},
+        {'expected_post_id': None, 'votes': {'12': {'emoji': '⭐', 'points': 10}}},
+        {'expected_post_id': None, 'wrong_field': True},
+    ],
+)
+def test_invalid_migration_overrides(client, sample_doc, mock_bridge, change):
+    repo = _make_repo_mock(sample_doc)
+    with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo):
+        response = client.patch('/api/admin/guilds/test-guild/config/ccboard.migration_overrides', json={'value': {'100': change}}, headers=auth)
+    assert response.status_code == 422
+    assert 'migration_overrides' in response.text
+    repo.update_guild_field.assert_not_awaited()
+    mock_bridge.trigger_reload.assert_not_awaited()
+
+
+def test_save_migration_overrides(client, sample_doc, mock_bridge):
+    repo = _make_repo_mock(sample_doc)
+    changes = {'9007199254740993': {'expected_post_id': None, 'votes': {'201': {'emoji': '⭐', 'is_super': True}, '202': None}}}
+    with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo):
+        response = client.patch('/api/admin/guilds/test-guild/config/ccboard.migration_overrides', json={'value': changes}, headers=auth)
+    assert response.status_code == 200
+    assert response.json()['value'] == changes
+    repo.update_guild_field.assert_awaited_once_with(111, 'ccboard.migration_overrides', changes)
+    mock_bridge.invalidate_guild_cache.assert_awaited_once_with(111)
+    mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)

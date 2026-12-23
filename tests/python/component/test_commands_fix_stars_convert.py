@@ -838,3 +838,111 @@ async def test_account_links_rescore_history_and_combine_before_ranking(convert_
     cfg.account_links = {}
     await ManagerTask()._refresh_links(test_guild, cfg)
     assert [(await entries.get(msg_id + i)).net_points for i in range(3)] == [2, 3, 3]
+
+
+async def test_override_corrects_original_reply_post_and_votes(convert_repos):
+    from nova_core.ccboard import migration
+
+    guild = convert_repos['cfg']
+    guild.starboard.enabled = guild.ccboard.enabled = False
+    old = _starred(msg_id, reactions={'⭐': [user_1, user_2]}, starboard_message_id=None)
+    await convert_repos['sb'].upsert(old)
+    original = _message(msg_id_bot_reply, author_id=author_bot, bot=True)
+    original.channel_id += 1
+    post = _message(sb_post_id, author_id=author_bot, bot=True)
+    post.channel_id = sb_channel
+    post.content.text = f'⭐ **4** | https://discord.com/channels/{test_guild}/{original.channel_id}/{original.message_id}'
+    for message in (post, original, _message(reply_target_msg_id, author_id=reply_target_user)):
+        await convert_repos['msg'].upsert(message)
+    guild.ccboard.migration_overrides = {
+        str(msg_id): {
+            'expected_post_id': None,
+            'original_id': str(msg_id_bot_reply),
+            'reply_to': str(reply_target_msg_id),
+            'post_id': str(sb_post_id),
+            'votes': {str(user_1): None, str(user_2): {'emoji': '💀'}, str(user_3): {'emoji': '⭐', 'is_super': True}, str(reply_target_user): {'emoji': '⭐'}},
+        }
+    }
+    preview = await migration.convert_guild(test_guild)
+    assert preview['overridden_entries'] == preview['removed_votes'] == preview['replaced_votes'] == 1
+    assert preview['added_votes'] == 2
+    assert preview['linked_posts'] == preview['skipped_self_votes'] == 1
+    assert not await convert_repos['entry'].has_guild_data(test_guild)
+    assert await migration.convert_guild(test_guild, dry_run=False) == preview
+    entry = await convert_repos['entry'].get(msg_id_bot_reply)
+    assert entry.channel_id == original.channel_id
+    assert entry.author_id == author_bot
+    assert entry.effective_author_id == reply_target_user
+    assert entry.snapshot.refs.reply_to == entry.reply_snapshot.message_id == reply_target_msg_id
+    assert entry.starboard_message_id == sb_post_id
+    assert (entry.net_points, entry.positive_points, entry.is_dirty) == (2, 3, False)
+    assert await convert_repos['entry'].get(msg_id) is None
+    assert await convert_repos['sb'].get(msg_id) == old
+    assert await convert_repos['msg'].get(msg_id_bot_reply) == original
+
+
+async def test_override_merges_once_and_resumes(convert_repos, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from nova_core.ccboard import migration
+
+    guild = convert_repos['cfg']
+    guild.starboard.enabled = guild.ccboard.enabled = False
+    duplicate = _starred(msg_id, reactions={'⭐': [user_1, user_2]}, starboard_message_id=None)
+    retained = _starred(msg_id_bot_reply, reactions={'⭐': [user_1], '💀': [user_3]})
+    for row in (duplicate, retained):
+        await convert_repos['sb'].upsert(row)
+    await convert_repos['msg'].upsert(_message(msg_id_bot_reply))
+    guild.ccboard.migration_overrides = {str(msg_id): {'expected_post_id': None, 'merge_into': str(msg_id_bot_reply)}}
+    preview = await migration.convert_guild(test_guild)
+    assert preview['merged_entries'] == preview['entries_processed'] == preview['merge_overlap_votes'] == 1
+    assert preview['reactions_migrated'] == 3
+    with monkeypatch.context() as context:
+        context.setattr(convert_repos['entry'], 'set_points', AsyncMock(side_effect=TimeoutError))
+        with pytest.raises(TimeoutError):
+            await migration.convert_guild(test_guild, dry_run=False)
+    await convert_repos['sb'].upsert(_starred(msg_id, reactions={'⭐': [user_2]}, starboard_message_id=None))
+    with pytest.raises(migration.ConversionBlockedError, match='source changed'):
+        await migration.convert_guild(test_guild, dry_run=False, resume=True)
+    await convert_repos['sb'].upsert(duplicate)
+    assert await migration.convert_guild(test_guild, dry_run=False, resume=True) == preview
+    entry = await convert_repos['entry'].get(msg_id_bot_reply)
+    assert (entry.net_points, entry.positive_points, entry.starboard_message_id) == (1, 2, sb_post_id)
+    assert await convert_repos['entry'].get(msg_id) is None
+    assert await convert_repos['sb'].get(msg_id_bot_reply) == retained
+    assert len(await convert_repos['reaction'].list_for_message(msg_id_bot_reply)) == 3
+
+
+@pytest.mark.parametrize('case', ['stale', 'excluded', 'duplicate', 'wrong_guild', 'wrong_channel', 'unknown_vote', 'conflict', 'linked_merge', 'missing', 'remove_absent'])
+async def test_override_blocked_before_writes(convert_repos, case):
+    from nova_core.ccboard import migration
+
+    guild = convert_repos['cfg']
+    guild.starboard.enabled = guild.ccboard.enabled = False
+    await convert_repos['sb'].upsert(_starred(msg_id))
+    await convert_repos['sb'].upsert(_starred(msg_id_bot_reply, reactions={'💀': [user_1]}, starboard_message_id=None))
+    target = _message(reply_target_msg_id, bot=True)
+    if case == 'wrong_guild':
+        target.guild_id += 1
+    await convert_repos['msg'].upsert(target)
+    change = {
+        'stale': {'reply_to': None, 'expected_post_id': str(sb_post_id)},
+        'excluded': {'post_id': str(sb_post_id)},
+        'duplicate': {'original_id': str(msg_id)},
+        'wrong_guild': {'original_id': str(reply_target_msg_id)},
+        'wrong_channel': {'post_id': str(reply_target_msg_id)},
+        'unknown_vote': {'votes': {str(user_1): {'emoji': 'unknown'}}},
+        'conflict': {'merge_into': str(msg_id)},
+        'linked_merge': {'merge_into': str(msg_id_bot_reply), 'expected_post_id': str(sb_post_id)},
+        'missing': {'merge_into': str(reply_target_msg_id)},
+        'remove_absent': {'votes': {str(user_3): None}},
+    }[case]
+    if case == 'excluded':
+        guild.ccboard.migration_exclusions = {str(msg_id): str(sb_post_id)}
+    source = msg_id if case == 'linked_merge' else msg_id_bot_reply
+    guild.ccboard.migration_overrides = {str(source): {'expected_post_id': None, **change}}
+    for dry_run in (True, False):
+        with pytest.raises(migration.ConversionBlockedError):
+            await migration.convert_guild(test_guild, dry_run=dry_run)
+    assert not await convert_repos['entry'].has_guild_data(test_guild)
+    assert not await convert_repos['reaction'].has_guild_data(test_guild)

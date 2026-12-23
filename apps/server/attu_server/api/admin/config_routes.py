@@ -136,6 +136,8 @@ async def patch_guild_config(
     try:
         GuildConfigDocument.model_validate(doc_data)
     except ValidationError as exc:
+        if key.startswith('ccboard.migration_overrides'):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='invalid ccboard.migration_overrides, use string IDs, expected_post_id and a correction or a direct merge') from exc
         if key.startswith('ccboard.account_links'):
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='ccboard.account_links must map alternate ID strings directly to primary ID strings without chains or self-links') from exc
         if key == 'ccboard.negative_threshold':

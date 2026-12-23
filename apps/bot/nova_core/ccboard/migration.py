@@ -14,6 +14,7 @@ from attu_models import (
 )
 from nova_core.ccboard import get_lock
 from nova_core.ccboard.documents import BoardEntryDocument, ReactionDocument
+from nova_core.ccboard.overrides import ConversionBlockedError, CorrectedEntry, apply_overrides, legacy_votes
 from nova_core.ccboard.watcher import _fetch_message_from_discord, board_reply_context
 from nova_core.client.core import config
 from nova_core.client.messages import _get_repo as _get_message_repo
@@ -58,7 +59,8 @@ async def _resolve_snapshots(starred: StarredMessageDocument, cfg: GuildCCBoard,
     """use the same stored credit evidence in both modes, with Discord fallback only on apply."""
     repo = _get_message_repo()
     standalone = str(starred.message_id) in cfg.standalone_bot_posts
-    snapshot = await repo.get(starred.message_id)
+    snapshot = starred.original if isinstance(starred, CorrectedEntry) else None
+    snapshot = snapshot or await repo.get(starred.message_id)
     if snapshot is None:
         stats['missing_snapshots'] += 1
         if not dry_run:
@@ -72,6 +74,8 @@ async def _resolve_snapshots(starred: StarredMessageDocument, cfg: GuildCCBoard,
         stats['reviewed_standalone_posts'] += 1
         return snapshot, None
 
+    if isinstance(starred, CorrectedEntry) and starred.replace_reply:
+        return snapshot, starred.reply
     reply_id = snapshot.refs.reply_to
     if snapshot.content.forwarded or reply_id is None or (dry_run and not snapshot.author.bot):
         return snapshot, None
@@ -117,23 +121,6 @@ async def _build_and_upsert_entry(starred, snapshot: MessageDocument, reply_snap
     await entry_repo.upsert(entry)
 
 
-def _votes(starred: StarredMessageDocument, cfg: GuildCCBoard) -> tuple[dict[int, tuple[str, int, bool]], int, int]:
-    """mirror the legacy converter's last upsert per voter, with super reactions last."""
-    votes = {}
-    skipped = collapsed = 0
-    for is_super, groups in ((False, starred.reactions), (True, starred.super_reactions)):
-        for emoji, users in groups.items():
-            if emoji not in cfg.emojis:
-                skipped += len(users)
-                continue
-            points = cfg.reaction_points(emoji, is_super=is_super)
-            for user in users:
-                if user in votes:
-                    collapsed += 1
-                votes[user] = (emoji, points, is_super)
-    return votes, skipped, collapsed
-
-
 def _reaction_doc(starred, emoji_str: str, user_id: int, *, author_id: int, weight: int, is_super: bool, now: int) -> ReactionDocument:
     return ReactionDocument(
         message_id=starred.message_id,
@@ -154,6 +141,12 @@ def _reaction_doc(starred, emoji_str: str, user_id: int, *, author_id: int, weig
 def _empty_stats() -> dict[str, int]:
     return {
         'entries_processed': 0,
+        'overridden_entries': 0,
+        'merged_entries': 0,
+        'merge_overlap_votes': 0,
+        'added_votes': 0,
+        'removed_votes': 0,
+        'replaced_votes': 0,
         'excluded_entries': 0,
         'linked_posts': 0,
         'linked_below_threshold': 0,
@@ -174,7 +167,7 @@ def _empty_stats() -> dict[str, int]:
 
 
 def _project_entry(starred: StarredMessageDocument, cfg: GuildCCBoard, stats: dict[str, int], *, credited_author_id: int) -> dict[int, tuple[str, int, bool]]:
-    votes, skipped, duplicates = _votes(starred, cfg)
+    votes, skipped, duplicates = legacy_votes(starred, cfg)
     for user_id in list(votes):
         if cfg.primary_account(user_id) == cfg.primary_account(credited_author_id):
             del votes[user_id]
@@ -246,12 +239,13 @@ async def job_convert_starboard_to_ccboard(guild_id: int, status_msg: discord.Me
         stats['skipped_no_config'] = 1
         return stats
 
-    starred_docs = _reviewed_entries(await sb_repo.all_for_guild(guild_id), cfg)
+    stats = _empty_stats()
+    included = _reviewed_entries(await sb_repo.all_for_guild(guild_id), cfg)
+    starred_docs = await apply_overrides(included, cfg, _get_message_repo(), stats)
     if paused_config is not None and any(set(doc.reactions | doc.super_reactions) - cfg.emojis.keys() for doc in starred_docs):
         raise ConversionBlockedError('configure weights for historical emoji before converting')
 
     now = int(time.time())
-    stats = _empty_stats()
     stats['entries_processed'] = len(starred_docs)
     stats['excluded_entries'] = len(cfg.migration_exclusions)
     logger.info(f'convert: loaded [{len(starred_docs)}] starred messages for guild {guild_id} dry_run={dry_run}')
@@ -282,14 +276,6 @@ async def job_convert_starboard_to_ccboard(guild_id: int, status_msg: discord.Me
             logger.warning(f'convert: status edit failed: {err}')
 
     return stats
-
-
-class ConversionBlockedError(Exception):
-    """operator-visible migration precondition."""
-
-    def __init__(self, reason: str):
-        super().__init__(reason)
-        self.reason = reason
 
 
 def _check_board_settings(snapshot: GuildConfig) -> None:

@@ -201,20 +201,30 @@ async def _prepare(guild: GuildConfig, operation: Operation, *, resume: bool) ->
     stored = await _repo().load(guild.id)
     previous = Progress.model_validate(stored) if stored else None
     _check_previous(previous, operation, resume=resume)
-    fingerprint = hashlib.sha256(json.dumps([guild.starboard.model_dump(mode='json'), guild.ccboard.model_dump(mode='json')], sort_keys=True).encode())
+    settings = guild.ccboard.model_dump(mode='json')
+    if not settings['migration_overrides']:
+        # preserve checkpoints created before conversion overrides existed
+        del settings['migration_overrides']
+    fingerprint = hashlib.sha256(json.dumps([guild.starboard.model_dump(mode='json'), settings], sort_keys=True).encode())
     rows = []
     targets = []
     entries = migration._get_entry_repo()
     if operation == 'convert':
         if not resume and (await entries.has_guild_data(guild.id) or await migration._get_reaction_repo().has_guild_data(guild.id)):
             raise ConversionBlockedError('ccboard already contains data, inspect the destination before proceeding')
-        rows = migration._reviewed_entries(await migration._get_starboard_repo().all_for_guild(guild.id), guild.ccboard)
+        stats = migration._empty_stats()
+        source = await migration._get_starboard_repo().all_for_guild(guild.id)
+        source.sort(key=lambda row: row.message_id)
+        included = migration._reviewed_entries(source, guild.ccboard)
+        if guild.ccboard.migration_overrides:
+            for original in included:
+                fingerprint.update(original.model_dump_json().encode())
+        rows = await migration.apply_overrides(included, guild.ccboard, migration._get_message_repo(), stats)
         rows.sort(key=lambda row: row.message_id)
         for row in rows:
             if set(row.reactions | row.super_reactions) - guild.ccboard.emojis.keys():
                 raise ConversionBlockedError('configure weights for historical emoji before converting')
             fingerprint.update(row.model_dump_json().encode())
-        stats = migration._empty_stats()
         stats['excluded_entries'] = len(guild.ccboard.migration_exclusions)
     else:
         targets = stored['targets'] if resume and stored else await entries.linked_posts(guild.id)

@@ -14,7 +14,7 @@ import structlog
 import tomlkit
 from pydantic import BaseModel, Field, PrivateAttr, ValidationError, model_validator
 
-from attu_models.documents import AccountLinks, BoardExclusions, NegativeThreshold, StandaloneBotPosts
+from attu_models.documents import AccountLinks, BoardExclusions, BoardOverrides, NegativeThreshold, StandaloneBotPosts
 from nova_core import __config_version__, __schema__
 from nova_core.database.repositories import ConfigRepository
 
@@ -179,6 +179,7 @@ class GuildCCBoard(BaseModel):
 
     account_links: AccountLinks = Field(default_factory=dict)
     standalone_bot_posts: StandaloneBotPosts = Field(default_factory=list)
+    migration_overrides: BoardOverrides = Field(default_factory=dict)
     migration_exclusions: BoardExclusions = Field(default_factory=dict)
     enabled: bool = False  # feature flag; False keeps the legacy starboard active
     channel_id: int = 0  # channel where ccboard posts are sent
