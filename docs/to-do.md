@@ -60,6 +60,7 @@ the [starboard cutover](features/ccboard.md#starboard-cutover) uses `ccboard con
 
 ### admin / attu_server
 
+- ⭕ `medium priority` `medium effort` add `backup run` to `scripts/nova_admin.py` to trigger the existing database backup task on demand and report whether the archive was verified and published
 - 🔴 `27 Aug 2026` repl-commands branch: noun-first nova_admin.py REPL, bridge ops endpoints (`/bridge/ops/*`), server-side ops routes (`attu_server/api/admin/ops.py`), feature toggle bug fix; discord slash commands removed from fix.py and debug.py; smoke test gate still open (see below)
 - ⭕ `medium priority` `medium effort` implement `POST /bridge/fix/recalculate-starboard` in `apps/bot/nova_core/bridge/router.py`; the `fix.py` admin endpoint ships with a 501 fallback until the bridge side lands; this is the bridge companion needed to make `fix recalculate-starboard` functional end-to-end. nova-w3 or standalone bridge task. carried from plan: nova-w5 (2026-08-12)
 - ⭕ `medium priority` `low effort` run `scripts/nova_admin.py` smoke test against dev server: verify `guilds`, `use <slug>`, `config get <key>`, `config set <key> <value>`, `feature enable <name>`, `reload guild` all complete without error; record results in `.claude/plans/nova-w5/log.md` before final merge (plan merge gate). carried from plan: nova-w5 (2026-08-12)
@@ -231,6 +232,6 @@ bugs go in `docs/bugs.md`, not here. this file is for features, refactors, audit
 ### metadata
 
 ```yaml
-last_updated: 2026-12-21
+last_updated: 2026-12-23
 total_completed: 78
 ```
