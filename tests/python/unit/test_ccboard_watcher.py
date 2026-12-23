@@ -550,3 +550,44 @@ async def test_forward_skips_legacy_reply_reference(snapshot, monkeypatch):
     monkeypatch.setattr(watcher, '_get_message_repo', lambda: repo)
     assert await watcher._resolve_reply_snapshot(snapshot, test_guild) is None
     repo.get.assert_not_called()
+
+
+@pytest.mark.parametrize('display', [True, False])
+async def test_track_reply_quotes_board_original_without_redirecting_credit(cfg, snapshot, entry_doc, entry_repo, monkeypatch, display):
+    wrapper = snapshot.model_copy(deep=True)
+    wrapper.message_id = message_id + 1
+    wrapper.author.bot = True
+    wrapper.author.id = reactor_id
+    response = snapshot.model_copy(deep=True)
+    response.message_id = message_id + 2
+    response.author.bot = True
+    response.refs.reply_to = wrapper.message_id
+    entry_repo.get.return_value = None
+    lookup = entry_repo.get_by_display_message if display else entry_repo.get_by_starboard_message
+    lookup.return_value = entry_doc
+    monkeypatch.setattr(watcher, '_resolve_snapshot', AsyncMock(return_value=response))
+    monkeypatch.setattr(watcher, '_resolve_reply_snapshot', AsyncMock(return_value=wrapper))
+    monkeypatch.setattr(watcher, '_backfill_existing_reactions', AsyncMock())
+    entry = await watcher._ensure_entry(real_message_id=response.message_id, real_channel_id=channel_id, guild_id=test_guild, cfg=cfg, skip_user=0, skip_emoji='', now=1704067200)
+    lookup.assert_awaited_once_with(wrapper.message_id)
+    assert entry.reply_snapshot == snapshot
+    assert entry.effective_author_id == wrapper.author.id
+    assert entry.snapshot == response
+
+
+async def test_board_quote_rejects_cross_guild_and_self_references(snapshot, entry_repo, monkeypatch):
+    wrapper = snapshot.model_copy(deep=True)
+    wrapper.author.bot = True
+    wrapper.message_id += 1
+    snapshot.refs.reply_to = wrapper.message_id
+    wrapper.refs.starboard_post = snapshot.message_id
+    assert await watcher.board_reply_context(snapshot, wrapper) == wrapper
+    foreign = snapshot.model_copy(deep=True)
+    foreign.message_id += 2
+    foreign.guild_id += 1
+    wrapper.refs.starboard_post = foreign.message_id
+    repo = MagicMock()
+    repo.get = AsyncMock(return_value=foreign)
+    monkeypatch.setattr(watcher, '_get_message_repo', lambda: repo)
+    entry_repo.get.return_value = None
+    assert await watcher.board_reply_context(snapshot, wrapper) == wrapper

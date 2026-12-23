@@ -682,3 +682,47 @@ async def test_forward_source_is_not_a_reply_or_credit_target(convert_repos, mon
     assert entry.snapshot.content.forwarded
     assert entry.reply_snapshot is entry.effective_author_id is None
     assert entry.net_points == 1
+
+
+@pytest.mark.parametrize('kind', ['display', 'board', 'old_display', 'other_bot'])
+async def test_reply_quotes_original_behind_board_message(convert_repos, monkeypatch, kind):
+    from types import SimpleNamespace
+
+    from nova_core.ccboard import migration
+    from nova_core.ccboard.builder import build_embeds
+    from nova_core.client import core
+
+    cfg = convert_repos['cfg']
+    cfg.starboard.enabled = cfg.ccboard.enabled = False
+    monkeypatch.setattr(core, 'bot', SimpleNamespace(user=SimpleNamespace(id=author_bot), get_user=lambda _: None))
+    original = _message(reply_target_msg_id, author_id=reply_target_user)
+    original.author.name = 'Original'
+    original.content.text = 'original words'
+    original.content.attachments = [{'url': 'https://example.org/photo.png'}]
+    wrapper = _message(sb_post_id, author_id=author_bot if kind != 'other_bot' else author_bot + 1, bot=True)
+    url = f'https://discord.com/channels/{test_guild}/{msg_channel}/{reply_target_msg_id}'
+    wrapper.content.text = f'⭐ **4** | {url}'
+    if kind == 'display':
+        wrapper.refs.starboard_post = original.message_id
+    for doc in (original, wrapper, _message(msg_id, reply_to=sb_post_id)):
+        await convert_repos['msg'].upsert(doc)
+    await convert_repos['sb'].upsert(_starred(msg_id, reactions={'⭐': [reply_target_user, author_a]}, starboard_message_id=None))
+    await convert_repos['sb'].upsert(_starred(reply_target_msg_id, author_id=reply_target_user, starboard_message_id=sb_post_id if kind == 'board' else None))
+
+    preview = await migration.convert_guild(test_guild)
+    assert await migration.convert_guild(test_guild, dry_run=False) == preview
+    entry = await convert_repos['entry'].get(msg_id)
+    assert entry.snapshot.refs.reply_to == sb_post_id
+    assert entry.net_points == 1
+    assert entry.effective_author_id is None
+    assert entry.starboard_message_id is None
+    if kind == 'other_bot':
+        assert entry.reply_snapshot == wrapper
+    else:
+        assert entry.reply_snapshot == original
+        quote, main = build_embeds(entry, cfg.ccboard)
+        assert quote.author.name == 'replying to Original'
+        assert quote.author.url == url
+        assert quote.description == 'original words'
+        assert quote.image.url == 'https://example.org/photo.png'
+        assert main.description == 'hello world'

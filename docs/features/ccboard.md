@@ -90,6 +90,8 @@ embed color: `positive_color` if `net_points > 0`, else `negative_color`.
 
 forwards show the forwarding author and a `forwarded message` footer. the embedded text and media come from the forwarded snapshot when available. new records leave `refs.reply_to` empty for forwards. conversion and live tracking ignore historical reply IDs on forwarded messages, so they never look up or credit the source as a reply target. the builder also suppresses any stale reply quote during regeneration.
 
+when someone replies to a board post or a `/stars` display, quote the original author's name, message and jump link. conversion uses the stored display reference or the legacy board mapping. for older displays without a reference, it checks the bot identity, score format and jump link against the same guild's legacy entry. live tracking also checks CCBoard post and display IDs. resolve one level only. if no matching original is available, keep the direct reply context. the quote does not change credit, votes, the direct reply ID or the permanent board link.
+
 embed content is built by the rule pipeline from a static `snapshot: MessageDocument` (and optional `reply_snapshot`). edits to the original message are intentionally not reflected — the snapshot is taken at first tracking and never updated.
 
 rules applied in order:

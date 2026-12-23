@@ -14,7 +14,7 @@ from attu_models import (
 )
 from nova_core.ccboard import get_lock
 from nova_core.ccboard.documents import BoardEntryDocument, ReactionDocument
-from nova_core.ccboard.watcher import _fetch_message_from_discord
+from nova_core.ccboard.watcher import _fetch_message_from_discord, board_reply_context
 from nova_core.client.core import config
 from nova_core.client.messages import _get_repo as _get_message_repo
 from nova_core.config import GuildCCBoard, GuildConfig
@@ -93,6 +93,9 @@ async def _build_and_upsert_entry(starred, snapshot: MessageDocument, reply_snap
     last_synced_at = existing.last_synced_at if existing else now
     starboard_message_id = existing.starboard_message_id if existing and existing.starboard_message_id else starred.starboard_message_id
     display_message_ids = existing.display_message_ids if existing else []
+
+    if reply_snapshot is not None or not snapshot.author.bot:
+        reply_snapshot = await board_reply_context(snapshot, reply_snapshot, legacy=_get_starboard_repo())
 
     entry = BoardEntryDocument(
         message_id=starred.message_id,
