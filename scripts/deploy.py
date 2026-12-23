@@ -270,6 +270,87 @@ def revert_to_tag(tag: str, dry_run: bool = False, force: bool = False) -> None:
     print(colored('  note: trunk branch still points to the pre-revert state; adjust manually if needed', 'cyan'))
 
 
+def _check_release(tag: str, revision: str) -> None:
+    """verify the exact release in both worktrees before publishing."""
+    for ref in ('refs/heads/trunk', 'refs/heads/prod', f'refs/tags/{tag}^{{commit}}'):
+        if git_cmd(['rev-parse', '--verify', ref], cwd=prod_dir) != revision:
+            abort(f'{ref} does not match the release commit {revision}. inspect both branches and the tag')
+
+
+def _remote_refs() -> dict[str, str]:
+    """read origin directly, including on dry runs, without changing tracking refs."""
+    if git_cmd(['branch', '--show-current'], cwd=prod_dir) != 'prod':
+        abort('expected the production worktree on prod')
+    common = ['rev-parse', '--path-format=absolute', '--git-common-dir']
+    if git_cmd(common) != git_cmd(common, cwd=prod_dir):
+        abort('trunk and prod must be worktrees of the same repository')
+    output = git_cmd(['ls-remote', '--refs', 'origin', 'refs/heads/trunk', 'refs/heads/prod', 'refs/tags/*'], cwd=prod_dir)
+    return {ref: sha for sha, ref in (line.split() for line in output.splitlines())}
+
+
+def _preflight() -> dict[str, str]:
+    """stop before the bump or restart if either branch would require a force push."""
+    try:
+        refs = _remote_refs()
+    except RuntimeError:
+        abort('could not verify the production worktree and origin. check repository access')
+    for branch in ('trunk', 'prod'):
+        ref = f'refs/heads/{branch}'
+        if ref not in refs:
+            abort(f'origin is missing {ref}')
+        try:
+            git_cmd(['merge-base', '--is-ancestor', refs[ref], ref], cwd=prod_dir)
+        except RuntimeError:
+            abort(f'local {branch} does not include origin/{branch}. fetch and reconcile before deploying')
+    try:
+        git_cmd(['merge-base', '--is-ancestor', 'refs/heads/prod', 'refs/heads/trunk'], cwd=prod_dir)
+    except RuntimeError:
+        abort('prod cannot fast-forward to trunk. reconcile the branches before deploying')
+    return refs
+
+
+def _resume_tag(revision: str) -> str:
+    refs = _preflight()
+    try:
+        tag = git_cmd(['describe', '--tags', '--exact-match', 'HEAD'], cwd=prod_dir)
+        _check_release(tag, revision)
+        local_tag = git_cmd(['rev-parse', '--verify', f'refs/tags/{tag}'], cwd=prod_dir)
+    except RuntimeError:
+        abort('resume requires an exact release tag at the tip of both trunk and prod')
+    if refs.get(f'refs/tags/{tag}', local_tag) != local_tag:
+        abort(f'origin already has a different tag for {tag}')
+    return tag
+
+
+def _report_publication(tag: str, revision: str) -> None:
+    """show the observed remote state even if the server disconnected mid-push."""
+    try:
+        refs = _remote_refs()
+        tag_sha = git_cmd(['rev-parse', '--verify', f'refs/tags/{tag}'], cwd=prod_dir)
+    except RuntimeError:
+        print('could not read release refs. check origin before retrying', file=sys.stderr)
+        return
+    for ref, expected in (('refs/heads/trunk', revision), ('refs/heads/prod', revision), (f'refs/tags/{tag}', tag_sha)):
+        observed = refs.get(ref)
+        state = 'matches release' if observed == expected else observed or 'absent or hidden'
+        print(f'  origin {ref}: {state}', file=sys.stderr)
+
+
+def _publish_release(tag: str, revision: str) -> None:
+    """publish after health checks, outside the deployment rollback handlers."""
+    tag_ref = f'refs/tags/{tag}'
+    try:
+        _check_release(tag, revision)
+        git_cmd(['push', '--atomic', 'origin', f'{revision}:refs/heads/trunk', f'{revision}:refs/heads/prod', tag_ref], cwd=prod_dir)
+    except (RuntimeError, KeyboardInterrupt) as error:
+        print(colored(f'deployment healthy. publication of {tag} unconfirmed. local release and containers preserved.', 'yellow'), file=sys.stderr)
+        if isinstance(error, RuntimeError):
+            _report_publication(tag, revision)
+        print(f'if needed, retry from the deploy host with git push --atomic origin {revision}:refs/heads/trunk {revision}:refs/heads/prod {tag_ref}', file=sys.stderr)
+        sys.exit(130 if isinstance(error, KeyboardInterrupt) else 1)
+    print(colored(f'  published trunk, prod and {tag} atomically', 'green'))
+
+
 def deploy_only_run(skip_tests: bool = False, dry_run: bool = False) -> None:
     """resume a deploy: prod is already at the new tag from a prior bump run; restart containers and push."""
     total = 2  # prod check + restart
@@ -284,6 +365,7 @@ def deploy_only_run(skip_tests: bool = False, dry_run: bool = False) -> None:
     if trunk_dirty:
         abort('prod working directory is not clean:\n  ' + '\n  '.join(trunk_dirty))
     saved_sha = git_cmd(['rev-parse', 'HEAD'], cwd=prod_dir)
+    deploy_tag = _resume_tag(saved_sha)
     print(colored('  prod is clean', 'green'))
 
     try:
@@ -300,7 +382,6 @@ def deploy_only_run(skip_tests: bool = False, dry_run: bool = False) -> None:
 
         n += 1
         header(n, total, 'restarting containers')
-        deploy_tag = git_cmd(['describe', '--tags', '--abbrev=0'], cwd=prod_dir)
         if not dry_run:
             subprocess.run(
                 ['docker', 'compose', 'up', '--build', '-d'],  # noqa: S607 - partial path intentional; docker is on PATH in the deploy environment
@@ -314,8 +395,6 @@ def deploy_only_run(skip_tests: bool = False, dry_run: bool = False) -> None:
             if problems:
                 raise RuntimeError('unhealthy containers after deploy:\n  ' + '\n  '.join(problems))
             print(colored('  all containers healthy', 'green'))
-            git_cmd(['push', 'origin', 'prod', deploy_tag], cwd=prod_dir)
-            print(colored('  pushed prod to remote', 'green'))
         else:
             print(colored('  (dry run) would run docker compose up --build -d, health check, then push', 'dark_grey'))
 
@@ -331,7 +410,9 @@ def deploy_only_run(skip_tests: bool = False, dry_run: bool = False) -> None:
                 print(colored('rollback complete: prod reset, containers rebuilt', 'yellow'), file=sys.stderr)
         sys.exit(1)
 
-    print(colored(f'\ndeployed {deploy_tag} successfully', 'light_green'))
+    if not dry_run:
+        _publish_release(deploy_tag, saved_sha)
+        print(colored(f'\ndeployed {deploy_tag} successfully', 'light_green'))
 
 
 if __name__ == '__main__':
@@ -392,6 +473,7 @@ if __name__ == '__main__':
     branch = git_cmd(['rev-parse', '--abbrev-ref', 'HEAD'])
     if branch != 'trunk':
         abort(f"must be on the trunk branch (currently on '{branch}')")
+    remote_refs = _preflight()
     print(colored('  on trunk', 'green'))
 
     n += 1
@@ -476,6 +558,8 @@ if __name__ == '__main__':
         content = version_file.read_text()
         current_ver, old_assignment = parse_version(content)
         new_ver, new_tag = compute_new_version(current_ver, bump)
+        if f'refs/tags/{new_tag}' in remote_refs or git_cmd(['tag', '--list', new_tag]):
+            abort(f'tag {new_tag} already exists. fetch tags and verify the version before retrying')
         print(colored(f'  {current_ver} -> {new_ver}  (tag: {new_tag})', 'cyan'))
 
         pyproject_file = dev_dir / 'apps' / 'bot' / 'pyproject.toml'
@@ -510,6 +594,7 @@ if __name__ == '__main__':
                 git_cmd(['commit', '-m', f'chore(deploy): bump version to {new_ver}'])
                 committed = True
                 git_cmd(['tag', new_tag])
+                release_sha = git_cmd(['rev-parse', 'HEAD'])
             except RuntimeError as e:
                 # restore the files if commit failed before any git state changed
                 version_file.write_text(content)
@@ -574,9 +659,6 @@ if __name__ == '__main__':
                 if problems:
                     raise RuntimeError('unhealthy containers after deploy:\n  ' + '\n  '.join(problems))
                 print(colored('  all containers healthy', 'green'))
-                # push only after everything is confirmed good
-                git_cmd(['push', 'origin', 'prod', new_tag], cwd=prod_dir)
-                print(colored('  pushed prod to remote', 'green'))
             else:
                 print(colored('  (dry run) would run docker compose up --build -d, health check, then push', 'dark_grey'))
 
@@ -603,8 +685,6 @@ if __name__ == '__main__':
                 else:
                     print(colored('rollback complete: prod and trunk reset, containers rebuilt from previous state', 'yellow'), file=sys.stderr)
             sys.exit(1)
-
-        print(colored(f'\ndeployed version {new_ver} successfully', 'light_green'))
 
     except KeyboardInterrupt:
         print(colored('\ninterrupted', 'yellow'), file=sys.stderr)
@@ -635,3 +715,7 @@ if __name__ == '__main__':
                 print(colored('  restored stashed changes', 'green'))
             except RuntimeError as e:
                 print(colored(f'  warning: could not restore stash: {e}', 'yellow'), file=sys.stderr)
+
+    if not dry_run:
+        _publish_release(new_tag, release_sha)
+        print(colored(f'\ndeployed version {new_ver} successfully', 'light_green'))

@@ -138,6 +138,14 @@ multi-step work happens on a branch in `.claude/worktrees/<slug>/`. `scripts/dev
 
 `<slug>` is the worktree directory name. both resolve the branch by trying `phase/<slug>`, then `worktree-<slug>`, then the bare slug, so either naming works. run them from trunk in the main checkout; `plan-merge` refuses to run while the shell is on the branch it is merging.
 
+### publishing a release
+
+Run `uv run python scripts/deploy.py patch --deploy` from the deploy host's `trunk` checkout. The `prod` worktree at `/srv/services/doom-bot` must share the same Git repository. The script checks both branches against `origin`, including on dry runs. If either branch is stale, fetch and reconcile the history before retrying.
+
+A bump without `--deploy` prepares the release locally. Resume with `uv run python scripts/deploy.py --deploy` while both branches still point to the exact release tag. After the health checks pass, both paths publish the tested commit to `trunk` and `prod` with the tag in one atomic push.
+
+If publication fails, the script exits with an error and keeps the healthy deployment running. Check the reported remote refs and resolve any access or history issue. Use the printed Git command to retry publication without bumping the version or rebuilding containers. An interrupted push may already have reached the remote.
+
 ### tests
 
 primary path: run from the venv, no docker relaunch needed.

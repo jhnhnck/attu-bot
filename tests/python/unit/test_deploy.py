@@ -3,10 +3,13 @@
 
 import json
 import re
+import runpy
+import shutil
 import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
+import deploy
 import pytest
 from deploy import abort, check_container_health, compute_new_version, deploy_only_run, parse_version, rebuild_and_check
 
@@ -224,22 +227,21 @@ class TestRebuildAndCheck:
 class TestDeployOnlyRun:
     """resume-deploy path: trunk is already at the new tag; just restart + push (with rollback on failure)"""
 
-    def _patches(self, *, dirty: str = '', tests_raise: Exception | None = None, restart_raise: Exception | None = None, health: list[str] | None = None):
+    def _patches(self, *, dirty: str = '', tests_raise: Exception | None = None, restart_raise: Exception | None = None, health: list[str] | None = None, push_error: BaseException | None = None):
         """build the stack of patches the deploy_only_run path needs"""
         health = health or []
 
         def fake_git(args, cwd=None):
-            if args[:2] == ['status', '--porcelain']:
-                return dirty
-            if args[:2] == ['rev-parse', 'HEAD']:
-                return 'abc123'
-            if args[:3] == ['rev-parse', '--short', 'HEAD']:
-                return 'a3eebb4'
-            if args[:2] == ['describe', '--tags']:
-                return '78.2.0'
-            if args[:2] == ['push', 'origin']:
-                return ''
-            return ''
+            if args[0] == 'push' and push_error:
+                raise push_error
+            values = {
+                'status': dirty,
+                'rev-parse': 'a3eebb4' if '--short' in args else 'abc123',
+                'describe': '78.2.0',
+                'branch': 'prod',
+                'ls-remote': 'old refs/heads/trunk\nold refs/heads/prod',
+            }
+            return values.get(args[0], '')
 
         def fake_run_cmd(*_a, **_kw):
             if tests_raise is not None:
@@ -281,8 +283,23 @@ class TestDeployOnlyRun:
             assert len(restart_calls) == 1
             sleep_mock.assert_called_once_with(60)
             health_mock.assert_called_once()
-            push_calls = [c for c in git_mock.call_args_list if c[0][0][:2] == ['push', 'origin']]
-            assert len(push_calls) == 1
+            push_calls = [c for c in git_mock.call_args_list if c[0][0][0] == 'push']
+            assert [call.args[0] for call in push_calls] == [['push', '--atomic', 'origin', 'abc123:refs/heads/trunk', 'abc123:refs/heads/prod', 'refs/tags/78.2.0']]
+        finally:
+            self._exit(patches)
+
+    @pytest.mark.parametrize(('error', 'code'), [(RuntimeError('rejected'), 1), (KeyboardInterrupt(), 130)])
+    def test_publication_failure_preserves_healthy_release(self, error, code, capsys):
+        patches = self._patches(push_error=error)
+        git, _, process, _, health = self._enter(patches)
+        try:
+            with pytest.raises(SystemExit) as exc:
+                deploy_only_run(skip_tests=True)
+            assert exc.value.code == code
+            health.assert_called_once()
+            assert [call.args[0][:3] for call in process.call_args_list] == [['docker', 'compose', 'up']]
+            assert all(call.args[0][0] not in ('reset', 'tag') for call in git.call_args_list)
+            assert 'git push --atomic' in capsys.readouterr().err
         finally:
             self._exit(patches)
 
@@ -367,7 +384,7 @@ class TestDeployOnlyRun:
             subprocess_mock.assert_not_called()
             sleep_mock.assert_not_called()
             health_mock.assert_not_called()
-            push_calls = [c for c in git_mock.call_args_list if c[0][0][:2] == ['push', 'origin']]
+            push_calls = [c for c in git_mock.call_args_list if c[0][0][0] == 'push']
             assert push_calls == []
         finally:
             self._exit(patches)
@@ -423,3 +440,118 @@ class TestDeployFlowGitCommitEnv:
         assert len(calls) == 2, 'expected exactly one initial restart and one rollback rebuild'
         for call in calls:
             assert 'env=build_env(prod_dir)' in call
+
+
+@pytest.mark.parametrize('branch', ['trunk', 'prod'])
+def test_preflight_rejects_stale_branch(branch):
+    refs = {'refs/heads/trunk': 'one', 'refs/heads/prod': 'two'}
+
+    def check(args, cwd):
+        if args[-1] == f'refs/heads/{branch}' and args[-2] == refs[args[-1]]:
+            raise RuntimeError('not an ancestor')
+        return ''
+
+    with patch('deploy._remote_refs', return_value=refs), patch('deploy.git_cmd', side_effect=check), pytest.raises(SystemExit):
+        deploy._preflight()
+
+
+def test_preflight_rejects_diverged_worktrees():
+    refs = {'refs/heads/trunk': 'one', 'refs/heads/prod': 'two'}
+    with patch('deploy._remote_refs', return_value=refs), patch('deploy.git_cmd', side_effect=['', '', RuntimeError()]), pytest.raises(SystemExit):
+        deploy._preflight()
+
+
+@pytest.mark.parametrize('position', [0, 1, 2])
+def test_release_ref_changed_during_deploy(position):
+    revisions = ['abc'] * 3
+    revisions[position] = 'other'
+    with patch('deploy.git_cmd', side_effect=revisions) as git, pytest.raises(SystemExit):
+        deploy._publish_release('1.2.3', 'abc')
+    assert all(call.args[0][0] != 'push' for call in git.call_args_list)
+
+
+def test_resume_rejects_conflicting_remote_tag():
+    with patch('deploy._preflight', return_value={'refs/tags/1.2.3': 'other'}), patch('deploy.git_cmd', side_effect=['1.2.3', 'abc', 'abc', 'abc', 'abc']), pytest.raises(SystemExit):
+        deploy._resume_tag('abc')
+
+
+def _deploy_fixture(tmp_path, monkeypatch):
+    trunk = tmp_path / 'trunk'
+    prod = tmp_path / 'prod'
+    remote = tmp_path / 'origin.git'
+    trunk.mkdir()
+    monkeypatch.chdir(trunk)
+    monkeypatch.setenv('GIT_CONFIG_GLOBAL', '/dev/null')
+    monkeypatch.setenv('GIT_CONFIG_NOSYSTEM', '1')
+    git = deploy.git_cmd
+    git(['init', '-b', 'trunk'])
+    git(['config', 'user.name', 'test'])
+    git(['config', 'user.email', 'test@example.org'])
+    git(['init', '--bare', str(remote)])
+    git(['remote', 'add', 'origin', str(remote)])
+    script = trunk / 'scripts/deploy.py'
+    script.parent.mkdir()
+    script.write_text(Path(deploy.__file__).read_text().replace("Path('/srv/services/doom-bot')", f'Path({str(prod)!r})'))
+    bot = trunk / 'apps/bot'
+    (bot / 'nova_core').mkdir(parents=True)
+    (bot / 'nova_core/__init__.py').write_text("__version__ = '1.0'\n")
+    (bot / 'pyproject.toml').write_text('version = "1.0"\n')
+    (trunk / 'uv.lock').write_text('')
+    git(['add', '.'])
+    git(['commit', '-m', 'previous release'])
+    git(['tag', '1.0.0'])
+    git(['worktree', 'add', '-b', 'prod', str(prod)])
+    git(['commit', '--allow-empty', '-m', 'next change'])
+    git(['push', 'origin', 'trunk', 'prod', '1.0.0'])
+    return script, remote
+
+
+@pytest.mark.skipif(shutil.which('git') is None, reason='the container test image omits the host git client')
+def test_bump_rejected_atomically_then_resumed(tmp_path, monkeypatch, capsys):
+    """real git worktrees and bare remote exercise publication with the build, lock and health wait simulated."""
+    script, remote = _deploy_fixture(tmp_path, monkeypatch)
+    git = deploy.git_cmd
+    before = git(['ls-remote', '--refs', 'origin'])
+    hook = remote / 'hooks/update'
+    hook.write_text('#!/bin/sh\n[ "$1" != refs/tags/1.0.1 ]\n')
+    hook.chmod(0o700)
+    run = subprocess.run
+    builds = []
+
+    def simulate_build(command, **kwargs):
+        if command[0] == 'git':
+            return run(command, **kwargs)
+        if command[0] == 'docker' and 'up' in command:
+            builds.append(command)
+        assert command[0] in {'docker', 'uv'}
+        return _proc(stdout='[]')
+
+    monkeypatch.setattr(subprocess, 'run', simulate_build)
+    monkeypatch.setattr('time.sleep', lambda _: None)
+    monkeypatch.setattr('sys.argv', [str(script), 'patch', '--deploy', '--no-tests'])
+    with pytest.raises(SystemExit) as failure:
+        runpy.run_path(str(script), run_name='__main__')
+    assert failure.value.code == 1
+    assert len(builds) == 1
+    assert git(['ls-remote', '--refs', 'origin']) == before
+    release = git(['rev-parse', '1.0.1'])
+    assert git(['rev-parse', 'prod']) == git(['rev-parse', 'trunk']) == release
+    report = capsys.readouterr().err
+    assert 'unconfirmed' in report
+    assert 'origin refs/tags/1.0.1: absent or hidden' in report
+    hook.unlink()
+    monkeypatch.setattr('sys.argv', [str(script), '--deploy', '--no-tests'])
+    with pytest.raises(SystemExit) as success:
+        runpy.run_path(str(script), run_name='__main__')
+    assert success.value.code == 0
+    for ref in ('refs/heads/trunk', 'refs/heads/prod', 'refs/tags/1.0.1'):
+        assert git(['rev-parse', ref], cwd=remote) == release
+
+
+def test_partial_publication_report(capsys):
+    refs = {'refs/heads/trunk': 'abc', 'refs/heads/prod': 'abc'}
+    with patch('deploy._remote_refs', return_value=refs), patch('deploy.git_cmd', return_value='abc'):
+        deploy._report_publication('1.0.1', 'abc')
+    report = capsys.readouterr().err
+    assert report.count('matches release') == 2
+    assert 'origin refs/tags/1.0.1: absent or hidden' in report
