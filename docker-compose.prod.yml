@@ -46,7 +46,7 @@ services:
     # for the secrets mount below (see apps/server/Dockerfile)
     user: attu:hostsecrets
     ports:
-      - "127.0.0.1:8080:5000"
+      - "127.0.1.6:8080:5000"
     volumes:
       - ./.secrets/attu-bot.toml:/home/attu/.secrets/attu-bot.toml:ro
     depends_on:
