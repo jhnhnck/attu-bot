@@ -30,7 +30,7 @@ async def cc_stars_test(ctx: ApplicationContext):
     await ctx.respond('cc_stars: phase 2.0 walking-skeleton stub; real commands land in phases 2.6-2.8', ephemeral=True)
 
 
-async def _cc_top_messages_embed(ctx: ApplicationContext, entries: list, guild_id: int, title: str) -> None:
+async def _cc_top_messages_embed(ctx: ApplicationContext, entries: list, guild_id: int, title: str, *, points_label: str = 'stars') -> None:
     """build and send a numbered top-messages embed from BoardEntryDocument list."""
     if not entries:
         await ctx.respond(f'no data yet for {title.lower()} {ui_emoji("rockball_player")}', ephemeral=True)
@@ -39,7 +39,7 @@ async def _cc_top_messages_embed(ctx: ApplicationContext, entries: list, guild_i
     lines = []
     for i, entry in enumerate(entries[:_PAGE_SIZE], start=1):
         jump_url = f'https://discord.com/channels/{guild_id}/{entry.channel_id}/{entry.message_id}'
-        lines.append(f'**{i}.** {jump_url} - **{entry.positive_points}** stars')
+        lines.append(f'**{i}.** {jump_url} - **{entry.net_points}** {points_label}')
 
     embed = discord.Embed(title=title, description='\n'.join(lines), color=theme_color())
     await ctx.respond(embed=embed)
@@ -65,7 +65,7 @@ async def cc_top_messages(ctx: ApplicationContext):
         return
 
     entries = await entry_repo.leaderboard_top_messages(guild_id, limit=_PAGE_SIZE)
-    await _cc_top_messages_embed(ctx, entries, guild_id, 'Top Messages')
+    await _cc_top_messages_embed(ctx, entries, guild_id, 'Top Messages', points_label=guild_config.ccboard.points_label)
 
 
 def setup(bot: Bot):

@@ -129,7 +129,7 @@ class ManagerTask(BaseTask):
         jump_url = format_message_link(entry.guild_id, entry.channel_id, entry.message_id)
         content = f'{entry.net_points} {cfg.points_label} | {jump_url}'
 
-        qualifies = entry.positive_points >= cfg.threshold
+        qualifies = cfg.qualifies_for_post(positive_points=entry.positive_points, net_points=entry.net_points)
         if entry.starboard_message_id is None and not qualifies:
             return
 
@@ -224,7 +224,7 @@ class ManagerTask(BaseTask):
             except Exception as err:
                 logger.warning(f'ccboard manager: failed to add reaction {emoji} to post {new_msg.id}: {err}')
 
-        logger.info(f'ccboard manager: created post {new_msg.id} for message {entry.message_id} ({entry.positive_points} positive)')
+        logger.info(f'ccboard manager: created post {new_msg.id} for message {entry.message_id} (net={entry.net_points} positive={entry.positive_points})')
         await self._announce_sweep(entry, cfg, channel)
 
     async def _announce_sweep(self, entry: BoardEntryDocument, cfg: GuildCCBoard, channel) -> None:

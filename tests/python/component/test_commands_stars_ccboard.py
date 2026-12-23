@@ -188,11 +188,11 @@ class TestCCBoardStarsRandom:
 
 
 class TestCCBoardLeaderboards:
-    async def test_most_stars_ranks_by_positive_points(self, cc_repos, mock_ctx_factory):
-        """ccboard most-stars ranks credited authors by sum of positive_points."""
-        await cc_repos['entry'].upsert(_entry(msg_id_a, author_a, positive_points=3, starboard_message_id=board_post_a))
-        await cc_repos['entry'].upsert(_entry(msg_id_b, author_a, positive_points=2, starboard_message_id=board_post_a + 1))
-        await cc_repos['entry'].upsert(_entry(msg_id_c, author_b, positive_points=1, starboard_message_id=board_post_a + 2))
+    async def test_most_stars_ranks_by_net_points(self, cc_repos, mock_ctx_factory):
+        """ccboard most-stars ranks credited authors by sum of net points."""
+        await cc_repos['entry'].upsert(_entry(msg_id_a, author_a, positive_points=3, net_points=3, starboard_message_id=board_post_a))
+        await cc_repos['entry'].upsert(_entry(msg_id_b, author_a, positive_points=2, net_points=-4, starboard_message_id=board_post_a + 1))
+        await cc_repos['entry'].upsert(_entry(msg_id_c, author_b, positive_points=1, net_points=1, starboard_message_id=board_post_a + 2))
 
         ctx = mock_ctx_factory(guild_id=test_guild)
 
@@ -204,7 +204,8 @@ class TestCCBoardLeaderboards:
         desc = embed.description
         assert f'<@{author_a}>' in desc
         assert f'<@{author_b}>' in desc
-        assert desc.index(f'<@{author_a}>') < desc.index(f'<@{author_b}>')
+        assert desc.index(f'<@{author_b}>') < desc.index(f'<@{author_a}>')
+        assert '**-1** stars received' in desc
 
     async def test_most_starred_ranks_by_message_count(self, cc_repos, mock_ctx_factory):
         """ccboard most-starred ranks by count of messages with a board post."""
@@ -256,10 +257,11 @@ class TestCCBoardLeaderboards:
         assert f'<@{reactor_a}>' in desc
         assert desc.index(f'<@{reactor_a}>') < desc.index(f'<@{reactor_b}>')
 
-    async def test_top_messages_ranks_by_positive_points(self, cc_repos, mock_ctx_factory):
-        """ccboard top-messages ranks entries by positive_points with jump urls."""
-        await cc_repos['entry'].upsert(_entry(msg_id_a, positive_points=5, starboard_message_id=board_post_a))
-        await cc_repos['entry'].upsert(_entry(msg_id_b, positive_points=2, starboard_message_id=board_post_a + 1))
+    async def test_top_messages_ranks_by_net_points(self, cc_repos, mock_ctx_factory):
+        """ccboard top-messages ranks entries by net points with jump urls."""
+        cc_repos['cfg'].ccboard.points_label = 'points'
+        await cc_repos['entry'].upsert(_entry(msg_id_a, positive_points=5, net_points=-3, starboard_message_id=board_post_a))
+        await cc_repos['entry'].upsert(_entry(msg_id_b, positive_points=2, net_points=2, starboard_message_id=board_post_a + 1))
 
         ctx = mock_ctx_factory(guild_id=test_guild)
 
@@ -269,10 +271,10 @@ class TestCCBoardLeaderboards:
 
         embed = ctx._responses[0]['kwargs']['embed']
         desc = embed.description
-        # msg_id_a has higher points so appears first
+        assert '**-3** points' in desc
         assert str(msg_id_a) in desc
         assert str(msg_id_b) in desc
-        assert desc.index(str(msg_id_a)) < desc.index(str(msg_id_b))
+        assert desc.index(str(msg_id_b)) < desc.index(str(msg_id_a))
 
     async def test_leaderboard_empty_responds_ephemeral(self, cc_repos, mock_ctx_factory):
         """all leaderboards respond ephemeral with 'no data yet' when db is empty."""

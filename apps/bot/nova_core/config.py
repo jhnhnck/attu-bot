@@ -14,7 +14,7 @@ import structlog
 import tomlkit
 from pydantic import BaseModel, Field, PrivateAttr, ValidationError, model_validator
 
-from attu_models.documents import BoardExclusions, StandaloneBotPosts
+from attu_models.documents import BoardExclusions, NegativeThreshold, StandaloneBotPosts
 from nova_core import __config_version__, __schema__
 from nova_core.database.repositories import ConfigRepository
 
@@ -183,11 +183,24 @@ class GuildCCBoard(BaseModel):
     channel_id: int = 0  # channel where ccboard posts are sent
     emojis: dict[str, int] = {}  # emoji_str -> signed integer point value (e.g. {'⭐': 1, '💀': -1})
     super_bonus: int = 1  # extra points for a burst/super reaction
-    threshold: int = 2  # minimum positive points required to create a board post
+    threshold: int = 2  # positive points needed to qualify
+    negative_threshold: NegativeThreshold = None
     points_label: str = 'stars'  # display name for points in the post content string
     positive_color: str = '#EEDD20'  # embed color when net_points > 0
     negative_color: str = '#DD2020'  # embed color when net_points <= 0
     weights_updated_at: int = 0  # unix timestamp; bumped by the web save handler when emojis or super_bonus change. drives the auditor's recount staleness predicate
+
+    def reaction_points(self, emoji: str, *, is_super: bool) -> int:
+        """increase the magnitude of a super vote without changing its direction."""
+        weight = self.emojis[emoji]
+        if not is_super or not weight:
+            return weight
+        return weight + self.super_bonus if weight > 0 else weight - self.super_bonus
+
+    def qualifies_for_post(self, *, positive_points: int, net_points: int) -> bool:
+        """either side can qualify before opposing votes cancel in the displayed score."""
+        negative_points = net_points - positive_points
+        return positive_points >= self.threshold or (self.negative_threshold is not None and negative_points <= self.negative_threshold)
 
     def is_excluded(self, message_id: int) -> bool:
         """protect both the original and its historical board post."""

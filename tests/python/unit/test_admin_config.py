@@ -289,3 +289,20 @@ def test_standalone_bot_posts_require_string_ids(client, sample_doc, mock_bridge
         assert response.status_code == 422
         repo.update_guild_field.assert_not_awaited()
         mock_bridge.trigger_reload.assert_not_awaited()
+
+
+@pytest.mark.parametrize('value', [-6, None, 0, 6, -1.5, '-6', False])
+def test_ccboard_negative_threshold(client, sample_doc, mock_bridge, value):
+    repo = _make_repo_mock(sample_doc)
+    with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo):
+        response = client.patch('/api/admin/guilds/test-guild/config/ccboard.negative_threshold', json={'value': value}, headers=auth)
+    if value in (-6, None):
+        assert response.status_code == 200
+        repo.update_guild_field.assert_awaited_once_with(111, 'ccboard.negative_threshold', value)
+        mock_bridge.invalidate_guild_cache.assert_awaited_once_with(111)
+        mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)
+    else:
+        assert response.status_code == 422
+        assert 'negative_threshold' in response.text
+        repo.update_guild_field.assert_not_awaited()
+        mock_bridge.trigger_reload.assert_not_awaited()

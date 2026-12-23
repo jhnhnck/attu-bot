@@ -152,7 +152,7 @@ def _votes(starred: StarredMessageDocument, cfg: GuildCCBoard) -> tuple[dict[int
             if emoji not in cfg.emojis:
                 skipped += len(users)
                 continue
-            points = cfg.emojis[emoji] + (cfg.super_bonus if is_super else 0)
+            points = cfg.reaction_points(emoji, is_super=is_super)
             for user in users:
                 if user in votes:
                     collapsed += 1
@@ -183,6 +183,7 @@ def _empty_stats() -> dict[str, int]:
         'excluded_entries': 0,
         'linked_posts': 0,
         'linked_below_threshold': 0,
+        'qualified_by_negative_score': 0,
         'unlinked_above_threshold': 0,
         'collapsed_votes': 0,
         'skipped_self_votes': 0,
@@ -205,10 +206,13 @@ def _project_entry(starred: StarredMessageDocument, cfg: GuildCCBoard, stats: di
     stats['skipped_unweighted_emojis'] += skipped
     stats['collapsed_votes'] += duplicates
     positive = sum(max(0, points) for _, points, _ in votes.values())
+    net = sum(points for _, points, _ in votes.values())
+    qualifies = cfg.qualifies_for_post(positive_points=positive, net_points=net)
+    stats['qualified_by_negative_score'] += int(qualifies and positive < cfg.threshold)
     if starred.starboard_message_id:
         stats['linked_posts'] += 1
-        stats['linked_below_threshold'] += int(positive < cfg.threshold)
-    elif positive >= cfg.threshold:
+        stats['linked_below_threshold'] += int(not qualifies)
+    elif qualifies:
         stats['unlinked_above_threshold'] += 1
     return votes
 

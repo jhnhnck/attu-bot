@@ -496,3 +496,35 @@ async def test_standalone_bot_cannot_announce_sweep():
         await ManagerTask()._announce_sweep(entry, _make_cfg(), channel)
     repo.recent_authors.assert_not_awaited()
     channel.send.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('positive', 'net', 'negative_threshold', 'qualifies'),
+    [
+        (6, 4, -6, True),
+        (5, 5, -6, False),
+        (0, -6, -6, True),
+        (0, -8, -6, True),
+        (2, -4, -6, True),
+        (6, 0, -6, True),
+        (5, 1, -6, False),
+        (2, -2, -6, False),
+        (0, -6, None, False),
+    ],
+)
+async def test_signed_post_thresholds(positive, net, negative_threshold, qualifies):
+    cfg = _make_cfg(threshold=6, negative_threshold=negative_threshold, points_label='points')
+    entry = _make_entry(positive_points=positive, net_points=net)
+    channel = _patched_channel()
+    channel.send.return_value = MagicMock(id=new_post_id, add_reaction=AsyncMock())
+    repo = _patched_repo()
+    with patch('nova_core.ccboard.manager._get_entry_repo', return_value=repo), patch('nova_core.client.core.bot', _stub_get_channel(channel)):
+        await ManagerTask()._sync_post(entry, cfg)
+    if qualifies:
+        channel.send.assert_awaited_once()
+        assert channel.send.await_args.kwargs['content'].startswith(f'{net} points | ')
+        repo.set_starboard_message.assert_awaited_once_with(message_id, new_post_id)
+    else:
+        channel.send.assert_not_awaited()
+        repo.set_starboard_message.assert_not_awaited()

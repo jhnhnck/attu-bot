@@ -533,3 +533,11 @@ async def test_reviewed_standalone_bot_skips_reply_lookup(cfg, snapshot, entry_r
     assert entry.snapshot.author.bot
     assert entry.effective_author_id is None
     entry_repo.upsert.assert_awaited_once_with(entry)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('weight', 'points'), [(5, 6), (2, 3), (-2, -3), (0, 0)])
+async def test_super_reaction_follows_weight_direction(make_guild_ccboard, reaction_repo, weight, points):
+    make_guild_ccboard.ccboard.emojis[emoji_star] = weight
+    await watcher.handle_reaction_add(test_guild, channel_id, message_id, reactor_id, emoji_star, True, False)
+    assert reaction_repo.upsert_active.await_args.args[0].point_value == points

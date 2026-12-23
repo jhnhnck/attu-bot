@@ -9,6 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
 _SnowflakeString = Annotated[str, Field(strict=True, pattern=r'^[1-9][0-9]{0,19}$')]
 BoardExclusions = dict[_SnowflakeString, _SnowflakeString | None]
 StandaloneBotPosts = list[_SnowflakeString]
+NegativeThreshold = Annotated[int, Field(strict=True, lt=0)] | None
+_negative_threshold = TypeAdapter(NegativeThreshold)
 _board_exclusions = TypeAdapter(BoardExclusions)
 _standalone_bot_posts = TypeAdapter(StandaloneBotPosts)
 
@@ -29,7 +31,9 @@ class GuildConfigDocument(BaseModel):
 
     @field_validator('ccboard')
     @classmethod
-    def validate_board_review(cls, value: dict) -> dict:
+    def validate_ccboard(cls, value: dict) -> dict:
+        if 'negative_threshold' in value:
+            _negative_threshold.validate_python(value['negative_threshold'])
         if 'migration_exclusions' in value:
             _board_exclusions.validate_python(value['migration_exclusions'])
         if 'standalone_bot_posts' in value:

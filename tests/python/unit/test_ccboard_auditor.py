@@ -378,13 +378,13 @@ def fake_discord_msg():
         for emoji_str, users, is_burst in reactions:
             r = MagicMock()
             r.emoji = emoji_str
-            r.is_burst = is_burst
+            r.count_details = MagicMock(normal=0 if is_burst else len(users), burst=len(users) if is_burst else 0)
 
             async def _users_iter(_users=users):
                 for u in _users:
                     yield u
 
-            r.users = MagicMock(side_effect=lambda _users=users: _users_iter(_users))
+            r.users = MagicMock(side_effect=lambda _users=users, **_kwargs: _users_iter(_users))
             msg_reactions.append(r)
         msg.reactions = msg_reactions
         return msg
@@ -1003,3 +1003,38 @@ async def test_excluded_pair_survives_discovery_and_cleanup(task, make_guild_ccb
     assert 'untracked=0' in discovery.summary
     assert cleanup.details['orphans'] == 0
     historical.delete.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_mixed_reaction_types_use_pycord_user_lists(task, make_guild_ccboard, patch_fetch_message, reaction_repo):
+    """exercise real pycord pagination with only the HTTP boundary stubbed."""
+    make_guild_ccboard.ccboard.emojis[emoji_skull] = -2
+    make_guild_ccboard.ccboard.weights_updated_at = 1000
+    stale = _db_reaction(reactor_b, emoji_skull, is_super=True, point_value=-1, reacted_at=100)
+    reaction_repo.list_for_message.return_value = [stale]
+    msg = MagicMock(id=message_id)
+    msg.guild.get_member.side_effect = _user
+    getter = AsyncMock(side_effect=[[{'id': str(reactor_b)}], [{'id': str(reactor_a)}]])
+    msg._state.http.get_reaction_users = getter
+    msg.reactions = [discord.Reaction(message=msg, emoji=emoji_skull, data={'count': 2, 'count_details': {'normal': 1, 'burst': 1}})]
+    patch_fetch_message(msg)
+
+    result = await task.reconcile_entry(guild_id, message_id, dry_run=False)
+    assert result.mutated
+    assert {call.kwargs['type'] for call in getter.await_args_list} == {0, 1}
+    votes = [call.args[0] for call in reaction_repo.upsert_active.await_args_list]
+    assert {vote.user_id: vote.point_value for vote in votes} == {reactor_a: -2, reactor_b: -3}
+    assert 'recount=1' in result.summary
+
+
+@pytest.mark.asyncio
+async def test_failed_burst_list_does_not_remove_missing_votes(task, make_guild_ccboard, patch_fetch_message, reaction_repo):
+    msg = MagicMock(id=message_id)
+    msg.guild.get_member.side_effect = _user
+    msg._state.http.get_reaction_users = AsyncMock(side_effect=[TimeoutError(), [{'id': str(reactor_a)}]])
+    msg.reactions = [discord.Reaction(message=msg, emoji=emoji_star, data={'count': 2, 'count_details': {'normal': 1, 'burst': 1}})]
+    patch_fetch_message(msg)
+    reaction_repo.list_for_message.return_value = [_db_reaction(reactor_b, emoji_star, is_super=True)]
+    await task.reconcile_entry(guild_id, message_id, dry_run=False)
+    reaction_repo.soft_delete.assert_not_awaited()
+    assert reaction_repo.upsert_active.await_args.args[0].user_id == reactor_a

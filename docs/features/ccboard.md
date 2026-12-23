@@ -36,10 +36,11 @@ per-guild in mongodb under `ccboard`:
 | `enabled` | `bool` | enables the watcher and manager and routes /stars to CCBoard. defaults to false |
 | `channel_id` | `int` | id of the ccboard channel |
 | `emojis` | `dict[str, int]` | emoji → signed integer point value (e.g. `{'⭐': 1, '💀': -1}`) |
-| `super_bonus` | `int` | extra points added for a burst/super reaction (default 1) |
+| `super_bonus` | `int` | extra magnitude for a super reaction (default 1). positive weights gain one, negative weights lose one and zero stays zero |
 | `standalone_bot_posts` | list of strings | reviewed bot original IDs that should never credit a reply target during conversion or first tracking. defaults to `[]` |
 | `migration_exclusions` | JSON object | original ID strings mapped to historical post ID strings or `null` for unlinked originals. defaults to `{}` |
 | `threshold` | `int` | minimum positive points to create a board post (default 2) |
+| `negative_threshold` | `int or null` | signed cutoff for negative votes alone. must be below zero. omitted or null disables this route to posting |
 | `points_label` | `str` | display name for points in the post content string (default `'stars'`) |
 | `positive_color` | `str` | embed hex color when `net_points > 0` (default `'#EEDD20'`) |
 | `negative_color` | `str` | embed hex color when `net_points <= 0` (default `'#DD2020'`) |
@@ -58,8 +59,8 @@ the admin API saves guild settings and requests a bot reload. verify both switch
 - reactions **by** bot users are ignored; bot-**authored** messages remain eligible
 - each user gets **one vote per message** across all configured emojis
 - reactions on the board post itself redirect to the original message; reactions on `/stars` display messages also redirect (multi-key index on `display_message_ids`)
-- a board post is created when `positive_points >= threshold`; threshold uses positive-value emojis only
-- negative-value emojis count toward `net_points` but cannot block posting on their own
+- sum positive and negative votes separately. create a post if the positive sum reaches `threshold` or the signed negative sum falls to or below the configured `negative_threshold`
+- add the two signed sums for the displayed and credited score. with cutoffs +6 and -6, +2 and -6 qualify and credit -4. +6 and -6 qualify once and credit zero. +5 and -5 do not qualify
 - the threshold applies to new posts and replacements. existing posts keep their IDs and update in place even at zero points. an uneditable post below threshold gets no replacement reply
 - clearing all reactions soft-deletes the votes and updates the score. use an explicit purge to remove a tracked post
 - if a post was deleted externally, the next sync clears the stale reference and recreates the post only if it qualifies
@@ -147,10 +148,10 @@ repair and inspection ops are admin api routes under `/admin/ops/{slug}/ccboard/
 | `/stars random` | returns a random `ccboard_entries` entry (ccboard) or a legacy starboard message; ccboard response id appended to `display_message_ids` (cap 20) |
 | `/stars lost` | returns entries with no current board post (ccboard) or legacy lost messages |
 | `/stars recheck <link>` | calls `reconcile_entry(confirm=True)` on the entry when ccboard is active; mirrors legacy recheck behavior |
-| `/stars leaderboard most-stars` | top users by total points received (ccboard-backed) |
+| `/stars leaderboard most-stars` | top users by net points received (ccboard-backed) |
 | `/stars leaderboard most-starred` | top users by number of board entries (ccboard-backed) |
-| `/stars leaderboard most-given` | top users by total points given (ccboard-backed) |
-| `/cc stars top-messages` | top entries by total points (ccboard-backed); shows "coming soon" on non-enabled guilds |
+| `/stars leaderboard most-given` | top users by count of active positive votes given (ccboard-backed) |
+| `/cc stars top-messages` | top entries by net points (ccboard-backed); shows "coming soon" on non-enabled guilds |
 | `job_convert_starboard_to_ccboard` (`ccboard/migration.py`; no command or api entry point today) | one-shot migration; copies `starboard` records into `ccboard_reactions` + `ccboard_entries`. idempotent. requires a non-empty `ccboard.emojis`. |
 | `ccboard regen` | marks every entry in the guild dirty so the manager rebuilds all posts on the next tick |
 | `ccboard purge <id>` | accepts the original message, the board post, or a `/stars` display message; soft-deletes every reaction record, deletes the board post if linked, removes the entry |
@@ -170,9 +171,18 @@ migrate one guild at a time. `scripts/nova_admin.py` sends `POST /api/admin/ops/
 1. rehearse against an isolated restored copy with a controlled Discord target. check counts, elapsed time, an interrupted import and the watcher versus recount on the same message. verify one active vote per user and correct totals
 2. before any production settings or data changes, take a fresh backup of the database including guild settings, messages, starboard and both CCBoard collections. record the snapshot identifier and timestamp. verify a restore in isolation and compare counts
 3. select the intended guild with `guild use <slug>`. check `guild status`, `feature list`, `config list starboard` and `config list ccboard`. stop if CCBoard is already active or contains data for this guild
-4. keep CCBoard off. set `ccboard.channel_id` to the existing board channel and give every legacy emoji a weight. for a one-star board, example REPL settings are `config set ccboard.emojis {"⭐":1}`, `config set ccboard.super_bonus 1` and `config set ccboard.threshold 2`. adapt the map to the actual guild
+4. keep CCBoard off. set `ccboard.channel_id` to the existing board channel and give every legacy emoji a weight. replace the example custom emoji IDs with the guild's IDs
 
-legacy checks for two points per emoji and weights a super reaction at 1.5. CCBoard sums positive points across emoji. with the example settings, one super reaction or two different regular emoji from different users can qualify. review this difference before switching. keep negative scoring changes separate.
+```text
+config set ccboard.emojis {"⭐":5,"<:ccup:111111111111111111>":2,"<:ccdown:222222222222222222>":-2}
+config set ccboard.super_bonus 1
+config set ccboard.threshold 6
+config set ccboard.negative_threshold -6
+config set ccboard.points_label "points"
+config list ccboard
+```
+
+legacy checks each emoji separately and weights a super reaction at 1.5. with these CCBoard settings, a super star scores +6, a super ccup +3 and a super ccdown -3. one super star or two super ccdowns from distinct voters qualify. review the preview before switching.
 
 ### review historical exceptions
 
@@ -200,7 +210,8 @@ preview and confirmation check the reviewed pairs against the current guild befo
 | `reviewed_standalone_posts` | bot posts that matched the reviewed list and bypassed reply attribution |
 | `unresolved_bot_replies` | bot replies with a missing target. preview uses stored messages only. if confirmation retrieves a target from Discord, credit and vote counts can change |
 | `skipped_unweighted_emojis` | individual reactions missing weights. confirmation blocks before writing |
-| `linked_below_threshold`, `unlinked_above_threshold` | retained posts below the creation threshold and unlinked entries eligible for creation on a future sync |
+| `linked_below_threshold`, `unlinked_above_threshold` | retained posts meeting neither cutoff and unlinked entries meeting either cutoff on a future sync |
+| `qualified_by_negative_score` | entries qualifying only through negative votes. entries meeting both cutoffs are excluded from this count |
 | `missing_snapshots`, `discord_fetched`, `placeholder` | missing stored originals, successful fallback reads and unavailable originals retained with minimal snapshots. the last two counts are only known on apply |
 
 if a linked entry has a missing original or a legacy total without voter IDs, compare the board post’s jump link with the original channel and message IDs before rechecking or recounting. stop on a mismatch and check both IDs for existing entries. preserve the post ID when correcting the mapping. a numeric total alone cannot identify voters. conversion fetches missing message content but does not rebuild votes from live reactions.

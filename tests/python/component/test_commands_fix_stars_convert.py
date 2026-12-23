@@ -499,3 +499,53 @@ async def test_standalone_bot_keeps_message_rank_without_personal_credit(convert
     assert await repo.recent_authors(test_guild, limit=3) == [None]
     assert await repo.get_random(test_guild, author_id=author_bot) is None
     assert await repo.get_random(test_guild) == entry
+
+
+async def test_signed_thresholds_match_preview_and_stored_scores(convert_repos):
+    from nova_core.ccboard import migration
+
+    cfg = convert_repos['cfg']
+    cfg.starboard.enabled = cfg.ccboard.enabled = False
+    cfg.ccboard.emojis = {'⭐': 5, 'up': 2, 'down': -2}
+    cfg.ccboard.super_bonus = 0
+    cfg.ccboard.threshold = 6
+    cfg.ccboard.negative_threshold = -6
+    voters = [user_1, user_2, user_3]
+    cases = [
+        ({'down': voters}, None, -6, 0),
+        ({'down': voters, 'up': [reply_target_user]}, sb_post_id, -4, 2),
+        ({'up': voters, 'down': [reply_target_user]}, None, 4, 6),
+        ({'⭐': [user_1]}, None, 5, 5),
+        ({'down': voters}, sb_post_id + 1, -6, 0),
+        ({'down': voters, 'up': [reply_target_user]}, None, -4, 2),
+    ]
+    for index, (reactions, post, _, _) in enumerate(cases):
+        await convert_repos['sb'].upsert(_starred(msg_id + index, reactions=reactions, starboard_message_id=post))
+        await convert_repos['msg'].upsert(_message(msg_id + index))
+
+    preview = await migration.convert_guild(test_guild)
+    assert preview['qualified_by_negative_score'] == 4
+    assert preview['linked_below_threshold'] == 0
+    assert preview['unlinked_above_threshold'] == 3
+    assert await migration.convert_guild(test_guild, dry_run=False) == preview
+    for index, (_, post, net, positive) in enumerate(cases):
+        entry = await convert_repos['entry'].get(msg_id + index)
+        assert (entry.net_points, entry.positive_points, entry.starboard_message_id) == (net, positive, post)
+
+
+async def test_super_downvotes_qualify_at_negative_threshold(convert_repos):
+    from nova_core.ccboard import migration
+
+    cfg = convert_repos['cfg']
+    cfg.starboard.enabled = cfg.ccboard.enabled = False
+    cfg.ccboard.emojis = {'⭐': 5, 'down': -2}
+    cfg.ccboard.super_bonus = 1
+    cfg.ccboard.threshold = 6
+    cfg.ccboard.negative_threshold = -6
+    await convert_repos['sb'].upsert(_starred(msg_id, reactions={'⭐': [user_1]}, super_reactions={'down': [user_2, user_3]}, starboard_message_id=None))
+    await convert_repos['msg'].upsert(_message(msg_id))
+    preview = await migration.convert_guild(test_guild)
+    assert preview['qualified_by_negative_score'] == preview['unlinked_above_threshold'] == 1
+    assert await migration.convert_guild(test_guild, dry_run=False) == preview
+    entry = await convert_repos['entry'].get(msg_id)
+    assert (entry.positive_points, entry.net_points) == (5, -1)

@@ -551,15 +551,14 @@ class TestCCTopMessagesEmbed:
         entry = MagicMock()
         entry.channel_id = 4000000001
         entry.message_id = 5001
-        entry.positive_points = 7
+        entry.net_points = -7
 
         await _cc_top_messages_embed(ctx, [entry], test_guild, 'Top Messages')
 
         embed = ctx._responses[0]['kwargs']['embed']
         desc = embed.description
         assert str(5001) in desc
-        assert '7' in desc
-        assert 'stars' in desc
+        assert '**-7** stars' in desc
 
 
 # --- ccboard leaderboard routing ---

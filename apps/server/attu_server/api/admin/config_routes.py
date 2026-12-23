@@ -136,6 +136,8 @@ async def patch_guild_config(
     try:
         GuildConfigDocument.model_validate(doc_data)
     except ValidationError as exc:
+        if key == 'ccboard.negative_threshold':
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='ccboard.negative_threshold must be a negative integer or null') from exc
         if any(error['loc'][:1] == ('ccboard',) for error in exc.errors()):
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='invalid ccboard configuration, expected migration_exclusions to map original ID strings to post ID strings or null and standalone_bot_posts to contain a list of original ID strings') from exc
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='invalid guild configuration') from exc

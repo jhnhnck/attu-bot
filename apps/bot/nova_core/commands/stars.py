@@ -341,7 +341,7 @@ async def stars_most_stars(ctx: ApplicationContext):
             await ctx.respond("the ccboard isn't ready yet", ephemeral=True)
             return
         rows = await entry_repo.leaderboard_most_stars(guild_id, limit=_PAGE_SIZE)
-        await _leaderboard_embed(ctx, rows, 'total_stars', 'stars received', 'Most Stars Received')
+        await _leaderboard_embed(ctx, rows, 'total_stars', f'{guild_config.ccboard.points_label} received', 'Most Points Received')
         return
 
     try:

@@ -90,7 +90,7 @@ class _LiveReaction:
     is_bot_reactor: bool
 
 
-async def _collect_live_reactions(
+async def collect_live_reactions(
     discord_msg: discord.Message,
     *,
     configured_emojis: set[str],
@@ -110,20 +110,20 @@ async def _collect_live_reactions(
         emoji = str(reaction.emoji)
         if emoji not in configured_emojis:
             continue
-        is_super = bool(getattr(reaction, 'is_burst', False))
-        try:
-            users_iter = reaction.users()
-        except Exception as err:
-            logger.warning(f'ccboard auditor: reaction.users() failed for {emoji} on {discord_msg.id}: {err}; treating as partial')
-            partial = True
-            continue
-        try:
-            async for user in users_iter:
-                rows.append(_LiveReaction(user_id=user.id, emoji_str=emoji, is_super=is_super, is_bot_reactor=bool(getattr(user, 'bot', False))))
-        except Exception as err:
-            logger.warning(f'ccboard auditor: pagination failed mid-stream for {emoji} on {discord_msg.id}: {err}; treating as partial')
-            partial = True
-            continue
+        counts = reaction.count_details
+        # a single emoji can have both kinds of voter. prefer the super vote on overlap
+        kinds = []
+        if counts.burst:
+            kinds.append(discord.ReactionType.burst)
+        if counts.normal or not counts.burst:
+            kinds.append(discord.ReactionType.normal)
+        for kind in kinds:
+            try:
+                async for user in reaction.users(type=kind):
+                    rows.append(_LiveReaction(user_id=user.id, emoji_str=emoji, is_super=kind == discord.ReactionType.burst, is_bot_reactor=user.bot))
+            except Exception:
+                logger.warning(f'ccboard: incomplete reaction list for {emoji} on {discord_msg.id} type={kind.name}', exc_info=True)
+                partial = True
     return rows, partial
 
 
@@ -305,7 +305,7 @@ async def _apply_diff(
 
     # adds
     for live in diff.to_add:
-        point_value = cfg.emojis[live.emoji_str] + (cfg.super_bonus if live.is_super else 0)
+        point_value = cfg.reaction_points(live.emoji_str, is_super=live.is_super)
         await reaction_repo.upsert_active(
             ReactionDocument(
                 message_id=entry.message_id,
@@ -326,7 +326,7 @@ async def _apply_diff(
     # replaces - soft-delete old, upsert new under the unique (message, user) key
     for live, db_row in diff.to_replace:
         await reaction_repo.soft_delete(entry.message_id, db_row.user_id, expected_emoji=db_row.emoji_str, now=now)
-        point_value = cfg.emojis[live.emoji_str] + (cfg.super_bonus if live.is_super else 0)
+        point_value = cfg.reaction_points(live.emoji_str, is_super=live.is_super)
         await reaction_repo.upsert_active(
             ReactionDocument(
                 message_id=entry.message_id,
@@ -352,7 +352,7 @@ async def _apply_diff(
     # last_recounted_at stamped to now. structurally a soft-delete + upsert under the same
     # (message, user) unique key, identical to the replace bucket but without changing emoji.
     for db_row in diff.to_recount:
-        new_point_value = cfg.emojis[db_row.emoji_str] + (cfg.super_bonus if db_row.is_super else 0)
+        new_point_value = cfg.reaction_points(db_row.emoji_str, is_super=db_row.is_super)
         await reaction_repo.soft_delete(entry.message_id, db_row.user_id, expected_emoji=db_row.emoji_str, now=now)
         await reaction_repo.upsert_active(
             ReactionDocument(
@@ -438,7 +438,7 @@ class AuditorTask(BaseTask):
                 )
 
             configured = set(cfg.emojis)
-            live_rows, partial = await _collect_live_reactions(discord_msg, configured_emojis=configured)
+            live_rows, partial = await collect_live_reactions(discord_msg, configured_emojis=configured)
             db_active_list = await ccboard._reaction_repo.list_for_message(entry.message_id, include_removed=False)
             db_active: dict[int, ReactionDocument] = {row.user_id: row for row in db_active_list}
 

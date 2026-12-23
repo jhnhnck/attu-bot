@@ -319,13 +319,13 @@ class EntryRepository:
         return {'guild_id': guild_id, '$or': [{'effective_author_id': {'$ne': None}}, {'snapshot.author.bot': {'$ne': True}}]}
 
     async def leaderboard_most_stars(self, guild_id: int, limit: int = 10) -> list[dict]:
-        """top credited users by total positive_points received."""
+        """top credited users by net points received."""
         pipeline = [
             {'$match': self._credited_entries(guild_id)},
             {
                 '$group': {
                     '_id': {'$ifNull': ['$effective_author_id', '$author_id']},
-                    'total_stars': {'$sum': '$positive_points'},
+                    'total_stars': {'$sum': '$net_points'},
                 },
             },
             {'$sort': {'total_stars': -1}},
@@ -351,7 +351,7 @@ class EntryRepository:
         return await cursor.to_list(length=limit)
 
     async def leaderboard_top_messages(self, guild_id: int, limit: int = 10) -> list[BoardEntryDocument]:
-        """top messages by positive_points."""
-        cursor = self.db[self.COLLECTION].find({'guild_id': guild_id, 'starboard_message_id': {'$ne': None}}).sort('positive_points', -1).limit(limit)
+        """top messages by net points."""
+        cursor = self.db[self.COLLECTION].find({'guild_id': guild_id, 'starboard_message_id': {'$ne': None}}).sort('net_points', -1).limit(limit)
         docs = await cursor.to_list(length=limit)
         return [BoardEntryDocument(**{k: v for k, v in doc.items() if k != '_id'}) for doc in docs]

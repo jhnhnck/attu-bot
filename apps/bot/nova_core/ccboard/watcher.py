@@ -190,50 +190,33 @@ async def _backfill_existing_reactions(
     reaction_repo = _get_reaction_repo()
     credited_author_id = effective_author_id if effective_author_id is not None else snapshot.author.id
 
-    # tracks (user_id) -> first emoji seen this pass; subsequent reactions for the same
-    # user are skipped to honor one-vote-per-message even at backfill time
-    seen_users: dict[int, str] = {}
-    backfilled = 0
+    from nova_core.ccboard.auditor import collect_live_reactions
 
-    for reaction in discord_msg.reactions:
-        emoji = str(reaction.emoji)
-        if emoji not in cfg.emojis:
+    rows, _ = await collect_live_reactions(discord_msg, configured_emojis=set(cfg.emojis))
+    seen_users: set[int] = set()
+    for row in rows:
+        if row.is_bot_reactor or row.user_id == credited_author_id or row.user_id in seen_users:
             continue
-        is_super = bool(getattr(reaction, 'is_burst', False))
-        try:
-            users_iter = reaction.users()
-        except Exception as err:
-            logger.debug(f'ccboard: backfill users() failed for {emoji} on {real_message_id}: {err}')
+        if row.user_id == skip_user and row.emoji_str == skip_emoji:
             continue
-        async for user in users_iter:
-            if user.bot:
-                continue
-            if user.id == credited_author_id:
-                continue
-            if user.id == skip_user and emoji == skip_emoji:
-                continue
-            if user.id in seen_users:
-                continue
-            seen_users[user.id] = emoji
-            point_value = cfg.emojis[emoji] + (cfg.super_bonus if is_super else 0)
-            await reaction_repo.upsert_active(
-                ReactionDocument(
-                    message_id=real_message_id,
-                    user_id=user.id,
-                    guild_id=guild_id,
-                    author_id=snapshot.author.id,
-                    emoji_str=emoji,
-                    is_super=is_super,
-                    point_value=point_value,
-                    reacted_at=now,
-                    removed=False,
-                    removed_at=None,
-                    source_message_id=real_message_id,
-                    source_channel_id=real_channel_id,
-                )
+        seen_users.add(row.user_id)
+        await reaction_repo.upsert_active(
+            ReactionDocument(
+                message_id=real_message_id,
+                user_id=row.user_id,
+                guild_id=guild_id,
+                author_id=snapshot.author.id,
+                emoji_str=row.emoji_str,
+                is_super=row.is_super,
+                point_value=cfg.reaction_points(row.emoji_str, is_super=row.is_super),
+                reacted_at=now,
+                removed=False,
+                removed_at=None,
+                source_message_id=real_message_id,
+                source_channel_id=real_channel_id,
             )
-            backfilled += 1
-
+        )
+    backfilled = len(seen_users)
     if backfilled:
         logger.info(f'ccboard: backfilled {backfilled} existing reaction(s) on message {real_message_id}')
 
@@ -379,7 +362,7 @@ async def handle_reaction_add(  # noqa: PLR0911 - early returns mirror the 10-st
 
         reaction_repo = _get_reaction_repo()
         existing = await reaction_repo.get_active(real_message_id, user_id)
-        point_value = cfg.emojis[emoji_str] + (cfg.super_bonus if is_burst else 0)
+        point_value = cfg.reaction_points(emoji_str, is_super=is_burst)
 
         # step 8 - one-vote enforcement
         if existing is not None and existing.emoji_str == emoji_str:
