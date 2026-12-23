@@ -2,10 +2,14 @@
 """tests.python.unit.test_task_db_backup | tests for DatabaseBackupTask."""
 
 import os
+import tarfile
 import time
 from datetime import datetime
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+from bson import BSON
 from freezegun import freeze_time
 
 from nova_core.tasks.db_backup import DatabaseBackupTask, _cleanup_old_backups, _next_daily_at
@@ -143,105 +147,87 @@ class TestRun:
             await task.run()
             mock_exec.assert_not_called()
 
-    async def test_calls_mongodump_then_tar(self):
+    @freeze_time('2026-12-23 22:00:00')
+    async def test_real_archive_without_external_compressor(self, tmp_path, monkeypatch):
+        """only mongodump is simulated. exercise compression, verification and restore layout."""
         task = _make_task()
         task._enabled = True
+        cfg = _make_config(path=str(tmp_path))
+        payload = BSON.encode({'config_type': 'system', 'version': '2.5.5'})
 
-        cfg = _make_config(path='/backups', time='03:00')
-
-        with patch('nova_core.tasks.db_backup.config', cfg), patch('asyncio.create_subprocess_exec', side_effect=[_make_proc(), _make_proc()]) as mock_exec, patch('nova_core.tasks.db_backup._cleanup_old_backups'):
-            await task.run()
-
-        assert mock_exec.call_count == 2
-        first_call = mock_exec.call_args_list[0][0]
-        second_call = mock_exec.call_args_list[1][0]
-        assert first_call[0] == 'mongodump'
-        assert second_call[0] == 'tar'
-
-    async def test_mongodump_called_with_correct_args(self):
-        task = _make_task()
-        task._enabled = True
-
-        cfg = _make_config(path='/backups', time='03:00')
-
-        with patch('nova_core.tasks.db_backup.config', cfg), patch('asyncio.create_subprocess_exec', side_effect=[_make_proc(), _make_proc()]) as mock_exec, patch('nova_core.tasks.db_backup._cleanup_old_backups'):
-            await task.run()
-
-        dump_args = mock_exec.call_args_list[0][0]
-        assert any('mongodb://localhost:27017' in a for a in dump_args)
-        assert any('testdb' in a for a in dump_args)
-
-    async def test_tar_creates_bz2_archive(self):
-        task = _make_task()
-        task._enabled = True
-
-        cfg = _make_config(path='/backups')
-
-        with patch('nova_core.tasks.db_backup.config', cfg), patch('asyncio.create_subprocess_exec', side_effect=[_make_proc(), _make_proc()]) as mock_exec, patch('nova_core.tasks.db_backup._cleanup_old_backups'):
-            await task.run()
-
-        tar_args = mock_exec.call_args_list[1][0]
-        assert tar_args[0] == 'tar'
-        assert '-cjf' in tar_args
-        assert any(a.endswith('.tar.bz2') for a in tar_args)
-
-    async def test_tar_not_called_on_mongodump_failure(self):
-        task = _make_task()
-        task._enabled = True
-
-        cfg = _make_config(path='/backups')
-
-        with patch('nova_core.tasks.db_backup.config', cfg), patch('asyncio.create_subprocess_exec', side_effect=[_make_proc(returncode=1)]) as mock_exec, patch('nova_core.tasks.db_backup._cleanup_old_backups') as mock_cleanup:
-            await task.run()
-
-        assert mock_exec.call_count == 1
-        mock_cleanup.assert_not_called()
-
-    async def test_cleanup_not_called_on_tar_failure(self):
-        task = _make_task()
-        task._enabled = True
-
-        cfg = _make_config(path='/backups')
-
-        with patch('nova_core.tasks.db_backup.config', cfg), patch('asyncio.create_subprocess_exec', side_effect=[_make_proc(), _make_proc(returncode=1)]), patch('nova_core.tasks.db_backup._cleanup_old_backups') as mock_cleanup:
-            await task.run()
-
-        mock_cleanup.assert_not_called()
-
-    async def test_logs_error_on_mongodump_failure(self):
-        task = _make_task()
-        task._enabled = True
-
-        cfg = _make_config(path='/backups')
-
-        proc = _make_proc(returncode=1)
-        proc.communicate = AsyncMock(return_value=(b'', b'connection refused'))
-
-        with patch('nova_core.tasks.db_backup.config', cfg), patch('asyncio.create_subprocess_exec', return_value=proc), patch('nova_core.tasks.db_backup.logger') as mock_logger:
-            await task.run()
-
-        mock_logger.error.assert_called_once()
-        assert 'connection refused' in mock_logger.error.call_args[0][0]
-
-    @freeze_time('2026-02-22 03:00:00', tz_offset=0)
-    async def test_archive_filename_uses_timestamp(self):
-        task = _make_task()
-        task._enabled = True
-
-        cfg = _make_config(path='/backups')
-
-        captured = []
-
-        async def fake_exec(*args, **kwargs):
-            captured.extend(args)
+        async def dump(*args, **kwargs):
+            assert args[0] == 'mongodump'
+            assert f'--uri={cfg.database.url}' in args
+            assert '--db=testdb' in args
+            output = Path(next(arg.removeprefix('--out=') for arg in args if arg.startswith('--out='))) / 'testdb'
+            output.mkdir(parents=True)
+            (output / 'global_config.bson').write_bytes(payload)
+            (output / 'messages.bson').touch()
+            (output / 'messages.metadata.json').write_text('{}')
             return _make_proc()
 
-        with patch('nova_core.tasks.db_backup.config', cfg), patch('asyncio.create_subprocess_exec', side_effect=fake_exec), patch('nova_core.tasks.db_backup._cleanup_old_backups'):
+        monkeypatch.setenv('PATH', '')
+        with patch('nova_core.tasks.db_backup.config', cfg), patch('asyncio.create_subprocess_exec', side_effect=dump):
             await task.run()
 
-        # archive path is the first positional arg after '-cjf' in the tar call
-        tar_args = [a for a in captured if a == 'tar' or (isinstance(a, str) and '.tar.bz2' in a)]
-        assert any('2026-02-22' in a for a in tar_args)
+        timestamp = '2026-12-23_220000'
+        with tarfile.open(tmp_path / f'{timestamp}.tar.bz2', 'r:bz2') as archive:
+            assert archive.extractfile(f'{timestamp}/testdb/global_config.bson').read() == payload
+            assert archive.getmember(f'{timestamp}/testdb/messages.bson').size == 0
+            assert archive.extractfile(f'{timestamp}/testdb/messages.metadata.json').read() == b'{}'
+
+    async def test_failed_dump_does_not_publish_or_leak_uri(self, tmp_path):
+        task = _make_task()
+        task._enabled = True
+        cfg = _make_config(path=str(tmp_path))
+        proc = _make_proc(returncode=1)
+        proc.communicate.return_value = (b'', b'mongodb://private:secret@host')
+        with (
+            patch('nova_core.tasks.db_backup.config', cfg),
+            patch('asyncio.create_subprocess_exec', return_value=proc),
+            patch('nova_core.tasks.db_backup._cleanup_old_backups') as cleanup,
+            pytest.raises(RuntimeError, match=r'^mongodump exited with code 1$'),
+        ):
+            await task.run()
+        cleanup.assert_not_called()
+        assert not list(tmp_path.iterdir())
+
+    @pytest.mark.parametrize('failure', ['empty', 'compression', 'corrupt', 'missing member'])
+    @freeze_time('2026-12-23 22:00:00')
+    async def test_failure_preserves_previous_backup(self, tmp_path, failure):
+        task = _make_task()
+        task._enabled = True
+        cfg = _make_config(path=str(tmp_path))
+        previous = tmp_path / '2026-12-23_220000.tar.bz2'
+        previous.write_bytes(b'original')
+
+        async def dump(*args, **kwargs):
+            output = Path(next(arg.removeprefix('--out=') for arg in args if arg.startswith('--out='))) / 'testdb'
+            output.mkdir(parents=True)
+            (output / 'global_config.bson').write_bytes(b'' if failure == 'empty' else BSON.encode({'version': '2.5.5'}))
+            return _make_proc()
+
+        original_add = tarfile.TarFile.add
+
+        def add(archive, *args, **kwargs):
+            if failure == 'compression':
+                raise OSError('disk full')
+            if failure == 'corrupt':
+                archive.fileobj.write(b'invalid header' * 50)
+            elif failure != 'missing member':
+                original_add(archive, *args, **kwargs)
+
+        with (
+            patch('nova_core.tasks.db_backup.config', cfg),
+            patch('asyncio.create_subprocess_exec', side_effect=dump),
+            patch.object(tarfile.TarFile, 'add', add),
+            patch('nova_core.tasks.db_backup._cleanup_old_backups') as cleanup,
+            pytest.raises((ValueError, OSError, tarfile.ReadError)),
+        ):
+            await task.run()
+        cleanup.assert_not_called()
+        assert list(tmp_path.iterdir()) == [previous]
+        assert previous.read_bytes() == b'original'
 
 
 # --- _cleanup_old_backups ---
@@ -295,3 +281,14 @@ class TestCleanupOldBackups:
 
         assert not old_file.exists()
         assert recent_file.exists()
+
+    def test_keeps_last_nonempty_fallback_across_gap(self, tmp_path):
+        for index in range(3):
+            archive = tmp_path / f'{index}.tar.bz2'
+            archive.write_bytes(b'previous')
+            old = time.time() - (200 - index) * 86400
+            os.utime(archive, (old, old))
+        (tmp_path / 'failed.tar.bz2').touch()
+        (tmp_path / 'new.tar.bz2').write_bytes(b'new')
+        _cleanup_old_backups(str(tmp_path))
+        assert sorted(file.name for file in tmp_path.iterdir()) == ['2.tar.bz2', 'failed.tar.bz2', 'new.tar.bz2']

@@ -97,6 +97,18 @@ the bot calls `register_bot_tasks(scheduler)` from `apps/bot/nova_core/client/ev
 
 ---
 
+## database backups
+
+`DatabaseBackupTask` runs daily at the configured local time when `backup.path` is set. it runs `mongodump` for the configured database. Python compresses the dump in a worker thread, preserving the `<timestamp>/<database>/` layout inside `<timestamp>.tar.bz2`. the bot needs space for the raw dump in its temporary directory and the compressed archive on the backup volume.
+
+the task requires a nonempty `global_config.bson`. individual empty collections are valid. before publishing, it rereads the compressed stream through the checksum and compares archived filenames and sizes with the dump. only a verified file replaces the destination. errors propagate to the task scheduler and skip retention cleanup.
+
+after success, cleanup removes archives older than 90 days by modification time, retaining at least the two newest nonempty archives when available. keep an independent copy of the last known good backup during recovery. a nonzero size alone cannot establish that a backup is usable.
+
+after deploying a backup change, restore a fresh archive into an isolated database. compare collection counts and representative records with the source before relying on it for a migration. never use the production restore script for this check.
+
+---
+
 ## Fire-and-Forget Jobs - add_job
 
 Use `scheduler.add_job()` to kick off a one-shot coroutine in the background without blocking the caller.
@@ -177,5 +189,5 @@ Command files (`apps/bot/nova_core/commands/`) can import `scheduler` at the top
 ## metadata
 
 ```yaml
-last_updated: 22 August 2026
+last_updated: 2026-12-23
 ```

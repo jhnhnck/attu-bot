@@ -2,7 +2,9 @@
 """nova_core.tasks.db_backup | database backup task."""
 
 import asyncio
+import bz2
 import shutil
+import tarfile
 import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -34,6 +36,34 @@ def _next_daily_at(time_str: str) -> datetime:
         candidate += timedelta(days=1)
 
     return candidate
+
+
+def _verify_archive(path: Path, expected: dict[str, int]) -> None:
+    """read through the bzip2 checksum and compare all dumped file sizes."""
+    with bz2.open(path, 'rb') as stream:
+        with tarfile.open(fileobj=stream, mode='r|') as archive:
+            actual = {member.name: member.size for member in archive if member.isfile()}
+        while stream.read(1024 * 1024):
+            pass
+    if actual != expected:
+        raise ValueError('backup archive does not match the dump')
+
+
+def _publish_archive(dump_dir: Path, database: str, destination: Path) -> int:
+    """publish only a complete archive on the destination filesystem."""
+    files = {file.relative_to(dump_dir.parent).as_posix(): file.stat().st_size for file in dump_dir.rglob('*') if file.is_file()}
+    if not files.get(f'{dump_dir.name}/{database}/global_config.bson'):
+        raise ValueError('database dump has no system configuration data')
+
+    with tempfile.TemporaryDirectory(dir=destination.parent) as staging:
+        candidate = Path(staging) / destination.name
+        with tarfile.open(candidate, 'w:bz2') as archive:
+            archive.add(dump_dir, arcname=dump_dir.name)
+        _verify_archive(candidate, files)
+        size = candidate.stat().st_size
+        candidate.chmod(0o600)
+        candidate.replace(destination)
+        return size
 
 
 class DatabaseBackupTask(BaseTask):
@@ -78,48 +108,30 @@ class DatabaseBackupTask(BaseTask):
         db_cfg = config.database
 
         timestamp = datetime.now().astimezone().strftime('%Y-%m-%d_%H%M%S')
-        archive_path = f'{backup_cfg.path}/{timestamp}.tar.bz2'
+        archive_path = Path(backup_cfg.path) / f'{timestamp}.tar.bz2'
 
         logger.info(f'starting database backup to {archive_path}')
 
         with tempfile.TemporaryDirectory() as tmp_dir:
-            dump_dir = f'{tmp_dir}/{timestamp}'
+            dump_dir = Path(tmp_dir) / timestamp
 
             dump_proc = await asyncio.create_subprocess_exec(
                 'mongodump',
                 f'--uri={db_cfg.url}',
                 f'--db={db_cfg.name}',
                 f'--out={dump_dir}',
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
             )
 
-            _, stderr = await dump_proc.communicate()
-
+            await dump_proc.communicate()
             if dump_proc.returncode != 0:
-                err_text = stderr.decode().strip() if stderr else '(no output)'
-                logger.error(f'mongodump exited with code {dump_proc.returncode}: {err_text}')
-                return
+                # mongodump diagnostics can include the connection string
+                raise RuntimeError(f'mongodump exited with code {dump_proc.returncode}')
 
-            tar_proc = await asyncio.create_subprocess_exec(
-                'tar',
-                '-cjf',
-                archive_path,
-                '-C',
-                tmp_dir,
-                timestamp,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
+            size = await asyncio.to_thread(_publish_archive, dump_dir, db_cfg.name, archive_path)
 
-            _, tar_stderr = await tar_proc.communicate()
-
-            if tar_proc.returncode != 0:
-                err_text = tar_stderr.decode().strip() if tar_stderr else '(no output)'
-                logger.error(f'tar exited with code {tar_proc.returncode}: {err_text}')
-                return
-
-        logger.info(f'database backup complete: {archive_path}')
+        logger.info(f'database backup verified and published at {archive_path} ({size} bytes)')
         _cleanup_old_backups(backup_cfg.path)
 
 
@@ -127,7 +139,14 @@ def _cleanup_old_backups(backup_path: str) -> None:
     """remove .tar.bz2 backup files older than _RETENTION_DAYS days."""
     cutoff = datetime.now().astimezone() - timedelta(days=_RETENTION_DAYS)
     removed = 0
-    for f in Path(backup_path).glob('*.tar.bz2'):
+    # keep a fallback across long gaps in successful backups
+    archives = sorted(Path(backup_path).glob('*.tar.bz2'), key=lambda path: path.stat().st_mtime, reverse=True)
+    nonempty = 0
+    for f in archives:
+        if f.stat().st_size:
+            nonempty += 1
+            if nonempty <= 2:
+                continue
         mtime = datetime.fromtimestamp(f.stat().st_mtime).astimezone()
         if mtime < cutoff:
             f.unlink()

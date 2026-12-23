@@ -83,7 +83,7 @@ background tasks managed by `TaskScheduler`. each task extends `BaseTask` (`on_s
 | `nova_year.py` | `NovaYearTask` - checks for year rollover on schedule; `job_construct_year_links()` helper |
 | `message_backfill.py` | `MessageBackfillTask` - periodic scan of configured channels to store unseen messages |
 | `logo_update.py` | `LogoUpdateTask` - refreshes the bot's avatar on a schedule |
-| `db_backup.py` | `DatabaseBackupTask` - weekly mongodump to the configured backup path |
+| `db_backup.py` | `DatabaseBackupTask` - daily mongodump with [verified archive publication](features/tasks.md#database-backups) |
 | `error_hook.py` | `ErrorHookTask` - periodic flush of queued webhook error notifications |
 | `reload_watcher.py` | `ReloadWatcherTask` - polls MongoDB for reload signals |
 | `presence.py` | `PresenceUpdateTask` - updates bot presence to reflect hatched egg count; 30-minute schedule |
