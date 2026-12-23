@@ -982,3 +982,24 @@ async def test_recount_rejects_another_guild(make_guild_ccboard, entry_doc, monk
     result = await auditor_task.reconcile_entry(guild_id, message_id, dry_run=False)
     assert 'no ccboard entry' in result.summary
     fetch.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('dry_run', [True, False])
+async def test_excluded_pair_survives_discovery_and_cleanup(task, make_guild_ccboard, entry_repo, monkeypatch, dry_run):
+    historical = _make_board_msg(message_id + 1, bot_user_id)
+    original = _make_discord_msg_with_reactions(message_id, [emoji_star])
+    make_guild_ccboard.ccboard.migration_exclusions = {str(message_id): str(historical.id)}
+    entry_repo.distinct_channel_ids = AsyncMock(return_value=[channel_id])
+    entry_repo.get = AsyncMock(return_value=None)
+    entry_repo.get_by_starboard_message = AsyncMock(return_value=None)
+    bot = MagicMock()
+    bot.user.id = bot_user_id
+    bot.get_channel.side_effect = [_FakeChannel([original]), _FakeChannel([historical])]
+    monkeypatch.setattr(auditor_mod, '_get_bot', lambda: bot)
+
+    discovery = await task.discover_guild(guild_id, dry_run=dry_run)
+    cleanup = await task.cleanup_orphans(guild_id, dry_run=dry_run)
+    assert 'untracked=0' in discovery.summary
+    assert cleanup.details['orphans'] == 0
+    historical.delete.assert_not_awaited()

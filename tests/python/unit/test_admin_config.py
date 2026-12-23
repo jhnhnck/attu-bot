@@ -250,3 +250,26 @@ def test_patch_config_calls_bridge_invalidate_and_reload(client, sample_doc, moc
     assert r.status_code == 200
     mock_bridge.invalidate_guild_cache.assert_awaited_once_with(111)
     mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)
+
+
+@pytest.mark.parametrize('value', [{'bad.id': None}, {'123': 456}, {'123': 'private-invalid-value'}, ['123']])
+def test_invalid_board_exclusions_are_rejected_without_reload(client, sample_doc, mock_bridge, value):
+    repo = _make_repo_mock(sample_doc)
+    with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo):
+        response = client.patch('/api/admin/guilds/test-guild/config/ccboard.migration_exclusions', json={'value': value}, headers=auth)
+    assert response.status_code == 422
+    assert 'migration_exclusions' in response.text
+    assert 'private-invalid-value' not in response.text
+    repo.update_guild_field.assert_not_awaited()
+    mock_bridge.trigger_reload.assert_not_awaited()
+
+
+def test_board_exclusions_preserve_string_ids(client, sample_doc, mock_bridge):
+    repo = _make_repo_mock(sample_doc)
+    pairs = {'9007199254740993': '9007199254740995', '9007199254740997': None}
+    with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo):
+        response = client.patch('/api/admin/guilds/test-guild/config/ccboard.migration_exclusions', json={'value': pairs}, headers=auth)
+    assert response.status_code == 200
+    repo.update_guild_field.assert_awaited_once_with(111, 'ccboard.migration_exclusions', pairs)
+    mock_bridge.invalidate_guild_cache.assert_awaited_once_with(111)
+    mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)

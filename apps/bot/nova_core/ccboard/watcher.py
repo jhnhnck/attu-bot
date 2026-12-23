@@ -253,6 +253,9 @@ async def _ensure_entry(
     on first creation, walks discord's reactions and imports them via _backfill_existing_reactions.
     returns None if the snapshot cannot be resolved (deleted message with no db record).
     """
+    if cfg.is_excluded(real_message_id):
+        return None
+
     entry_repo = _get_entry_repo()
     existing = await entry_repo.get(real_message_id)
     if existing is not None:

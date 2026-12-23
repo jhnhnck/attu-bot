@@ -508,3 +508,11 @@ def test_starboard_enabled_returns_true_on_config_exception(monkeypatch):
 
     monkeypatch.setattr(core_mod, 'config', mock_config)
     assert starboard_mod._starboard_enabled(12345) is True
+
+
+@pytest.mark.parametrize(('channel', 'target'), [(channel_id, message_id), (ccboard_channel_id, message_id + 1)])
+async def test_excluded_reactions_do_not_recreate_entries(make_guild_ccboard, entry_repo, reaction_repo, channel, target):
+    make_guild_ccboard.ccboard.migration_exclusions = {str(message_id): str(message_id + 1)}
+    await watcher.handle_reaction_add(test_guild, channel, target, reactor_id, emoji_star, False, False)
+    entry_repo.get.assert_not_awaited()
+    reaction_repo.upsert_active.assert_not_awaited()

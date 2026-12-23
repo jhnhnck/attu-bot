@@ -608,7 +608,7 @@ class AuditorTask(BaseTask):
                         budget_exhausted = True
                         break
 
-                    if not any(str(r.emoji) in configured for r in message.reactions):
+                    if cfg.is_excluded(message.id) or not any(str(r.emoji) in configured for r in message.reactions):
                         continue
 
                     scanned += 1
@@ -707,7 +707,7 @@ class AuditorTask(BaseTask):
                 if time.monotonic() - start >= _BUDGET_SECONDS:
                     budget_exhausted = True
                     break
-                if message.author.id != bot_id:
+                if message.author.id != bot_id or cfg.is_excluded(message.id):
                     continue
                 scanned += 1
                 entry = await ccboard._entry_repo.get_by_starboard_message(message.id)

@@ -183,6 +183,7 @@ def _reaction_doc(starred, emoji_str: str, user_id: int, *, weight: int, is_supe
 def _empty_stats() -> dict[str, int]:
     return {
         'entries_processed': 0,
+        'excluded_entries': 0,
         'linked_posts': 0,
         'linked_below_threshold': 0,
         'unlinked_above_threshold': 0,
@@ -210,6 +211,29 @@ def _project_entry(starred: StarredMessageDocument, cfg: GuildCCBoard, stats: di
     return votes
 
 
+def _reviewed_entries(rows: list[StarredMessageDocument], cfg: GuildCCBoard) -> list[StarredMessageDocument]:
+    """require reviewed pairs to still match before skipping any records."""
+    if not cfg.migration_exclusions:
+        return rows
+
+    pending = cfg.migration_exclusions.copy()
+    protected = set(pending.values()) - {None}
+    included = []
+    for row in rows:
+        original = str(row.message_id)
+        post = str(row.starboard_message_id) if row.starboard_message_id is not None else None
+        if original in pending:
+            if pending.pop(original) != post:
+                raise ConversionBlockedError('excluded starboard post changed, review the original and post IDs')
+        elif original in protected or post in protected:
+            raise ConversionBlockedError('excluded post overlaps another starboard entry')
+        else:
+            included.append(row)
+    if pending:
+        raise ConversionBlockedError('excluded original missing from this guild, review migration exclusions')
+    return included
+
+
 async def job_convert_starboard_to_ccboard(guild_id: int, status_msg: discord.Message | None = None, *, dry_run: bool = False, paused_config: GuildConfig | None = None) -> dict[str, int]:
     """one-shot migration: copy starboard records into ccboard_reactions + ccboard_entries.
 
@@ -229,13 +253,14 @@ async def job_convert_starboard_to_ccboard(guild_id: int, status_msg: discord.Me
         stats['skipped_no_config'] = 1
         return stats
 
-    starred_docs = await sb_repo.all_for_guild(guild_id)
+    starred_docs = _reviewed_entries(await sb_repo.all_for_guild(guild_id), cfg)
     if paused_config is not None and any(set(doc.reactions | doc.super_reactions) - cfg.emojis.keys() for doc in starred_docs):
         raise ConversionBlockedError('configure weights for historical emoji before converting')
 
     now = int(time.time())
     stats = _empty_stats()
     stats['entries_processed'] = len(starred_docs)
+    stats['excluded_entries'] = len(cfg.migration_exclusions)
     logger.info(f'convert: loaded [{len(starred_docs)}] starred messages for guild {guild_id} dry_run={dry_run}')
 
     for index, starred in enumerate(starred_docs):

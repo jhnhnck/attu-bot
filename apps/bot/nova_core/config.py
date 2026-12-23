@@ -14,6 +14,7 @@ import structlog
 import tomlkit
 from pydantic import BaseModel, Field, PrivateAttr, ValidationError, model_validator
 
+from attu_models.documents import BoardExclusions
 from nova_core import __config_version__, __schema__
 from nova_core.database.repositories import ConfigRepository
 
@@ -176,6 +177,7 @@ class GuildCCBoard(BaseModel):
     slash commands so the new /stars and /fix ccboard commands take effect.
     """
 
+    migration_exclusions: BoardExclusions = Field(default_factory=dict)
     enabled: bool = False  # feature flag; False keeps the legacy starboard active
     channel_id: int = 0  # channel where ccboard posts are sent
     emojis: dict[str, int] = {}  # emoji_str -> signed integer point value (e.g. {'⭐': 1, '💀': -1})
@@ -185,6 +187,11 @@ class GuildCCBoard(BaseModel):
     positive_color: str = '#EEDD20'  # embed color when net_points > 0
     negative_color: str = '#DD2020'  # embed color when net_points <= 0
     weights_updated_at: int = 0  # unix timestamp; bumped by the web save handler when emojis or super_bonus change. drives the auditor's recount staleness predicate
+
+    def is_excluded(self, message_id: int) -> bool:
+        """protect both the original and its historical board post."""
+        key = str(message_id)
+        return key in self.migration_exclusions or key in self.migration_exclusions.values()
 
 
 class GuildConfig(BaseModel):

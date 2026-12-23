@@ -37,6 +37,7 @@ per-guild in mongodb under `ccboard`:
 | `channel_id` | `int` | id of the ccboard channel |
 | `emojis` | `dict[str, int]` | emoji → signed integer point value (e.g. `{'⭐': 1, '💀': -1}`) |
 | `super_bonus` | `int` | extra points added for a burst/super reaction (default 1) |
+| `migration_exclusions` | JSON object | original ID strings mapped to historical post ID strings or `null` for unlinked originals. defaults to `{}` |
 | `threshold` | `int` | minimum positive points to create a board post (default 2) |
 | `points_label` | `str` | display name for points in the post content string (default `'stars'`) |
 | `positive_color` | `str` | embed hex color when `net_points > 0` (default `'#EEDD20'`) |
@@ -168,6 +169,14 @@ migrate one guild at a time. `scripts/nova_admin.py` sends `POST /api/admin/ops/
 
 legacy checks for two points per emoji and weights a super reaction at 1.5. CCBoard sums positive points across emoji. with the example settings, one super reaction or two different regular emoji from different users can qualify. review this difference before switching. keep negative scoring changes separate.
 
+### review historical exceptions
+
+compare each flagged original with its board post. record the decision and reason privately. for a duplicate, verify the record to keep separately. leave its ID out of the exclusion map. keep all snowflakes as decimal strings.
+
+after backing up and selecting the guild, read `config get ccboard.migration_exclusions`. merge approved exclusions with existing ones before replacing the whole map. for example, `config set ccboard.migration_exclusions {"111111111111111111":"222222222222222222","333333333333333333":null}` preserves the first historical post and skips a second original that has no board post. verify the saved value after reload.
+
+preview and confirmation check the reviewed pairs against the current guild before copying. missing originals, changed links or a protected post shared with an included entry block conversion. investigate the mismatch and repeat preview. excluded entries contribute no votes or scores and remain untouched in legacy storage. keep the map after cutover so discovery, reaction tracking and orphan cleanup continue to respect the exclusions. changing this setting does not undo an earlier import.
+
 ### preview and copy
 
 1. run `ccboard convert`. the converter reads stored data only. verify the source count, post links and expected vote count. resolve any unweighted emoji, including retired ones
@@ -177,7 +186,8 @@ legacy checks for two points per emoji and weights a super reaction at 1.5. CCBo
 
 | report field | interpretation |
 |---|---|
-| `entries_processed`, `linked_posts` | source messages and existing post references |
+| `entries_processed`, `linked_posts` | included source messages and their existing post references |
+| `excluded_entries` | reviewed originals omitted before scoring and snapshot lookup. add this count to `entries_processed` to compare with the source |
 | `reactions_migrated`, `collapsed_votes` | distinct votes and extra records merged for the same user and message. the last stored vote wins, with super votes processed last |
 | `skipped_unweighted_emojis` | individual reactions missing weights. confirmation blocks before writing |
 | `linked_below_threshold`, `unlinked_above_threshold` | retained posts below the creation threshold and unlinked entries eligible for creation on a future sync |

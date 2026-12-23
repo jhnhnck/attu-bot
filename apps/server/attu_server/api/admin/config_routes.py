@@ -136,7 +136,9 @@ async def patch_guild_config(
     try:
         GuildConfigDocument.model_validate(doc_data)
     except ValidationError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        if any(error['loc'][:1] == ('ccboard',) for error in exc.errors()):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='invalid ccboard configuration, expected migration_exclusions to map original ID strings to post ID strings or null') from exc
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='invalid guild configuration') from exc
 
     await repo.update_guild_field(guild_id, key, resolved)
     await bridge.invalidate_guild_cache(guild_id)

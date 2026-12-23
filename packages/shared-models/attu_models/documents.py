@@ -1,9 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 """attu_models.documents | pydantic models for MongoDB documents."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
+
+
+_SnowflakeString = Annotated[str, Field(strict=True, pattern=r'^[1-9][0-9]{0,19}$')]
+BoardExclusions = dict[_SnowflakeString, _SnowflakeString | None]
+_board_exclusions = TypeAdapter(BoardExclusions)
 
 
 class GuildConfigDocument(BaseModel):
@@ -19,6 +24,13 @@ class GuildConfigDocument(BaseModel):
     starboard: dict = {}
     ccboard: dict = {}
     features: dict = {}
+
+    @field_validator('ccboard')
+    @classmethod
+    def validate_board_exclusions(cls, value: dict) -> dict:
+        if 'migration_exclusions' in value:
+            _board_exclusions.validate_python(value['migration_exclusions'])
+        return value
 
 
 class ThemeDocument(BaseModel):

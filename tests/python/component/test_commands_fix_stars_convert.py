@@ -345,3 +345,49 @@ async def test_interrupted_copy_requires_inspection(convert_repos, monkeypatch):
     with pytest.raises(ConversionBlockedError, match='already contains'):
         await convert_guild(test_guild, dry_run=False)
     assert (await convert_repos['sb'].get(msg_id)).starboard_message_id == sb_post_id
+
+
+async def test_exclusions_preserve_history_without_importing_votes(convert_repos, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from nova_core.ccboard import migration
+
+    cfg = convert_repos['cfg']
+    cfg.ccboard.enabled = False
+    cfg.starboard.enabled = False
+    cfg.ccboard.migration_exclusions = {str(msg_id): str(sb_post_id), str(reply_target_msg_id): None}
+    excluded = _starred(msg_id, reactions={'retired': [user_1]})
+    await convert_repos['sb'].upsert(excluded)
+    await convert_repos['sb'].upsert(_starred(reply_target_msg_id, starboard_message_id=None))
+    await convert_repos['sb'].upsert(_starred(msg_id_bot_reply, starboard_message_id=sb_post_id + 1))
+    await convert_repos['msg'].upsert(_message(msg_id_bot_reply))
+    fetch = AsyncMock()
+    monkeypatch.setattr(migration, '_fetch_message_from_discord', fetch)
+
+    preview = await migration.convert_guild(test_guild)
+    assert preview['excluded_entries'] == 2
+    assert preview['entries_processed'] == preview['linked_posts'] == preview['reactions_migrated'] == 1
+    assert preview['missing_snapshots'] == preview['skipped_unweighted_emojis'] == 0
+    assert await migration.convert_guild(test_guild, dry_run=False) == preview
+    fetch.assert_not_awaited()
+    assert await convert_repos['sb'].get(msg_id) == excluded
+    for original in (msg_id, reply_target_msg_id):
+        assert await convert_repos['entry'].get(original) is None
+        assert await convert_repos['reaction'].list_for_message(original) == []
+    assert (await convert_repos['entry'].get(msg_id_bot_reply)).starboard_message_id == sb_post_id + 1
+
+
+@pytest.mark.parametrize('exclusions', [{str(msg_id): None}, {str(msg_id): str(sb_post_id + 1)}, {str(reply_target_msg_id): None}, {str(msg_id): str(sb_post_id)}])
+async def test_exclusions_reject_stale_or_shared_links_before_writes(convert_repos, exclusions):
+    from nova_core.ccboard.migration import ConversionBlockedError, convert_guild
+
+    cfg = convert_repos['cfg']
+    cfg.starboard.enabled = cfg.ccboard.enabled = False
+    cfg.ccboard.migration_exclusions = exclusions
+    await convert_repos['sb'].upsert(_starred(msg_id))
+    await convert_repos['sb'].upsert(_starred(msg_id_bot_reply))
+    for dry_run in (True, False):
+        with pytest.raises(ConversionBlockedError, match='excluded'):
+            await convert_guild(test_guild, dry_run=dry_run)
+    assert not await convert_repos['entry'].has_guild_data(test_guild)
+    assert not await convert_repos['reaction'].has_guild_data(test_guild)

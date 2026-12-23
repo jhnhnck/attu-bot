@@ -919,3 +919,17 @@ class TestStarboardRepository:
         result = await repo.add_reaction(1, '⭐', user_id=1)
         # total should now be 1, not 99
         assert result.total_reactions == 1
+
+
+async def test_exclusions_survive_guild_reload(db, monkeypatch):
+    from nova_core.client.core import config
+
+    repo = ConfigRepository(db)
+    guild = _make_guild_config()
+    guild.ccboard.migration_exclusions = {'9007199254740993': '9007199254740995', '9007199254740997': None}
+    await repo.save_guild(guild)
+    monkeypatch.setattr(config, 'config_repo', repo)
+    monkeypatch.setattr(config, 'guilds', {})
+    monkeypatch.setattr(config, 'valid_guilds', [])
+    assert await config.load_guild(guild.id)
+    assert config.guilds[guild.id].ccboard.migration_exclusions == guild.ccboard.migration_exclusions
