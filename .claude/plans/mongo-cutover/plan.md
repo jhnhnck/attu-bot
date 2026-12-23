@@ -35,9 +35,9 @@ one risk accepted going in: the prod FerretDB data export (mongodump) has never 
 **scope:** no code changes. prove the data transfer works before touching the codebase.
 
 - spin up a standalone `mongo:8` container locally with `--replSet rs0` and credentials matching what phase 2 will use (`MONGO_INITDB_ROOT_USERNAME` / `MONGO_INITDB_ROOT_PASSWORD`); initialize replica set via `mongosh --eval "rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]})"`
-- seed dev FerretDB via the normal `ferret-init` flow to get a representative dataset
+- restore a representative backup into isolated dev FerretDB including `messages`. the web seed and `ferret-init` both exclude that collection, so a zero duplicate count on the seed cannot pass the gate
 - run `mongodump` against dev FerretDB; `mongorestore` to local mongo:8
-- temporarily point `[database] url` in the dev TOML (`.secrets/attu-bot.toml`) at the mongo:8 connection string; start the bot from the venv
+- use a temporary TOML derived from the fixture for offline checks. a venv client connecting through a mapped localhost port needs `directConnection=true&replicaSet=rs0&authSource=admin` when the member advertises `mongo:27017`. use an authorized controlled bot for the live check
 - verify: bot reaches `on_ready`, all collections readable, no errors in logs
 - start the admin api (`attu_server`) against the same url and hit `/health` - it uses the same `MongoStorage.connect()` path and is the second consumer this cutover has to carry
 - spike: write a standalone script that calls `init_database(url, name)` then `run_pending_migrations()` against the local mongo:8; confirm it runs without error and exits cleanly
@@ -45,7 +45,7 @@ one risk accepted going in: the prod FerretDB data export (mongodump) has never 
 
 **dod:**
 - bot starts cleanly against mongo:8 restored data with no errors
-- all feature commands reachable in `/debug` output
+- confirm extension registration offline, then verify command availability in the authorized test guild. the former /debug group is retired
 - admin api answers `/health` against mongo:8 and one `/admin` route returns real guild data
 - per-collection document count matches between FerretDB and mongo:8 (compare before and after restore)
 - zero duplicate `message_id` rows in messages collection confirmed: `db.messages.aggregate([{$group:{_id:'$message_id',count:{$sum:1}}},{$match:{count:{$gt:1}}}])` returns empty
@@ -65,7 +65,7 @@ one risk accepted going in: the prod FerretDB data export (mongodump) has never 
 - `apps/bot/nova_core/config.py`: remove both `run_pending_migrations()` call sites - the `stage='load'` one at lines 457-459 and the `stage='ready'` one at 529-531; remove the migration skip branch at 454-455 and the `web_mode`/`ingestor_mode` flags themselves (declared 299-300, also read at 489 and 526; vestigial once the migration calls are gone). add a startup assertion after DB connect: if `system.version != nova_core.__schema__`, log critical and refuse to start
 - new `apps/bot/nova_core/client/migrate.py` (~30-40 lines): parse TOML via `tomllib` to extract DB url + name, call `init_database(url, name)` (sets `config.config_repo`), then `run_pending_migrations(stage='load')`, exit 0 on success / non-zero on failure; pycord is imported transitively but is safe (see accepted risks)
 - `apps/bot/doom-bot.py`: add `migrate` as a valid mode alongside `bot` - the mode is read at line 33 and rejected at 35-36, both of which currently hardcode `bot` as the only option
-- `docker-compose.dev.yml`: extend the existing `mongo` service (added by venv-tests, shipped 2026-09-03: `mongo:8`, exposed port 27017, `GLIBC_TUNABLES` rseq workaround, nofile ulimit - keep all of those) with a `--replSet rs0` command, auth env vars, and a healthcheck on `rs.hello().isWritablePrimary`; add a `mongo-init` service (one-shot `mongosh --eval "try{rs.status()}catch(e){rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]})}"`, `depends_on: mongo: condition: service_healthy`, `restart: no`); add an `update` service (bot image, command `python doom-bot.py migrate`, `depends_on: mongo-init: condition: service_completed_successfully`) under a profile so it can be run on demand
+- `docker-compose.dev.yml`: keep rseq and nofile settings. configure authenticated `mongo:8` with `--replSet rs0` and a private member key file readable by mongod. wait for authenticated connectivity before initiating, then wait for `db.hello().isWritablePrimary` before `mongo-init` exits. avoid waiting for a primary before initiation. make initialization safe on restart. add a profiled `update` service running `python doom-bot.py migrate` after successful initialization
 - **dev has no `bot` service** - the bot runs from the venv there, so nothing in dev compose depends on `update`; it exists in dev purely so the container can be exercised before prod relies on it. the dev database url lives in `.secrets/attu-bot.toml` under `[database] url`, not in a compose env var, so repointing dev at mongo is a TOML edit
 - `docker-compose.prod.yml`: same `mongo` + `mongo-init` additions, plus the `update` service wired as a real gate - **both** `core` and `server` get `depends_on: update: condition: service_completed_successfully`. the `server` service (admin api) is a second database consumer and is easy to miss
 - **adding auth to the dev `mongo` service breaks the venv test path.** that service is what venv component runs talk to, unauthenticated, via `TEST_DB_URL=mongodb://localhost:27017/doombot`; `tests/conftest.py` rewrites the fixture toml's `[database] url` from it. once the service wants credentials, the documented url needs them too - update it in `README.md` (~line 156), `CLAUDE.md`'s sub-agent testing note, and `.claude/skills/docker-commands/SKILL.md` (~lines 19, 28), which all publish the bare form
@@ -90,7 +90,7 @@ one risk accepted going in: the prod FerretDB data export (mongodump) has never 
 
 - `packages/shared-models/attu_models/repositories.py` `MessageRepository.init_indexes()` (line ~314): restore `unique=True` on the message_id index and delete the FerretDB accessexclusivelock comment explaining why it was dropped
 - `apps/bot/nova_core/database/__init__.py` (line ~29): remove the FerretDB/DocumentDB RUM-index comment about non-concurrent index builds, and whatever guard it justifies
-- `apps/bot/nova_core/wiki/repositories.py`: replace `delete_expired()` (line ~49) with a TTL index (`expireAfterSeconds=0` on `expires_at`) in `init_indexes()`; delete the method and its only caller at `apps/bot/nova_core/client/events.py:80`
+- retain `WikiViewRepository.delete_expired()` and its startup caller. `expires_at` is an integer Unix timestamp. TTL requires a separate BSON date migration and consumer changes
 - `apps/bot/nova_core/eggs/repositories.py`: rewrite `get_user_egg_stats()` (line ~75) as a single aggregation pipeline; remove the `async for` streaming loop over the projection cursor
 - drop the `weighted_total` field from `StarredMessageDocument` and remove the `_sync_totals()` pipeline branch that maintains it (`apps/bot/nova_core/starboard/repositories.py`, lines ~51 and ~65). it is read in more places than the original plan assumed - `apps/bot/nova_core/starboard/handlers.py` (constructor calls at ~507 and ~537, four log lines at ~659/721/755/788) and `apps/bot/nova_core/commands/stars.py` (~205, ~215) - so each read site computes it inline (`total_normal + total_super * 1.5`) at log time
 - both compose files: remove the `ferret`, `postgres` and `ferret-init` services; dev `tests` service `TEST_DB_URL` (line ~86) repointed from `ferret:27017` to `mongo:27017`, and its `depends_on: ferret` to `mongo`
@@ -98,12 +98,12 @@ one risk accepted going in: the prod FerretDB data export (mongodump) has never 
 - prod compose: add `mongo` + `mongo-init` with the same replica set config as dev, credentials via `.env` or the secrets file; remove the `postgres_data` volume declaration and add a `mongo_data` named volume for persistence
 - `config/attu-bot.sample.toml` (line ~17): update the sample `[database] url` off `ferret:27017` and refresh the format comment above it
 - `scripts/`: three files still name ferret. `ferret_init.sh` dies with the `ferret-init` service it backs; `restore.sh` and `migrate_server.zsh` each need a decision - port to `mongorestore` against mongo, or delete if superseded. the dev seed flow has to land somewhere, since phase 1 already moved dev onto mongo
-- archive the `ferretdb-quirks` skill (move `.claude/skills/ferretdb-quirks` to `.claude/skills/archived/`)
+- leave global skills and historical migration sources intact. track any future instruction changes separately
 - `docs/to-do.md`: the open entry reads "`future idea` `very high effort` refactor out ferret and just use postgres + documentdb?" - this plan resolves that question a different way, so close it as done-by-mongo-cutover rather than editing it to claim completion of what it actually proposed
 
 **dod:**
 - `grep -ri "ferret" apps packages config scripts docker-compose.*.yml` returns nothing outside this plan dir
-- `wiki_views` TTL index creates correctly; no `delete_expired` definition or caller remains
+- wiki view expiration still removes expired rows and keeps active views with integer timestamps
 - `get_user_egg_stats` is a single aggregation round-trip; confirmed via test
 - `weighted_total` absent from `StarredMessageDocument` and from every read site listed in scope; `grep -rn weighted_total apps packages` returns nothing
 - admin api still healthy with ferret gone: `server` comes up, `/health` passes, one `/admin` route returns real data
@@ -135,7 +135,7 @@ one risk accepted going in: the prod FerretDB data export (mongodump) has never 
 - admin api online against the same database; `/health` passes post-cutover
 - `rs.status()` confirms the prod replica set primary is healthy
 - no ferret or postgres containers running
-- `postgres_data` volume retained for a minimum of 24 hours post-cutover, then deleted; `mongo_data` volume present and non-empty
+- retain the external `postgres_data` volume for rollback for at least 24 hours and until explicit authorization for deletion. verify `mongo_data` is present and non-empty
 - backup task (`apps/bot/nova_core/tasks/db_backup.py`) verified against MongoDB Community on its next scheduled tick or triggered via `/fix`
 - rollback rehearsed at least on paper: `scripts/deploy.py --revert <tag>` plus the retained `postgres_data` volume is the way back
 
@@ -147,7 +147,7 @@ one risk accepted going in: the prod FerretDB data export (mongodump) has never 
 
 | phase | status |
 |---|---|
-| 0 - data round-trip | not started |
+| 0 - data round-trip | in progress |
 | 1 - migration reset + update container | not started |
 | 2 - FerretDB workaround removal + code cleanup | not started |
 | 3 - prod cutover | not started |
