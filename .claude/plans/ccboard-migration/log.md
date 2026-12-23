@@ -126,3 +126,9 @@ checks before commit - unit yes (1,264), component yes (177), integration yes (2
 imported the operator's 238 review decisions and notes into the private review. 190 keep, 35 pending, seven excluded and six need work. verified the reported display vote was already on the original. a display in another channel does not establish a permanent post link. conversion and live tracking now resolve board references for quote rendering separately from credit and scoring.
 
 checks before commit - unit yes (1,267), component yes (181), integration yes (21), offline rendering against the reported reply, display and original yes, review import, export and links yes. docs, diff and touched formatting yes. new lint findings no (six pre-existing in touched files). repository lint and formatting clean no (118 existing findings, three unrelated format differences). new config, routes, command registration and schema migration n/a. Discord activity, deployment and remote landing no. phase 1 remains open.
+
+### 2026-12-23 - image-only originals missing from the backup
+
+the operator identified an image-only message among the missing snapshots. CCBoard now uses the message serializer for fallback reads, including attachment metadata and embed images, with file archiving disabled. the private review keeps the entry pending until the original can be checked after conversion. it has no linked post.
+
+checks before commit - unit yes (1,268), component yes (182), integration yes (21), simulated fetch through persisted snapshot and rendered embed yes, private review verification yes, docs and diff yes, touched formatting yes, new lint findings no. repository lint and formatting clean no (118 existing findings and three unrelated format differences). config, routes, command registration and schema migration n/a. actual image retrieval, Discord activity, deployment and remote landing no. phase 1 remains open.

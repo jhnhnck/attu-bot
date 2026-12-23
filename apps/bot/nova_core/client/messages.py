@@ -172,7 +172,7 @@ def is_forward(message: Message) -> bool:
     return bool((message.reference and message.reference.type == discord.MessageReferenceType.forward) or (message.snapshots and getattr(message.snapshots[0], 'message', None) is not None))
 
 
-async def build_message_doc(message: Message) -> MessageDocument:
+async def build_message_doc(message: Message, *, archive_files: bool = True) -> MessageDocument:
     """build a MessageDocument from a pycord Message object."""
     guild_id = message.guild.id
     channel_id = message.channel.id
@@ -180,7 +180,7 @@ async def build_message_doc(message: Message) -> MessageDocument:
     # for thread messages, record the parent channel so queries and archive checks work correctly
     parent_channel_id: int | None = message.channel.parent_id if isinstance(message.channel, Thread) else None
 
-    save_files = _is_archive_channel(channel_id, guild_id, parent_channel_id)
+    save_files = archive_files and _is_archive_channel(channel_id, guild_id, parent_channel_id)
 
     # forwarded messages carry their content in snapshots, not on the message itself
     forwarded = is_forward(message)

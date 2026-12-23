@@ -221,6 +221,8 @@ preview and confirmation check the reviewed pairs against the current guild befo
 | `qualified_by_negative_score` | entries qualifying only through negative votes. entries meeting both cutoffs are excluded from this count |
 | `missing_snapshots`, `discord_fetched`, `placeholder` | missing stored originals, successful fallback reads and unavailable originals retained with minimal snapshots. the last two counts are only known on apply |
 
+an image-only original can be absent from the backup. preview reports a missing snapshot and makes no Discord requests. confirmed conversion tries to read the original. a successful fetch preserves attachment URLs, image metadata and embedded previews without downloading files. if the message is inaccessible, the converted entry has a placeholder. check the stored snapshot before publishing. conversion and linked-only regeneration leave unlinked entries unpublished.
+
 if a linked entry has a missing original or a legacy total without voter IDs, compare the board post’s jump link with the original channel and message IDs before rechecking or recounting. stop on a mismatch and check both IDs for existing entries. preserve the post ID when correcting the mapping. a numeric total alone cannot identify voters. conversion fetches missing message content but does not rebuild votes from live reactions.
 
 ### enable and observe

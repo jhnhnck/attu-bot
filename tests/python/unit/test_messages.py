@@ -2072,3 +2072,26 @@ async def test_ccboard_fetch_preserves_forwards_without_reply(has_snapshot, monk
     assert doc.content.forwarded
     assert doc.refs.reply_to is None
     assert doc.content.text == ('forwarded text' if has_snapshot else '')
+
+
+async def test_ccboard_fetch_preserves_images_without_archiving(monkeypatch):
+    from nova_core.ccboard import watcher
+    from nova_core.client import messages
+    from nova_core.client.core import bot
+
+    msg = _make_mock_message(content='')
+    msg.poll = None
+    msg.attachments = [MagicMock(filename='photo.png', content_type='image/png', url='https://example.org/photo.png', size=100)]
+    msg.embeds = [discord.Embed().set_image(url='https://example.org/preview.jpg')]
+    channel = MagicMock(spec=discord.abc.Messageable)
+    channel.fetch_message = AsyncMock(return_value=msg)
+    monkeypatch.setattr(bot, 'get_channel', lambda _: channel)
+    monkeypatch.setattr(messages, '_is_archive_channel', lambda *_: True)
+    save = AsyncMock()
+    monkeypatch.setattr(messages, '_save_attachment', save)
+    doc = await watcher._fetch_message_from_discord(test_message, test_channel, test_guild)
+    assert doc.content.text == ''
+    assert doc.content.attachments == [{'filename': 'photo.png', 'url': 'https://example.org/photo.png', 'content_type': 'image/png', 'size': 100, 'saved_path': None}]
+    assert doc.content.embeds[0]['image_url'] == 'https://example.org/preview.jpg'
+    save.assert_not_awaited()
+    assert await watcher._fetch_message_from_discord(test_message, test_channel, test_guild + 1) is None

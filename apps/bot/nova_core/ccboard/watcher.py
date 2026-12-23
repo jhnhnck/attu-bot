@@ -6,12 +6,7 @@ import time
 import discord
 import structlog
 
-from attu_models import (
-    MessageAuthor,
-    MessageContent,
-    MessageDocument,
-    MessageRefs,
-)
+from attu_models import MessageDocument
 from nova_core import ccboard
 from nova_core.ccboard.documents import BoardEntryDocument, ReactionDocument
 from nova_core.client.core import config
@@ -67,20 +62,11 @@ async def _fetch_message_from_discord(message_id: int, channel_id: int, guild_id
         logger.debug(f'ccboard: discord fetch failed for {message_id}: {err}')
         return None
 
-    from nova_core.client.messages import build_message_doc, is_forward
+    from nova_core.client.messages import build_message_doc
 
-    if is_forward(msg):
-        return await build_message_doc(msg)
-
-    return MessageDocument(
-        message_id=msg.id,
-        guild_id=guild_id,
-        channel_id=msg.channel.id,
-        author=MessageAuthor(id=msg.author.id, name=msg.author.name, bot=msg.author.bot),
-        content=MessageContent(text=msg.content or ''),
-        refs=MessageRefs(reply_to=msg.reference.message_id if msg.reference else None),
-        created_at=int(msg.created_at.timestamp()),
-    )
+    if msg.guild is None or msg.guild.id != guild_id:
+        return None
+    return await build_message_doc(msg, archive_files=False)
 
 
 async def _resolve_snapshot(message_id: int, channel_id: int, guild_id: int) -> MessageDocument | None:

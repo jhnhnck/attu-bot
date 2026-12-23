@@ -726,3 +726,53 @@ async def test_reply_quotes_original_behind_board_message(convert_repos, monkeyp
         assert quote.description == 'original words'
         assert quote.image.url == 'https://example.org/photo.png'
         assert main.description == 'hello world'
+
+
+async def test_conversion_recovers_image_only_original(convert_repos, monkeypatch):
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+
+    import discord
+
+    from nova_core.ccboard import migration
+    from nova_core.ccboard.builder import build_embeds
+    from nova_core.client.core import bot
+
+    cfg = convert_repos['cfg']
+    cfg.starboard.enabled = cfg.ccboard.enabled = False
+    await convert_repos['sb'].upsert(_starred(msg_id, starboard_message_id=None))
+    channel = MagicMock(spec=discord.TextChannel)
+    channel.id = msg_channel
+    channel.permissions_for.return_value.read_messages = True
+    image = SimpleNamespace(filename='photo.png', content_type='image/png', url='https://example.org/photo.png', size=100)
+    message = SimpleNamespace(
+        id=msg_id,
+        channel=channel,
+        guild=SimpleNamespace(id=test_guild, default_role=None),
+        author=SimpleNamespace(id=author_a, name='Author', bot=False),
+        reference=None,
+        content='',
+        attachments=[image],
+        snapshots=[],
+        stickers=[],
+        embeds=[],
+        pinned=False,
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+        edited_at=None,
+    )
+    channel.fetch_message = AsyncMock(return_value=message)
+    monkeypatch.setattr(bot, 'get_channel', lambda _: channel)
+    preview = await migration.convert_guild(test_guild)
+    assert preview['missing_snapshots'] == 1
+    channel.fetch_message.assert_not_awaited()
+    result = await migration.convert_guild(test_guild, dry_run=False)
+    assert result['discord_fetched'] == 1
+    assert result['placeholder'] == 0
+    channel.fetch_message.assert_awaited_once_with(msg_id)
+    entry = await convert_repos['entry'].get(msg_id)
+    assert entry.starboard_message_id is None
+    assert not entry.is_dirty
+    (embed,) = build_embeds(entry, cfg.ccboard)
+    assert embed.image.url == image.url
+    assert embed.author.url == f'https://discord.com/channels/{test_guild}/{msg_channel}/{msg_id}'
