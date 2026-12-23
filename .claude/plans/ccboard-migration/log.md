@@ -23,3 +23,24 @@ completion checklist
 phase 1 still needs an isolated restored copy, controlled guild and permission for Discord interactions. track backup evidence and live results independently. discovery and recount are bounded manual operations. no guarantee of full recovery.
 
 phase 0 committed as 68f3d78. verified ancestry on local trunk with git merge-base --is-ancestor. no remote landing or operator run.
+
+## 2026-12-23
+
+phase 1 opened on local trunk at 321620c for the offline rehearsal. verified phase 0 ancestry. no representative backup in the workspace or legacy collection in dev MongoDB. use an isolated synthetic restore to check interruption, counts, points, links and contention. representative data and authorized Discord checks remain pending.
+
+### phase 1 offline results
+
+used the development MongoDB 8 service and a synthetic guild with six cases repeated 50 times. the scratch harness called `convert_guild` directly with real repositories. outbound connections were restricted to local MongoDB. Discord reads were simulated. no production backup or Discord activity.
+
+- synthetic dump `ccboard_k6NlEHtG.archive` from `ccboard_k6NlEHtG_seed` at 01:53:30 UTC. restored with namespace remapping into separate empty `_partial` and `_clean` databases. each restore loaded 586 documents with zero failures, including 300 starboard rows, 285 messages and one guild config. verified source rows, settings and empty destinations
+- used two emoji at one point each, super bonus one and threshold two. omitting the second weight exposed 150 unweighted reactions and blocked apply. the corrected preview took 0.093 s on the first restore and left both destination collections empty
+- injected an interruption after 50 entries. confirmed 50 stored entries and a blocked retry. restored the untouched dump into the fresh target for recovery
+- clean apply took 0.883 s. all 300 entries matched the expected per-user scores and aggregates. 550 votes survived after collapsing 100 duplicates, zero unweighted reactions remained and 15 unavailable originals became placeholders. all 200 linked post IDs were unique and unchanged. source rows were unchanged and no entries were dirty
+- the fixture deliberately included 50 linked entries below threshold and 50 unlinked entries eligible for a future post. inspect the real guild's corresponding counts before allowing updates
+- held the auditor inside the message lock while the watcher attempted the same new vote. released the simulated Discord read and verified three distinct active voters, three points and the same post ID. this checks database contention only. post publication, gateway delivery and live reaction pagination remain unverified
+
+phase 1 remains in progress. the timings exclude live Discord and production database latency. repeat with a representative backup and an authorized controlled guild before judging the maintenance window or proceeding to phase 2.
+
+checks - isolated synthetic restore yes, interrupted recovery yes, preview and stored data comparison yes, offline contention yes, representative restore no, authorized live verification no. application suite, code lint, schema changes, config changes and API changes are n/a for this plan-only record.
+
+the three temporary rehearsal databases were removed after verification. the synthetic archive remains in the dev container at `/tmp/ccboard_k6NlEHtG.archive` for replay while the container exists.

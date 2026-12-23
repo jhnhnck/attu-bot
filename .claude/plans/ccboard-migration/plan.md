@@ -65,6 +65,6 @@ a restore loses database changes since the snapshot. recovery is best effort. Di
 | phase | status |
 |---|---|
 | 0 - preview and conversion controls | closed in 68f3d78 |
-| 1 - rehearsal | not started |
+| 1 - rehearsal | in progress |
 | 2 - cutover and observation | not started |
 | 3 - retire legacy starboard | not started |
