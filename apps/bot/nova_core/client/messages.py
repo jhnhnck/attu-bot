@@ -167,6 +167,11 @@ def _global_username(author: discord.User | discord.Member) -> str:
     return author.name
 
 
+def is_forward(message: Message) -> bool:
+    """recognize forwards even when the reference or snapshot is unavailable."""
+    return bool((message.reference and message.reference.type == discord.MessageReferenceType.forward) or (message.snapshots and getattr(message.snapshots[0], 'message', None) is not None))
+
+
 async def build_message_doc(message: Message) -> MessageDocument:
     """build a MessageDocument from a pycord Message object."""
     guild_id = message.guild.id
@@ -178,12 +183,11 @@ async def build_message_doc(message: Message) -> MessageDocument:
     save_files = _is_archive_channel(channel_id, guild_id, parent_channel_id)
 
     # forwarded messages carry their content in snapshots, not on the message itself
-    forwarded = False
+    forwarded = is_forward(message)
     snapshot_msg = getattr(message.snapshots[0], 'message', None) if message.snapshots else None
 
     src = snapshot_msg if snapshot_msg is not None else message
     if snapshot_msg is not None:
-        forwarded = True
         raw_text = snapshot_msg.content or ''
         raw_attachments = snapshot_msg.attachments
         raw_embeds = snapshot_msg.embeds
@@ -235,7 +239,7 @@ async def build_message_doc(message: Message) -> MessageDocument:
             forwarded=forwarded,
         ),
         refs=MessageRefs(
-            reply_to=message.reference.message_id if message.reference else None,
+            reply_to=message.reference.message_id if message.reference and not forwarded else None,
         ),
         pinned=message.pinned,
         public=_is_public(message),

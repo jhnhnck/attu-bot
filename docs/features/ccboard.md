@@ -88,6 +88,8 @@ content string: `f'{net_points} {points_label} | {jump_url}'`
 
 embed color: `positive_color` if `net_points > 0`, else `negative_color`.
 
+forwards show the forwarding author and a `forwarded message` footer. the embedded text and media come from the forwarded snapshot when available. new records leave `refs.reply_to` empty for forwards. conversion and live tracking ignore historical reply IDs on forwarded messages, so they never look up or credit the source as a reply target. the builder also suppresses any stale reply quote during regeneration.
+
 embed content is built by the rule pipeline from a static `snapshot: MessageDocument` (and optional `reply_snapshot`). edits to the original message are intentionally not reflected — the snapshot is taken at first tracking and never updated.
 
 rules applied in order:
@@ -101,7 +103,7 @@ rules applied in order:
 7. `rule_sticker` — sticker-only messages → sticker url as image, description = `*sticker*`
 8. `rule_voice_memo` — voice memo → no-preview notice
 9. `rule_gif` — gif/gifv links → real gif url, not the png proxy
-10. `rule_forwarded` — forwarded messages → footer marker
+10. `rule_forwarded` sets the main embed footer to `forwarded message`
 
 helpers (`parse_jump_url`, `_is_image`, `_looks_like_image_url`, `_hydrate_stored_embed`, `_should_merge_stored_embed`, `_parse_color`) are reused from the legacy starboard via direct import — not duplicated.
 

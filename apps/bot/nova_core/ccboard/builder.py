@@ -112,7 +112,7 @@ def rule_base(entry: BoardEntryDocument, config: GuildCCBoard, state: _State) ->
 def rule_reply_context(entry: BoardEntryDocument, config: GuildCCBoard, state: _State) -> _State:
     """prepend a quoted-reply embed when the snapshot was a reply"""
     ref_doc = entry.reply_snapshot
-    if ref_doc is None:
+    if entry.snapshot.content.forwarded or ref_doc is None:
         return state
 
     ref_jump = _jump_url(ref_doc)

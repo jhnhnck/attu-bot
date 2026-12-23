@@ -381,11 +381,13 @@ class TestBuildMessageDocForwarded:
 
         msg = _make_mock_message(content='')
         msg.snapshots = [snapshot]
+        msg.reference = MagicMock(message_id=123)
         with patch('nova_core.client.messages._is_archive_channel', return_value=False):
             doc = await build_message_doc(msg)
 
         assert doc.content.forwarded is True
         assert doc.content.text == 'forwarded text'
+        assert doc.refs.reply_to is None
 
     async def test_snapshot_message_none_falls_through(self, mock_message_repo, guild):
         from nova_core.client.messages import build_message_doc
@@ -2051,3 +2053,22 @@ class TestUiEmoji:
             mock_config.theme.ui_emojis = {}
             assert ui_emoji('missing') == ''
             assert ui_emoji('missing', fallback=':shrug:') == ':shrug:'
+
+
+@pytest.mark.parametrize('has_snapshot', [True, False])
+async def test_ccboard_fetch_preserves_forwards_without_reply(has_snapshot, monkeypatch):
+    import discord
+
+    from nova_core.ccboard import watcher
+    from nova_core.client.core import bot
+
+    msg = _make_mock_message(content='')
+    msg.reference = discord.MessageReference(message_id=123, channel_id=test_channel, type=discord.MessageReferenceType.forward)
+    msg.snapshots = [MagicMock(message=_make_mock_message(content='forwarded text'))] if has_snapshot else []
+    channel = MagicMock(spec=discord.abc.Messageable)
+    channel.fetch_message = AsyncMock(return_value=msg)
+    monkeypatch.setattr(bot, 'get_channel', lambda _: channel)
+    doc = await watcher._fetch_message_from_discord(test_message, test_channel, test_guild)
+    assert doc.content.forwarded
+    assert doc.refs.reply_to is None
+    assert doc.content.text == ('forwarded text' if has_snapshot else '')

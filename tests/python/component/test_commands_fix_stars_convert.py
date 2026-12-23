@@ -205,7 +205,7 @@ class TestConvertMigration:
 
         await convert_repos['sb'].upsert(_starred(msg_id, reactions={'⭐': [user_1]}))
 
-        with patch('nova_core.ccboard.migration.bot.get_channel', return_value=None), patch('nova_core.ccboard.migration.bot.fetch_channel', side_effect=discord.NotFound(MagicMock(), 'not found')):
+        with patch('nova_core.client.core.bot.get_channel', return_value=None), patch('nova_core.client.core.bot.fetch_channel', side_effect=discord.NotFound(MagicMock(), 'not found')):
             stats = await job_convert_starboard_to_ccboard(test_guild)
 
         assert stats['placeholder'] == 1
@@ -658,3 +658,27 @@ async def test_scheduler_and_checkpoint_ownership(convert_repos):
     assert not await repo.save(test_guild, {'state': 'interrupted'}, previous=None)
     assert not await repo.save(test_guild, {'state': 'interrupted'}, previous='stale')
     assert (await maintenance.status(test_guild))['state'] == 'complete'
+
+
+@pytest.mark.parametrize('is_bot', [False, True])
+async def test_forward_source_is_not_a_reply_or_credit_target(convert_repos, monkeypatch, is_bot):
+    from unittest.mock import AsyncMock
+
+    from nova_core.ccboard import migration
+
+    cfg = convert_repos['cfg']
+    cfg.starboard.enabled = cfg.ccboard.enabled = False
+    original = _message(msg_id, bot=is_bot, reply_to=reply_target_msg_id)
+    original.content.forwarded = True
+    await convert_repos['msg'].upsert(original)
+    await convert_repos['sb'].upsert(_starred(msg_id, reactions={'⭐': [reply_target_user]}))
+    fetch = AsyncMock(return_value=_message(reply_target_msg_id, author_id=reply_target_user))
+    monkeypatch.setattr(migration, '_fetch_message_from_discord', fetch)
+    preview = await migration.convert_guild(test_guild)
+    assert preview['unresolved_bot_replies'] == 0
+    assert await migration.convert_guild(test_guild, dry_run=False) == preview
+    fetch.assert_not_awaited()
+    entry = await convert_repos['entry'].get(msg_id)
+    assert entry.snapshot.content.forwarded
+    assert entry.reply_snapshot is entry.effective_author_id is None
+    assert entry.net_points == 1

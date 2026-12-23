@@ -14,7 +14,8 @@ from attu_models import (
 )
 from nova_core.ccboard import get_lock
 from nova_core.ccboard.documents import BoardEntryDocument, ReactionDocument
-from nova_core.client.core import bot, config
+from nova_core.ccboard.watcher import _fetch_message_from_discord
+from nova_core.client.core import config
 from nova_core.client.messages import _get_repo as _get_message_repo
 from nova_core.config import GuildCCBoard, GuildConfig
 from nova_core.starboard.documents import StarredMessageDocument
@@ -53,36 +54,6 @@ def _placeholder_message(message_id: int, channel_id: int, guild_id: int, author
     )
 
 
-async def _fetch_message_from_discord(message_id: int, channel_id: int, guild_id: int) -> MessageDocument | None:
-    """attempt to fetch a message from discord and convert it to a MessageDocument.
-    returns None on any failure so the caller can fall back to a placeholder."""
-    try:
-        channel = bot.get_channel(channel_id)
-        if channel is None:
-            channel = await bot.fetch_channel(channel_id)
-    except (discord.NotFound, discord.Forbidden, discord.HTTPException) as err:
-        logger.debug(f'convert: channel {channel_id} unavailable: {err}')
-        return None
-    if not isinstance(channel, discord.abc.Messageable):
-        return None
-
-    try:
-        msg = await channel.fetch_message(message_id)
-    except (discord.NotFound, discord.Forbidden, discord.HTTPException) as err:
-        logger.debug(f'convert: discord fetch failed for {message_id}: {err}')
-        return None
-
-    return MessageDocument(
-        message_id=msg.id,
-        guild_id=guild_id,
-        channel_id=msg.channel.id,
-        author=MessageAuthor(id=msg.author.id, name=msg.author.name, bot=msg.author.bot),
-        content=MessageContent(text=msg.content or ''),
-        refs=MessageRefs(reply_to=msg.reference.message_id if msg.reference else None),
-        created_at=int(msg.created_at.timestamp()),
-    )
-
-
 async def _resolve_snapshots(starred: StarredMessageDocument, cfg: GuildCCBoard, *, dry_run: bool, stats: dict[str, int]) -> tuple[MessageDocument, MessageDocument | None]:
     """use the same stored credit evidence in both modes, with Discord fallback only on apply."""
     repo = _get_message_repo()
@@ -102,7 +73,7 @@ async def _resolve_snapshots(starred: StarredMessageDocument, cfg: GuildCCBoard,
         return snapshot, None
 
     reply_id = snapshot.refs.reply_to
-    if reply_id is None or (dry_run and not snapshot.author.bot):
+    if snapshot.content.forwarded or reply_id is None or (dry_run and not snapshot.author.bot):
         return snapshot, None
 
     reply = await repo.get(reply_id)

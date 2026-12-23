@@ -541,3 +541,12 @@ async def test_super_reaction_follows_weight_direction(make_guild_ccboard, react
     make_guild_ccboard.ccboard.emojis[emoji_star] = weight
     await watcher.handle_reaction_add(test_guild, channel_id, message_id, reactor_id, emoji_star, True, False)
     assert reaction_repo.upsert_active.await_args.args[0].point_value == points
+
+
+async def test_forward_skips_legacy_reply_reference(snapshot, monkeypatch):
+    snapshot.content.forwarded = True
+    snapshot.refs.reply_to = message_id + 1
+    repo = MagicMock()
+    monkeypatch.setattr(watcher, '_get_message_repo', lambda: repo)
+    assert await watcher._resolve_reply_snapshot(snapshot, test_guild) is None
+    repo.get.assert_not_called()

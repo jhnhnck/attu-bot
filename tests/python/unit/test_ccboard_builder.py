@@ -332,3 +332,11 @@ def test_bot_reply_shows_bot_even_when_user_receives_credit():
     context, main = build_embeds(entry, make_config())
     assert main.author.name == 'BoardBot'
     assert context.author.name == 'replying to Caller'
+
+
+def test_forwarded_legacy_reference_never_displays_a_reply():
+    snapshot = make_msg(text='forwarded text', forwarded=True, reply_to=reply_message_id)
+    entry = make_entry(snapshot=snapshot, reply_snapshot=make_msg(msg_id=reply_message_id, text='source'))
+    (embed,) = build_embeds(entry, make_config())
+    assert embed.description == 'forwarded text'
+    assert embed.to_dict()['footer']['text'] == 'forwarded message'

@@ -66,6 +66,11 @@ async def _fetch_message_from_discord(message_id: int, channel_id: int, guild_id
         logger.debug(f'ccboard: discord fetch failed for {message_id}: {err}')
         return None
 
+    from nova_core.client.messages import build_message_doc, is_forward
+
+    if is_forward(msg):
+        return await build_message_doc(msg)
+
     return MessageDocument(
         message_id=msg.id,
         guild_id=guild_id,
@@ -88,7 +93,7 @@ async def _resolve_snapshot(message_id: int, channel_id: int, guild_id: int) -> 
 
 async def _resolve_reply_snapshot(snapshot: MessageDocument, guild_id: int) -> MessageDocument | None:
     """fetch the reply target's MessageDocument when snapshot.refs.reply_to is set."""
-    if snapshot.refs.reply_to is None:
+    if snapshot.content.forwarded or snapshot.refs.reply_to is None:
         return None
     msg_repo = _get_message_repo()
     doc = await msg_repo.get(snapshot.refs.reply_to)
