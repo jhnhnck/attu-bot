@@ -927,6 +927,7 @@ async def test_board_settings_survive_guild_reload(db, monkeypatch):
     repo = ConfigRepository(db)
     guild = _make_guild_config()
     guild.ccboard.negative_threshold = -6
+    guild.ccboard.account_links = {'9007199254740993': '9007199254740995'}
     guild.ccboard.standalone_bot_posts = ['9007199254740999']
     guild.ccboard.migration_exclusions = {'9007199254740993': '9007199254740995', '9007199254740997': None}
     await repo.save_guild(guild)
@@ -936,4 +937,5 @@ async def test_board_settings_survive_guild_reload(db, monkeypatch):
     assert await config.load_guild(guild.id)
     assert config.guilds[guild.id].ccboard.migration_exclusions == guild.ccboard.migration_exclusions
     assert config.guilds[guild.id].ccboard.negative_threshold == -6
+    assert config.guilds[guild.id].ccboard.primary_account(9007199254740993) == 9007199254740995
     assert config.guilds[guild.id].ccboard.standalone_bot_posts == ['9007199254740999']

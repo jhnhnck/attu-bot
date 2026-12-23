@@ -306,3 +306,26 @@ def test_ccboard_negative_threshold(client, sample_doc, mock_bridge, value):
         assert 'negative_threshold' in response.text
         repo.update_guild_field.assert_not_awaited()
         mock_bridge.trigger_reload.assert_not_awaited()
+
+
+@pytest.mark.parametrize('links', [{'100': '100'}, {'100': '200', '200': '300'}, {'100': '200', '200': '100'}, {'100': 200}, {'alice': '200'}, None])
+def test_invalid_ccboard_account_links(client, sample_doc, mock_bridge, links):
+    repo = _make_repo_mock(sample_doc)
+    with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo):
+        response = client.patch('/api/admin/guilds/test-guild/config/ccboard.account_links', json={'value': links}, headers=auth)
+    assert response.status_code == 422
+    assert 'account_links' in response.text
+    repo.update_guild_field.assert_not_awaited()
+    mock_bridge.trigger_reload.assert_not_awaited()
+
+
+def test_ccboard_account_links(client, sample_doc, mock_bridge):
+    repo = _make_repo_mock(sample_doc)
+    links = {'9007199254740993': '9007199254740995', '9007199254740997': '9007199254740995'}
+    with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo):
+        response = client.patch('/api/admin/guilds/test-guild/config/ccboard.account_links', json={'value': links}, headers=auth)
+    assert response.status_code == 200
+    assert response.json()['value'] == links
+    repo.update_guild_field.assert_awaited_once_with(111, 'ccboard.account_links', links)
+    mock_bridge.invalidate_guild_cache.assert_awaited_once_with(111)
+    mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)

@@ -528,3 +528,15 @@ async def test_signed_post_thresholds(positive, net, negative_threshold, qualifi
     else:
         channel.send.assert_not_awaited()
         repo.set_starboard_message.assert_not_awaited()
+
+
+async def test_linked_sweep_mentions_primary_and_keeps_posting_author():
+    entry = _make_entry()
+    cfg = _make_cfg(account_links={str(author_id): '999'})
+    repo = _patched_repo()
+    repo.recent_authors.return_value = [author_id, 999, author_id, None, author_id]
+    channel = _patched_channel()
+    with patch('nova_core.ccboard.manager._get_entry_repo', return_value=repo):
+        await ManagerTask()._announce_sweep(entry, cfg, channel)
+    assert '<@999>' in channel.send.await_args.kwargs['embed'].description
+    assert entry.snapshot.author.id == author_id

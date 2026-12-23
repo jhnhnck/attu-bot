@@ -38,6 +38,7 @@ per-guild in mongodb under `ccboard`:
 | `channel_id` | `int` | id of the ccboard channel |
 | `emojis` | `dict[str, int]` | emoji → signed integer point value (e.g. `{'⭐': 1, '💀': -1}`) |
 | `super_bonus` | `int` | extra magnitude for a super reaction (default 1). positive weights gain one, negative weights lose one and zero stays zero |
+| `account_links` | JSON object | alternate or previous account ID strings mapped directly to current primary account ID strings. defaults to `{}` |
 | `standalone_bot_posts` | list of strings | reviewed bot original IDs that should never credit a reply target during conversion or first tracking. defaults to `[]` |
 | `migration_exclusions` | JSON object | original ID strings mapped to historical post ID strings or `null` for unlinked originals. defaults to `{}` |
 | `threshold` | `int` | minimum positive points to create a board post (default 2) |
@@ -52,6 +53,28 @@ only emojis listed in `emojis` are tracked. any other reaction is silently ignor
 the admin API saves guild settings and requests a bot reload. verify both switches after each change.
 
 ---
+
+## linked accounts
+
+each guild can link alternate or previous accounts to a primary account. use verified Discord IDs. matching names never establish identity. the setting affects CCBoard only. it grants no permissions and does not change the account shown on a message or reply.
+
+read the current map first. the following example links two accounts to one primary. replace the sample IDs and preserve any unrelated pairs when saving the full map.
+
+```text
+guild use <slug>
+config get ccboard.account_links
+config set ccboard.account_links {"111111111111111111":"333333333333333333","222222222222222222":"333333333333333333"}
+config get ccboard.account_links
+```
+
+use quoted decimal IDs. self-links, chains and cycles are rejected. when changing a primary, point every other account directly to the new one. omit a pair to unlink it. `{}` clears all links. avoid changing the map during a conversion or linked regeneration because resume verifies the original settings.
+
+- credit, received points, messages starred, positive votes given and sweep streaks use the primary account. a bot reply still shows the bot and uses the triggering person's primary for credit
+- self-votes from any linked account are ineligible. a live self-reaction is removed from the account that made it
+- each account keeps its normal one-reaction rule. across accounts, count the vote with the largest absolute weight after the super bonus. the primary wins ties. if only alternates tie, the lowest numeric ID wins. a −3 beats a +2 and contributes only to the negative cutoff
+- stored reactions keep the actual account ID. removing the winning reaction lets the next strongest active vote count. unlinking cannot recover votes skipped at conversion or removed from Discord
+
+the bot reloads guild settings after a save. new reactions use the current map. on startup and after a change, the enabled manager recalculates existing scores from stored active votes. changed linked posts are queued for sync. this refresh alone does not publish unlinked entries. `linked_score` marks scores calculated with links so they can be revisited even after the last link is removed and the bot restarts.
 
 ## behavior rules
 
@@ -213,7 +236,8 @@ preview and confirmation check the reviewed pairs against the current guild befo
 | `entries_processed`, `linked_posts` | included source messages and their existing post references |
 | `excluded_entries` | reviewed originals omitted before scoring and snapshot lookup. add this count to `entries_processed` to compare with the source |
 | `reactions_migrated`, `collapsed_votes` | distinct votes and extra records merged for the same user and message. the last stored vote wins, with super votes processed last |
-| `skipped_self_votes` | distinct votes by the credited author omitted from the projected and imported scores |
+| `skipped_self_votes` | votes from the credited author or their linked accounts skipped before import |
+| `linked_votes_suppressed` | additional linked account reactions retained in `reactions_migrated` but omitted from scores |
 | `reviewed_standalone_posts` | bot posts that matched the reviewed list and bypassed reply attribution |
 | `unresolved_bot_replies` | bot replies with a missing target. preview uses stored messages only. if confirmation retrieves a target from Discord, credit and vote counts can change |
 | `skipped_unweighted_emojis` | individual reactions missing weights. confirmation blocks before writing |

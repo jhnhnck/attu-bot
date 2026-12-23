@@ -136,6 +136,8 @@ async def patch_guild_config(
     try:
         GuildConfigDocument.model_validate(doc_data)
     except ValidationError as exc:
+        if key.startswith('ccboard.account_links'):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='ccboard.account_links must map alternate ID strings directly to primary ID strings without chains or self-links') from exc
         if key == 'ccboard.negative_threshold':
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='ccboard.negative_threshold must be a negative integer or null') from exc
         if any(error['loc'][:1] == ('ccboard',) for error in exc.errors()):

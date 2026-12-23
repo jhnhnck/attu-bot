@@ -83,6 +83,40 @@ class ManagerTask(BaseTask):
     interval: timedelta | None = timedelta(seconds=10)
     run_immediately: bool = False
 
+    def __init__(self) -> None:
+        self._applied_links: dict[int, dict[str, str]] = {}
+
+    async def _refresh_links(self, guild_id: int, cfg: GuildCCBoard) -> None:
+        """rescore stored reactions after a link change, without publishing unlinked history."""
+        from nova_core import ccboard
+
+        if self._applied_links.get(guild_id) == cfg.account_links:
+            return
+        entries = _get_entry_repo()
+        reactions = ccboard._reaction_repo
+        if reactions is None:
+            return
+        rows = await entries.score_rows(guild_id, linked_only=not cfg.account_links)
+        votes = await reactions.guild_votes(guild_id) if rows else {}
+        changed = 0
+        for row in rows:
+            message_id = row['message_id']
+            author = row.get('effective_author_id') or row['author_id']
+            totals = cfg.vote_totals(votes.get(message_id, {}), author)
+            if totals == (row['net_points'], row['positive_points']):
+                continue
+            async with ccboard.get_lock(message_id):
+                entry = await entries.get(message_id)
+                if entry is None or entry.guild_id != guild_id:
+                    continue
+                net, positive = await reactions.linked_points(entry, cfg)
+                if (net, positive) != (entry.net_points, entry.positive_points):
+                    await entries.set_points(message_id, net_points=net, positive_points=positive, linked_score=bool(cfg.account_links), queue_edit=entry.starboard_message_id is not None)
+                    changed += 1
+        self._applied_links[guild_id] = cfg.account_links.copy()
+        if changed:
+            logger.info(f'ccboard refreshed [{changed}] scores after account changes for guild {guild_id}')
+
     async def on_start(self) -> None:
         await config.wait_for_ready()
 
@@ -102,9 +136,10 @@ class ManagerTask(BaseTask):
                 continue
 
             try:
+                await self._refresh_links(guild_id, cc_cfg)
                 settled = await entry_repo.find_settled(guild_id, now=now, debounce_seconds=_SETTLE_SECONDS, limit=_BATCH_LIMIT)
             except Exception:
-                logger.exception(f'ccboard manager: find_settled failed for guild {guild_id}')
+                logger.exception(f'ccboard manager: score refresh or find_settled failed for guild {guild_id}')
                 continue
 
             for entry in settled:
@@ -232,13 +267,14 @@ class ManagerTask(BaseTask):
         credited = credited_author(entry.author_id, is_bot=entry.snapshot.author.bot, effective_author_id=entry.effective_author_id)
         if credited is None:
             return
+        credited = cfg.primary_account(credited)
 
         try:
             entry_repo = _get_entry_repo()
             recent = await entry_repo.recent_authors(entry.guild_id, limit=_STREAK_WINDOW)
             streak = 0
             for author in recent:
-                if author != credited:
+                if author is None or cfg.primary_account(author) != credited:
                     break
                 streak += 1
             if streak not in _SWEEP_COUNTS:

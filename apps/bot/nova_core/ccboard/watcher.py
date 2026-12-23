@@ -10,6 +10,7 @@ from attu_models import MessageDocument
 from nova_core import ccboard
 from nova_core.ccboard.documents import BoardEntryDocument, ReactionDocument
 from nova_core.client.core import config
+from nova_core.config import GuildCCBoard
 from nova_core.starboard.repositories import StarboardRepository
 
 
@@ -235,7 +236,7 @@ async def _backfill_existing_reactions(
     rows, _ = await collect_live_reactions(discord_msg, configured_emojis=set(cfg.emojis))
     seen_users: set[int] = set()
     for row in rows:
-        if row.is_bot_reactor or row.user_id == credited_author_id or row.user_id in seen_users:
+        if row.is_bot_reactor or cfg.primary_account(row.user_id) == cfg.primary_account(credited_author_id) or row.user_id in seen_users:
             continue
         if row.user_id == skip_user and row.emoji_str == skip_emoji:
             continue
@@ -334,12 +335,18 @@ async def _ensure_entry(
 # --- recompute ---
 
 
-async def _recompute_and_mark(message_id: int, *, now: int) -> None:
+async def _recompute_and_mark(message_id: int, *, now: int, cfg: GuildCCBoard) -> None:
     """re-aggregate points from active reactions and flag the entry for the manager."""
     reaction_repo = _get_reaction_repo()
     entry_repo = _get_entry_repo()
-    net, positive = await reaction_repo.aggregate_points(message_id)
-    await entry_repo.set_points(message_id, net_points=net, positive_points=positive)
+    if cfg.account_links:
+        entry = await entry_repo.get(message_id)
+        if entry is None:
+            return
+        net, positive = await reaction_repo.linked_points(entry, cfg)
+    else:
+        net, positive = await reaction_repo.aggregate_points(message_id)
+    await entry_repo.set_points(message_id, net_points=net, positive_points=positive, linked_score=bool(cfg.account_links))
     await entry_repo.mark_dirty(message_id, last_reaction_at=now)
 
 
@@ -396,7 +403,7 @@ async def handle_reaction_add(  # noqa: PLR0911 - early returns mirror the 10-st
         credited_author_id = entry.effective_author_id if entry.effective_author_id is not None else entry.snapshot.author.id
 
         # step 7 - self-star: register pending key on the *physical* location, remove, return
-        if user_id == credited_author_id:
+        if cfg.primary_account(user_id) == cfg.primary_account(credited_author_id):
             await _safe_remove_reaction(source_channel_id, source_message_id, user_id, emoji_str)
             return
 
@@ -428,7 +435,7 @@ async def handle_reaction_add(  # noqa: PLR0911 - early returns mirror the 10-st
                 last_recounted_at=now,
             )
             await reaction_repo.upsert_active(refreshed)
-            await _recompute_and_mark(real_message_id, now=now)
+            await _recompute_and_mark(real_message_id, now=now, cfg=cfg)
             return
 
         if existing is not None and existing.emoji_str != emoji_str:
@@ -461,7 +468,7 @@ async def handle_reaction_add(  # noqa: PLR0911 - early returns mirror the 10-st
         await reaction_repo.upsert_active(new_doc)
 
         # step 10 - recompute and mark dirty so the manager picks it up
-        await _recompute_and_mark(real_message_id, now=now)
+        await _recompute_and_mark(real_message_id, now=now, cfg=cfg)
 
 
 async def handle_reaction_remove(  # noqa: PLR0911 - early returns mirror the 4-step spec flow; collapsing them hides the pending-key short-circuit
@@ -506,7 +513,7 @@ async def handle_reaction_remove(  # noqa: PLR0911 - early returns mirror the 4-
         deleted = await reaction_repo.soft_delete(real_message_id, user_id, expected_emoji=emoji_str, now=now)
         if deleted is None:
             return
-        await _recompute_and_mark(real_message_id, now=now)
+        await _recompute_and_mark(real_message_id, now=now, cfg=cfg)
 
 
 async def handle_reaction_clear(guild_id: int, channel_id: int, message_id: int) -> None:
@@ -528,7 +535,7 @@ async def handle_reaction_clear(guild_id: int, channel_id: int, message_id: int)
         affected = await reaction_repo.soft_delete_all_for_message(real_message_id, now=now)
         if affected == 0:
             return
-        await _recompute_and_mark(real_message_id, now=now)
+        await _recompute_and_mark(real_message_id, now=now, cfg=cfg)
 
 
 async def handle_reaction_clear_emoji(guild_id: int, channel_id: int, message_id: int, emoji_str: str) -> None:
@@ -552,7 +559,7 @@ async def handle_reaction_clear_emoji(guild_id: int, channel_id: int, message_id
         affected = await reaction_repo.soft_delete_emoji(real_message_id, emoji_str, now=now)
         if affected == 0:
             return
-        await _recompute_and_mark(real_message_id, now=now)
+        await _recompute_and_mark(real_message_id, now=now, cfg=cfg)
 
 
 logger.info('registered: ccboard watcher')

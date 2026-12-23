@@ -54,7 +54,8 @@ class BoardEntryDocument(BaseModel):
     effective_author_id: int | None = None  # only human authors receive credit by default
     starboard_message_id: int | None = None
     display_message_ids: list[int] = []  # ids of /stars responses showing this entry; capped at 20
-    net_points: int = 0  # sum of point_value across all active reactions
+    net_points: int = 0  # sum of counted votes
+    linked_score: bool = False  # revisit this score if all account links are removed
     positive_points: int = 0  # sum of positive-value reactions only; threshold uses this
     last_reaction_at: int = 0  # unix timestamp; updated by watcher on each event
     last_synced_at: int = 0  # unix timestamp; updated by manager after each successful sync (diagnostics)

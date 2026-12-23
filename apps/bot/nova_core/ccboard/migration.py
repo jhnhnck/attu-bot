@@ -160,6 +160,7 @@ def _empty_stats() -> dict[str, int]:
         'qualified_by_negative_score': 0,
         'unlinked_above_threshold': 0,
         'collapsed_votes': 0,
+        'linked_votes_suppressed': 0,
         'skipped_self_votes': 0,
         'unresolved_bot_replies': 0,
         'reviewed_standalone_posts': 0,
@@ -174,13 +175,17 @@ def _empty_stats() -> dict[str, int]:
 
 def _project_entry(starred: StarredMessageDocument, cfg: GuildCCBoard, stats: dict[str, int], *, credited_author_id: int) -> dict[int, tuple[str, int, bool]]:
     votes, skipped, duplicates = _votes(starred, cfg)
-    if votes.pop(credited_author_id, None) is not None:
-        stats['skipped_self_votes'] += 1
+    for user_id in list(votes):
+        if cfg.primary_account(user_id) == cfg.primary_account(credited_author_id):
+            del votes[user_id]
+            stats['skipped_self_votes'] += 1
     stats['reactions_migrated'] += len(votes)
     stats['skipped_unweighted_emojis'] += skipped
     stats['collapsed_votes'] += duplicates
-    positive = sum(max(0, points) for _, points, _ in votes.values())
-    net = sum(points for _, points, _ in votes.values())
+    counted = cfg.counted_votes({user: vote[1] for user, vote in votes.items()}, credited_author_id)
+    stats['linked_votes_suppressed'] += len(votes) - len(counted)
+    positive = sum(max(0, points) for points in counted.values())
+    net = sum(counted.values())
     qualifies = cfg.qualifies_for_post(positive_points=positive, net_points=net)
     stats['qualified_by_negative_score'] += int(qualifies and positive < cfg.threshold)
     if starred.starboard_message_id:
@@ -214,15 +219,15 @@ def _reviewed_entries(rows: list[StarredMessageDocument], cfg: GuildCCBoard) -> 
     return included
 
 
-async def copy_entry(starred: StarredMessageDocument, snapshot: MessageDocument, reply_snapshot: MessageDocument | None, effective_author_id: int | None, votes: dict[int, tuple[str, int, bool]], now: int) -> None:
+async def copy_entry(starred: StarredMessageDocument, snapshot: MessageDocument, reply_snapshot: MessageDocument | None, effective_author_id: int | None, votes: dict[int, tuple[str, int, bool]], now: int, cfg: GuildCCBoard) -> None:
     reaction_repo = _get_reaction_repo()
     entry_repo = _get_entry_repo()
     await _build_and_upsert_entry(starred, snapshot, reply_snapshot, effective_author_id=effective_author_id, now=now)
     for user_id, (emoji, weight, is_super) in votes.items():
         await reaction_repo.upsert_active(_reaction_doc(starred, emoji, user_id, author_id=snapshot.author.id, weight=weight, is_super=is_super, now=now))
 
-    net, positive = await reaction_repo.aggregate_points(starred.message_id)
-    await entry_repo.set_points(starred.message_id, net_points=net, positive_points=positive)
+    net, positive = cfg.vote_totals({user: vote[1] for user, vote in votes.items()}, effective_author_id or snapshot.author.id)
+    await entry_repo.set_points(starred.message_id, net_points=net, positive_points=positive, linked_score=bool(cfg.account_links))
 
 
 async def job_convert_starboard_to_ccboard(guild_id: int, status_msg: discord.Message | None = None, *, dry_run: bool = False, paused_config: GuildConfig | None = None) -> dict[str, int]:
@@ -261,7 +266,7 @@ async def job_convert_starboard_to_ccboard(guild_id: int, status_msg: discord.Me
         async with get_lock(starred.message_id):
             if paused_config is not None:
                 _check_board_settings(paused_config)
-            await copy_entry(starred, snapshot, reply_snapshot, effective_author_id, votes, now)
+            await copy_entry(starred, snapshot, reply_snapshot, effective_author_id, votes, now, cfg)
 
         if (index + 1) % 25 == 0:
             logger.info(f'convert: progress {index + 1}/{len(starred_docs)} entries (guild {guild_id})')

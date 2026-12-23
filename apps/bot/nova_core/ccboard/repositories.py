@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """nova_core.ccboard.repositories | MongoDB repository classes for the ccboard feature."""
 
+from collections import Counter
+
 from pymongo import ASCENDING
 from pymongo.asynchronous.database import AsyncDatabase
 
 from nova_core.ccboard.documents import BoardEntryDocument, ReactionDocument, credited_author
+from nova_core.config import GuildCCBoard
 
 
 class ReactionRepository:
@@ -89,6 +92,17 @@ class ReactionRepository:
         )
         return result.modified_count
 
+    async def linked_points(self, entry: BoardEntryDocument, cfg: GuildCCBoard) -> tuple[int, int]:
+        votes = await self.list_for_message(entry.message_id, include_removed=False)
+        return cfg.vote_totals({vote.user_id: vote.point_value for vote in votes}, entry.effective_author_id or entry.author_id)
+
+    async def guild_votes(self, guild_id: int) -> dict[int, dict[int, int]]:
+        cursor = self.db[self.COLLECTION].find({'guild_id': guild_id, 'removed': False}, {'message_id': 1, 'user_id': 1, 'point_value': 1})
+        votes = {}
+        async for row in cursor:
+            votes.setdefault(row['message_id'], {})[row['user_id']] = row['point_value']
+        return votes
+
     async def aggregate_points(self, message_id: int) -> tuple[int, int]:
         """return (net_points, positive_points) for active reactions on this message."""
         pipeline = [
@@ -127,8 +141,15 @@ class ReactionRepository:
         cursor = await self.db[self.COLLECTION].aggregate(pipeline)
         return [doc['_id'] for doc in await cursor.to_list(length=None)]
 
-    async def leaderboard_most_given(self, guild_id: int, limit: int = 10) -> list[dict]:
+    async def leaderboard_most_given(self, guild_id: int, limit: int = 10, *, cfg: GuildCCBoard | None = None) -> list[dict]:
         """top users by count of active positive-point reactions given."""
+        if cfg and cfg.account_links:
+            votes = await self.guild_votes(guild_id)
+            counts = Counter()
+            for row in await EntryRepository(self.db).score_rows(guild_id):
+                counted = cfg.counted_votes(votes.get(row['message_id'], {}), row.get('effective_author_id') or row['author_id'])
+                counts.update(person for person, points in counted.items() if points > 0)
+            return [{'_id': person, 'total_given': total} for person, total in counts.most_common(limit)]
         pipeline = [
             {'$match': {'guild_id': guild_id, 'removed': False, 'point_value': {'$gt': 0}}},
             {'$group': {'_id': '$user_id', 'total_given': {'$sum': 1}}},
@@ -212,10 +233,20 @@ class EntryRepository:
             {'$push': {'display_message_ids': {'$each': [display_message_id], '$slice': -cap}}},
         )
 
-    async def set_points(self, message_id: int, *, net_points: int, positive_points: int) -> None:
+    async def score_rows(self, guild_id: int, *, linked_only: bool = False) -> list[dict]:
+        match = {'guild_id': guild_id}
+        if linked_only:
+            match['linked_score'] = True
+        fields = ('message_id', 'author_id', 'effective_author_id', 'net_points', 'positive_points')
+        return await self.db[self.COLLECTION].find(match, dict.fromkeys(fields, 1)).to_list(length=None)
+
+    async def set_points(self, message_id: int, *, net_points: int, positive_points: int, linked_score: bool = False, queue_edit: bool = False) -> None:
+        values = {'net_points': net_points, 'positive_points': positive_points, 'linked_score': linked_score}
+        if queue_edit:
+            values['is_dirty'] = True
         await self.db[self.COLLECTION].update_one(
             {'message_id': message_id},
-            {'$set': {'net_points': net_points, 'positive_points': positive_points}},
+            {'$set': values},
         )
 
     async def mark_dirty(self, message_id: int, *, last_reaction_at: int) -> None:
@@ -318,37 +349,32 @@ class EntryRepository:
     def _credited_entries(guild_id: int) -> dict:
         return {'guild_id': guild_id, '$or': [{'effective_author_id': {'$ne': None}}, {'snapshot.author.bot': {'$ne': True}}]}
 
-    async def leaderboard_most_stars(self, guild_id: int, limit: int = 10) -> list[dict]:
-        """top credited users by net points received."""
+    async def _rank_recipients(self, match: dict, key: str, amount: str | int, limit: int, cfg: GuildCCBoard | None) -> list[dict]:
         pipeline = [
-            {'$match': self._credited_entries(guild_id)},
-            {
-                '$group': {
-                    '_id': {'$ifNull': ['$effective_author_id', '$author_id']},
-                    'total_stars': {'$sum': '$net_points'},
-                },
-            },
-            {'$sort': {'total_stars': -1}},
-            {'$limit': limit},
+            {'$match': match},
+            {'$group': {'_id': {'$ifNull': ['$effective_author_id', '$author_id']}, key: {'$sum': amount}}},
+            {'$sort': {key: -1}},
         ]
-        cursor = await self.db[self.COLLECTION].aggregate(pipeline)
-        return await cursor.to_list(length=limit)
+        if not cfg or not cfg.account_links:
+            pipeline.append({'$limit': limit})
+            cursor = await self.db[self.COLLECTION].aggregate(pipeline)
+            return await cursor.to_list(length=limit)
 
-    async def leaderboard_most_starred(self, guild_id: int, limit: int = 10) -> list[dict]:
-        """top credited users by count of messages on the board."""
-        pipeline = [
-            {'$match': {**self._credited_entries(guild_id), 'starboard_message_id': {'$ne': None}}},
-            {
-                '$group': {
-                    '_id': {'$ifNull': ['$effective_author_id', '$author_id']},
-                    'starred_messages': {'$sum': 1},
-                },
-            },
-            {'$sort': {'starred_messages': -1}},
-            {'$limit': limit},
-        ]
+        # combine every account before taking the top page, including negative totals
         cursor = await self.db[self.COLLECTION].aggregate(pipeline)
-        return await cursor.to_list(length=limit)
+        totals = Counter()
+        async for row in cursor:
+            totals[cfg.primary_account(row['_id'])] += row[key]
+        return [{'_id': person, key: total} for person, total in totals.most_common(limit)]
+
+    async def leaderboard_most_stars(self, guild_id: int, limit: int = 10, *, cfg: GuildCCBoard | None = None) -> list[dict]:
+        """top credited users by net points received."""
+        return await self._rank_recipients(self._credited_entries(guild_id), 'total_stars', '$net_points', limit, cfg)
+
+    async def leaderboard_most_starred(self, guild_id: int, limit: int = 10, *, cfg: GuildCCBoard | None = None) -> list[dict]:
+        """top credited users by count of messages on the board."""
+        match = {**self._credited_entries(guild_id), 'starboard_message_id': {'$ne': None}}
+        return await self._rank_recipients(match, 'starred_messages', 1, limit, cfg)
 
     async def leaderboard_top_messages(self, guild_id: int, limit: int = 10) -> list[BoardEntryDocument]:
         """top messages by net points."""

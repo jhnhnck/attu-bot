@@ -14,7 +14,7 @@ import structlog
 import tomlkit
 from pydantic import BaseModel, Field, PrivateAttr, ValidationError, model_validator
 
-from attu_models.documents import BoardExclusions, NegativeThreshold, StandaloneBotPosts
+from attu_models.documents import AccountLinks, BoardExclusions, NegativeThreshold, StandaloneBotPosts
 from nova_core import __config_version__, __schema__
 from nova_core.database.repositories import ConfigRepository
 
@@ -177,6 +177,7 @@ class GuildCCBoard(BaseModel):
     slash commands so the new /stars and /fix ccboard commands take effect.
     """
 
+    account_links: AccountLinks = Field(default_factory=dict)
     standalone_bot_posts: StandaloneBotPosts = Field(default_factory=list)
     migration_exclusions: BoardExclusions = Field(default_factory=dict)
     enabled: bool = False  # feature flag; False keeps the legacy starboard active
@@ -189,6 +190,27 @@ class GuildCCBoard(BaseModel):
     positive_color: str = '#EEDD20'  # embed color when net_points > 0
     negative_color: str = '#DD2020'  # embed color when net_points <= 0
     weights_updated_at: int = 0  # unix timestamp; bumped by the web save handler when emojis or super_bonus change. drives the auditor's recount staleness predicate
+
+    def primary_account(self, user_id: int) -> int:
+        return int(self.account_links.get(str(user_id), str(user_id)))
+
+    def counted_votes(self, votes: dict[int, int], credited_id: int) -> dict[int, int]:
+        """choose one signed weight per person without discarding the other accounts' reactions."""
+        author = self.primary_account(credited_id)
+        winners: dict[int, int] = {}
+        for account, weight in votes.items():
+            person = self.primary_account(account)
+            if person == author:
+                continue
+            current = winners.get(person)
+            # prefer the primary on ties, then the lowest account ID for stable replay
+            if current is None or (abs(weight), account == person, -account) > (abs(votes[current]), current == person, -current):
+                winners[person] = account
+        return {person: votes[account] for person, account in winners.items()}
+
+    def vote_totals(self, votes: dict[int, int], credited_id: int) -> tuple[int, int]:
+        points = self.counted_votes(votes, credited_id).values()
+        return sum(points), sum(max(0, point) for point in points)
 
     def reaction_points(self, emoji: str, *, is_super: bool) -> int:
         """increase the magnitude of a super vote without changing its direction."""

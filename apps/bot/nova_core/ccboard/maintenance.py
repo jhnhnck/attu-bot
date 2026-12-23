@@ -94,7 +94,7 @@ async def _convert_one(guild: GuildConfig, row: StarredMessageDocument, progress
     votes = migration._project_entry(row, cfg, stats, credited_author_id=author or pending.snapshot.author.id)
     async with get_lock(row.message_id):
         migration._check_board_settings(guild)
-        await migration.copy_entry(row, pending.snapshot, pending.reply, author, votes, int(time.time()))
+        await migration.copy_entry(row, pending.snapshot, pending.reply, author, votes, int(time.time()), cfg)
     stats['entries_processed'] += 1
     return stats
 
@@ -180,8 +180,8 @@ async def _verify_copy(guild: GuildConfig, rows: list[StarredMessageDocument], p
             if not actual.items() <= expected.items():
                 raise ConversionBlockedError(mismatch)
             continue
-        points = [weight for _, weight, _ in expected.values()]
-        if actual != expected or entry['net_points'] != sum(points) or entry['positive_points'] != sum(max(0, value) for value in points):
+        totals = guild.ccboard.vote_totals({user: vote[1] for user, vote in expected.items()}, author)
+        if actual != expected or (entry['net_points'], entry['positive_points']) != totals:
             raise ConversionBlockedError(mismatch)
     if entries or votes:
         raise ConversionBlockedError(mismatch)

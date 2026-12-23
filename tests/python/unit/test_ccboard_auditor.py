@@ -1038,3 +1038,11 @@ async def test_failed_burst_list_does_not_remove_missing_votes(task, make_guild_
     await task.reconcile_entry(guild_id, message_id, dry_run=False)
     reaction_repo.soft_delete.assert_not_awaited()
     assert reaction_repo.upsert_active.await_args.args[0].user_id == reactor_a
+
+
+def test_linked_author_recount_strips_the_actual_voter(cfg):
+    cfg.account_links = {str(reactor_a): str(author_id)}
+    live = [_LiveReaction(reactor_a, emoji_star, False, False), _LiveReaction(reactor_b, emoji_fire, False, False)]
+    diff = _compute_diff(live_rows=live, db_active={}, credited_author_id=author_id, partial=False, cfg=cfg)
+    assert diff.to_strip_from_discord == live[:1]
+    assert diff.to_add == live[1:]

@@ -3,10 +3,20 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter, field_validator
 
 
 _SnowflakeString = Annotated[str, Field(strict=True, pattern=r'^[1-9][0-9]{0,19}$')]
+
+
+def _direct_links(links: dict[str, str]) -> dict[str, str]:
+    if links.keys() & set(links.values()):
+        raise ValueError('each linked account must point directly to a primary account')
+    return links
+
+
+AccountLinks = Annotated[dict[_SnowflakeString, _SnowflakeString], AfterValidator(_direct_links)]
+_account_links = TypeAdapter(AccountLinks)
 BoardExclusions = dict[_SnowflakeString, _SnowflakeString | None]
 StandaloneBotPosts = list[_SnowflakeString]
 NegativeThreshold = Annotated[int, Field(strict=True, lt=0)] | None
@@ -32,6 +42,8 @@ class GuildConfigDocument(BaseModel):
     @field_validator('ccboard')
     @classmethod
     def validate_ccboard(cls, value: dict) -> dict:
+        if 'account_links' in value:
+            _account_links.validate_python(value['account_links'])
         if 'negative_threshold' in value:
             _negative_threshold.validate_python(value['negative_threshold'])
         if 'migration_exclusions' in value:

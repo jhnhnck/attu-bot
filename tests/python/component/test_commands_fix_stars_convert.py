@@ -776,3 +776,65 @@ async def test_conversion_recovers_image_only_original(convert_repos, monkeypatc
     (embed,) = build_embeds(entry, cfg.ccboard)
     assert embed.image.url == image.url
     assert embed.author.url == f'https://discord.com/channels/{test_guild}/{msg_channel}/{msg_id}'
+
+
+async def test_linked_votes_survive_conversion_and_live_removal(convert_repos):
+    from nova_core.ccboard import migration, watcher
+
+    guild = convert_repos['cfg']
+    cfg = guild.ccboard
+    guild.starboard.enabled = cfg.enabled = False
+    cfg.account_links = {str(user_2): str(user_1), str(user_3): str(author_a)}
+    cfg.emojis = {'⭐': 5, '💀': -2}
+    cfg.threshold = 6
+    cfg.super_bonus = 1
+    await convert_repos['msg'].upsert(_message(msg_id))
+    await convert_repos['sb'].upsert(_starred(msg_id, reactions={'💀': [user_1], '⭐': [user_3]}, super_reactions={'⭐': [user_2]}, starboard_message_id=None))
+    preview = await migration.convert_guild(test_guild)
+    assert preview['linked_votes_suppressed'] == preview['skipped_self_votes'] == preview['unlinked_above_threshold'] == 1
+    assert await migration.convert_guild(test_guild, dry_run=False) == preview
+    entries = convert_repos['entry']
+    reactions = convert_repos['reaction']
+    entry = await entries.get(msg_id)
+    assert entry.net_points == entry.positive_points == 6
+    assert {r.user_id for r in await reactions.list_for_message(msg_id)} == {user_1, user_2}
+    assert await reactions.leaderboard_most_given(test_guild, cfg=cfg) == [{'_id': user_1, 'total_given': 1}]
+    cfg.enabled = True
+    await watcher.handle_reaction_remove(test_guild, msg_channel, msg_id, user_2, '⭐')
+    entry = await entries.get(msg_id)
+    assert (entry.net_points, entry.positive_points) == (-2, 0)
+    await watcher.handle_reaction_add(test_guild, msg_channel, msg_id, user_2, '⭐', False, False)
+    assert (await entries.get(msg_id)).net_points == 5
+    await watcher.handle_reaction_remove(test_guild, msg_channel, msg_id, user_1, '💀')
+    assert (await entries.get(msg_id)).net_points == 5
+
+
+async def test_account_links_rescore_history_and_combine_before_ranking(convert_repos):
+    from nova_core.ccboard import migration
+    from nova_core.ccboard.manager import ManagerTask
+
+    guild = convert_repos['cfg']
+    cfg = guild.ccboard
+    guild.starboard.enabled = cfg.enabled = False
+    for offset, author in enumerate((author_a, user_1, user_2)):
+        mid = msg_id + offset
+        await convert_repos['msg'].upsert(_message(mid, author_id=author))
+        await convert_repos['sb'].upsert(_starred(mid, author_id=author, reactions={'⭐': [user_3, reply_target_user, author_a]}, starboard_message_id=sb_post_id + offset if offset != 2 else None))
+    await migration.convert_guild(test_guild, dry_run=False)
+    entries = convert_repos['entry']
+    reactions = convert_repos['reaction']
+    manager = ManagerTask()
+    cfg.enabled = True
+    cfg.account_links = {str(user_1): str(author_a), str(reply_target_user): str(user_3)}
+    await manager._refresh_links(test_guild, cfg)
+    records = [await entries.get(msg_id + i) for i in range(3)]
+    assert [entry.net_points for entry in records] == [1, 1, 2]
+    assert [entry.is_dirty for entry in records] == [True, True, False]
+    assert records[1].snapshot.author.id == user_1
+    assert await entries.leaderboard_most_starred(test_guild, limit=1, cfg=cfg) == [{'_id': author_a, 'starred_messages': 2}]
+    received = await entries.leaderboard_most_stars(test_guild, cfg=cfg)
+    assert {row['_id']: row['total_stars'] for row in received} == {author_a: 2, user_2: 2}
+    assert await reactions.leaderboard_most_given(test_guild, cfg=cfg) == [{'_id': user_3, 'total_given': 3}, {'_id': author_a, 'total_given': 1}]
+    cfg.account_links = {}
+    await ManagerTask()._refresh_links(test_guild, cfg)
+    assert [(await entries.get(msg_id + i)).net_points for i in range(3)] == [2, 3, 3]

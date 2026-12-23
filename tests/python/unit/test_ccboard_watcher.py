@@ -591,3 +591,21 @@ async def test_board_quote_rejects_cross_guild_and_self_references(snapshot, ent
     monkeypatch.setattr(watcher, '_get_message_repo', lambda: repo)
     entry_repo.get.return_value = None
     assert await watcher.board_reply_context(snapshot, wrapper) == wrapper
+
+
+@pytest.mark.parametrize(('votes', 'expected'), [({1: 2, 2: -3}, -3), ({1: 2, 2: -2}, 2), ({2: -3, 3: 3}, -3), ({3: 3, 2: -3}, -3), ({2: 6, 1: -2}, 6)])
+def test_linked_vote_strength_and_ties(votes, expected):
+    cfg = GuildCCBoard(account_links={'2': '1', '3': '1'})
+    assert cfg.counted_votes(votes, 4) == {1: expected}
+    assert cfg.counted_votes(votes, 2) == {}
+    assert GuildCCBoard().counted_votes(votes, 4) == votes
+
+
+async def test_linked_author_reaction_removed_from_actual_account(make_guild_ccboard, cfg, entry_doc, reaction_repo, monkeypatch):
+    entry_doc.effective_author_id = user_id
+    cfg.account_links = {str(reactor_id): str(user_id)}
+    remove = AsyncMock()
+    monkeypatch.setattr(watcher, '_safe_remove_reaction', remove)
+    await watcher.handle_reaction_add(test_guild, channel_id, message_id, reactor_id, emoji_star, False, False)
+    remove.assert_awaited_once_with(channel_id, message_id, reactor_id, emoji_star)
+    reaction_repo.upsert_active.assert_not_awaited()

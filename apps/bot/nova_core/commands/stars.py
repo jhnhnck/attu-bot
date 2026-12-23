@@ -340,7 +340,7 @@ async def stars_most_stars(ctx: ApplicationContext):
         except RuntimeError:
             await ctx.respond("the ccboard isn't ready yet", ephemeral=True)
             return
-        rows = await entry_repo.leaderboard_most_stars(guild_id, limit=_PAGE_SIZE)
+        rows = await entry_repo.leaderboard_most_stars(guild_id, limit=_PAGE_SIZE, cfg=guild_config.ccboard)
         await _leaderboard_embed(ctx, rows, 'total_stars', f'{guild_config.ccboard.points_label} received', 'Most Points Received')
         return
 
@@ -368,7 +368,7 @@ async def stars_most_starred(ctx: ApplicationContext):
         except RuntimeError:
             await ctx.respond("the ccboard isn't ready yet", ephemeral=True)
             return
-        rows = await entry_repo.leaderboard_most_starred(guild_id, limit=_PAGE_SIZE)
+        rows = await entry_repo.leaderboard_most_starred(guild_id, limit=_PAGE_SIZE, cfg=guild_config.ccboard)
         await _leaderboard_embed(ctx, rows, 'starred_messages', 'messages starred', 'Most Messages Starred')
         return
 
@@ -396,7 +396,7 @@ async def stars_most_given(ctx: ApplicationContext):
         except RuntimeError:
             await ctx.respond("the ccboard isn't ready yet", ephemeral=True)
             return
-        rows = await reaction_repo.leaderboard_most_given(guild_id, limit=_PAGE_SIZE)
+        rows = await reaction_repo.leaderboard_most_given(guild_id, limit=_PAGE_SIZE, cfg=guild_config.ccboard)
         await _leaderboard_embed(ctx, rows, 'total_given', 'stars given', 'Most Stars Given')
         return
 

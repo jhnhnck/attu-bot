@@ -20,7 +20,7 @@ import structlog
 from nova_core import ccboard
 from nova_core.ccboard.documents import ReactionDocument
 from nova_core.client.core import config
-from nova_core.config import UnauthorizedGuild
+from nova_core.config import GuildCCBoard, UnauthorizedGuild
 from nova_core.tasks.base import BaseTask
 
 
@@ -199,6 +199,7 @@ def _compute_diff(
     credited_author_id: int,
     partial: bool,
     weights_updated_at: int = 0,
+    cfg: GuildCCBoard | None = None,
 ) -> _ReconcileDiff:
     """pure function: compare live discord state to db state.
 
@@ -225,7 +226,8 @@ def _compute_diff(
     # self/bot rows in the primary set get stripped, not added
     valid_live: dict[int, _LiveReaction] = {}
     for user_id, row in primary_per_user.items():
-        if row.is_bot_reactor or user_id == credited_author_id:
+        self_vote = cfg.primary_account(user_id) == cfg.primary_account(credited_author_id) if cfg else user_id == credited_author_id
+        if row.is_bot_reactor or self_vote:
             diff.to_strip_from_discord.append(row)
         else:
             valid_live[user_id] = row
@@ -449,6 +451,7 @@ class AuditorTask(BaseTask):
                 credited_author_id=credited,
                 partial=partial,
                 weights_updated_at=cfg.weights_updated_at,
+                cfg=cfg,
             )
             details = _diff_details(diff, partial=partial)
 
@@ -461,8 +464,12 @@ class AuditorTask(BaseTask):
 
             now = int(time.time())
             await _apply_diff(diff=diff, entry=entry, cfg=cfg, now=now)
-            net, positive = await ccboard._reaction_repo.aggregate_points(entry.message_id)
-            await ccboard._entry_repo.set_points(entry.message_id, net_points=net, positive_points=positive)
+            if cfg.account_links:
+                net, positive = await ccboard._reaction_repo.linked_points(entry, cfg)
+                await ccboard._entry_repo.set_points(entry.message_id, net_points=net, positive_points=positive, linked_score=True)
+            else:
+                net, positive = await ccboard._reaction_repo.aggregate_points(entry.message_id)
+                await ccboard._entry_repo.set_points(entry.message_id, net_points=net, positive_points=positive)
             await ccboard._entry_repo.mark_dirty(entry.message_id, last_reaction_at=now)
             summary = _summarize_diff(diff, partial=partial, dry_run=False, message_id=message_id)
             logger.info(f'ccboard auditor: reconcile_entry applied guild={guild_id} {summary}')
