@@ -44,3 +44,27 @@ phase 1 remains in progress. the timings exclude live Discord and production dat
 checks - isolated synthetic restore yes, interrupted recovery yes, preview and stored data comparison yes, offline contention yes, representative restore no, authorized live verification no. application suite, code lint, schema changes, config changes and API changes are n/a for this plan-only record.
 
 the three temporary rehearsal databases were removed after verification. the synthetic archive remains in the dev container at `/tmp/ccboard_k6NlEHtG.archive` for replay while the container exists.
+
+### 2026-12-23 - phase 1 on FerretDB
+
+tested 1eeb4b2 with synthetic data on isolated FerretDB 2.7.0. the scheduled backup task produced a verified 5,405-byte archive. restored 300 legacy entries, 285 messages and both configuration documents into separate databases. a missing weight blocked conversion. an interruption after 50 entries blocked a blind retry.
+
+after a fresh restore, preview took 0.176 seconds and conversion took 1.468 seconds offline. verified all source rows, 200 post IDs, 550 votes after 100 collapses, aggregates, clean flags and 15 placeholders. concurrent auditor and watcher processing of the same vote with simulated Discord reads left three votes, three points and the original post ID. removed the temporary stack.
+
+local verification yes, representative production restore no, authorized Discord rehearsal no. phase 1 remains open. preserve the last known good archive separately and verify a fresh production backup in isolation before cutover. these timings exclude production latency.
+
+### 2026-12-23 - restored production snapshot, offline
+
+used `2026-12-23_124415.tar.bz2` (SHA-256 `c6b07bfdf306fcbd8d4549d1720163f68db1d63000d5618ad2535cc6ae7911c1`) with local trunk 6af931b. both isolated FerretDB restores loaded 981,670 documents with zero failures. no connection to production or Discord. called the guarded converter directly with real repositories and simulated unavailable Discord fetches.
+
+- one of two guilds held all 6,297 legacy entries. both CCBoard collections were empty. tested the original channel, all three configured emoji at +1 each, super bonus +1 and threshold 2 only on the copies. no historical emoji needed extra weights
+- first preview took 40.63 seconds and paused preview took 6.22 seconds with identical counts. interrupted after 50 writes of complete entries. the guard refused a retry over the partial copy
+- on the independent clean restore, paused preview took 44.27 seconds and apply took 68.69 seconds. budget extra time for live reads, validation and recovery. these local timings exclude gateway and bridge latency
+- verified every source row remained unchanged, all 6,297 entries were clean, all 5,110 linked post IDs survived without duplication and all per-message scores and 18,818 active votes matched an independent calculation. 81 extra reactions collapsed, zero skipped. offline fallback created three placeholders (one linked) and left 29 reply snapshots unavailable
+- one linked post has zero points. 56 unlinked entries qualify, including one of six originals flagged deleted in legacy storage. the copy itself publishes nothing. review these before any sync that could remove a post or republish deleted material. changing the super bonus to zero does not resolve these differences
+- compared every original and reply snapshot to available stored documents. the zero-point linked post lacks an original snapshot. 107 entries include the credited author as a voter after reply attribution. nine linked entries have exactly two points and could drop below threshold if reconciliation removes that vote. 43 messages had collapsed votes. comparing first and last stored choices changes 79 votes' emoji but no point totals under the proposed weights. actual Discord ordering is unknown
+- on a converted two-vote entry, held an auditor read while the watcher processed the same simulated third vote. verified serialization, three distinct active votes, three points and the original post ID. no live reads, reactions or posts. removed the isolated stack and extracted copies. the local ignored review file contains IDs and flags for 238 distinct entries, without message bodies
+
+phase 1 stays open. review the flagged entries before reconciling, especially deleted originals and credited-author votes. verify the actual admin path and live behavior with an authorized controlled guild before production. take a fresh verified backup before any production changes.
+
+checks - representative restore yes, offline conversion and interruption recovery yes, all entry and vote comparisons yes, offline contention yes, diff and scope yes, controlled Discord check no, production cutover no. application suite, lint, config, API and schema changes are n/a for this documentation-only update.

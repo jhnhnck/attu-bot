@@ -14,6 +14,7 @@
 
 - no Discord activity without asking, no deployment or production restore without explicit authorization
 - use the existing signed bridge and admin CLI. keep both listeners off while copying
+- rehearse on FerretDB with a representative restore. the native MongoDB cutover is canceled
 - take a fresh verified backup before changing production settings or data
 
 ## accepted risks

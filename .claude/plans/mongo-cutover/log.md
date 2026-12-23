@@ -28,3 +28,7 @@ all 300 message IDs retained BSON long type. grouping by message_id found zero d
 phase 0 remains open. the synthetic source did not exercise production indexes, actual data volume, production schema version or every feature collection. require a full representative FerretDB backup including messages, actual guild verification and authorized live bot readiness before phase 1. no Discord interaction, production access, deployment or CCBoard cutover.
 
 checks - plan scope, references, phase order, status and whitespace yes. representative data and live readiness no. application suite, code lint, migrations, config and API changes n/a for plan-only edits.
+
+### cancellation
+
+2026-12-23 - the operator dropped the native MongoDB switch. keep the existing FerretDB deployment and development MongoDB fixture. the synthetic rehearsal in 45d0a7b remains historical evidence. phase 0 stopped before production verification. no cutover occurred.

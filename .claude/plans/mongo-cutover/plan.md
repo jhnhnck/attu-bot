@@ -1,5 +1,7 @@
 # mongo-cutover
 
+**canceled 2026-12-23**. keep FerretDB in production. the steps below are historical and should not be executed.
+
 ## goals
 
 1. production bot running against MongoDB Community Edition (`mongo:8`); FerretDB and Postgres services removed from both compose files
@@ -147,7 +149,7 @@ one risk accepted going in: the prod FerretDB data export (mongodump) has never 
 
 | phase | status |
 |---|---|
-| 0 - data round-trip | in progress |
-| 1 - migration reset + update container | not started |
-| 2 - FerretDB workaround removal + code cleanup | not started |
-| 3 - prod cutover | not started |
+| 0 - data round-trip | canceled |
+| 1 - migration reset + update container | canceled |
+| 2 - FerretDB workaround removal + code cleanup | canceled |
+| 3 - prod cutover | canceled |

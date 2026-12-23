@@ -2,7 +2,7 @@
 
 if we started AttuBot over, we'd keep the monorepo and build a modular monolith around feature services. a slash command, a scheduled task, and an admin request should all be able to advance a year through the same operation. the calendar should work without starting a Discord client.
 
-the [architecture reference](architecture.md) describes the current system. the changes below are proposals, except for the decision to retire legacy starboard in favor of CCBoard. the [cutover procedure](features/ccboard.md#starboard-cutover) awaits rehearsal.
+the [architecture reference](architecture.md) describes the current system. the changes below are proposals, except for keeping FerretDB in production and retiring legacy starboard in favor of CCBoard. rehearsal of the [cutover procedure](features/ccboard.md#starboard-cutover) is underway.
 
 ## lessons for a rebuild
 
@@ -36,7 +36,7 @@ record progress by guild, year, step, and destination. save returned message IDs
 
 FerretDB compatibility has constrained transactions, bulk writes, and indexing. for a fresh build, evaluate native PostgreSQL against operations such as transferring ownership of an egg and keeping years, markers, and guilds consistent. relational constraints would be useful there.
 
-for the existing project, pursue the planned native MongoDB cutover and verify the required guarantees on the target deployment. keep schema migrations in a separate executable that finishes before either database consumer starts.
+keep the current bot on FerretDB and retain MongoDB for development tests. target PostgreSQL for a future Rust rewrite. in that design, run schema migrations in a separate executable that finishes before either database consumer starts.
 
 ### 6. organize code by feature
 
