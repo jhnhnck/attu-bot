@@ -516,3 +516,20 @@ async def test_excluded_reactions_do_not_recreate_entries(make_guild_ccboard, en
     await watcher.handle_reaction_add(test_guild, channel, target, reactor_id, emoji_star, False, False)
     entry_repo.get.assert_not_awaited()
     reaction_repo.upsert_active.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_reviewed_standalone_bot_skips_reply_lookup(cfg, snapshot, entry_repo, monkeypatch):
+    cfg.standalone_bot_posts = [str(message_id)]
+    snapshot.author.bot = True
+    snapshot.refs.reply_to = message_id + 1
+    entry_repo.get.return_value = None
+    reply = AsyncMock()
+    monkeypatch.setattr(watcher, '_resolve_snapshot', AsyncMock(return_value=snapshot))
+    monkeypatch.setattr(watcher, '_resolve_reply_snapshot', reply)
+    monkeypatch.setattr(watcher, '_backfill_existing_reactions', AsyncMock())
+    entry = await watcher._ensure_entry(real_message_id=message_id, real_channel_id=channel_id, guild_id=test_guild, cfg=cfg, skip_user=0, skip_emoji='', now=1704067200)
+    reply.assert_not_awaited()
+    assert entry.snapshot.author.bot
+    assert entry.effective_author_id is None
+    entry_repo.upsert.assert_awaited_once_with(entry)

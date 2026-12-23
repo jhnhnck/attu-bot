@@ -37,6 +37,7 @@ per-guild in mongodb under `ccboard`:
 | `channel_id` | `int` | id of the ccboard channel |
 | `emojis` | `dict[str, int]` | emoji → signed integer point value (e.g. `{'⭐': 1, '💀': -1}`) |
 | `super_bonus` | `int` | extra points added for a burst/super reaction (default 1) |
+| `standalone_bot_posts` | list of strings | reviewed bot original IDs that should never credit a reply target during conversion or first tracking. defaults to `[]` |
 | `migration_exclusions` | JSON object | original ID strings mapped to historical post ID strings or `null` for unlinked originals. defaults to `{}` |
 | `threshold` | `int` | minimum positive points to create a board post (default 2) |
 | `points_label` | `str` | display name for points in the post content string (default `'stars'`) |
@@ -69,11 +70,13 @@ the admin API saves guild settings and requests a bot reload. verify both switch
 
 ## attribution: `effective_author_id`
 
-when a starred message is bot-authored AND a reply (`snapshot.refs.reply_to` is set), `effective_author_id` is set to the reply target's author id. this covers the common case of bot command responses replying to a user message. leaderboards, sweep streak counting, and the self-star check all use `effective_author_id or author_id`.
+human posts credit their author. bot replies with an available target credit its author through `effective_author_id`, unless the original ID is listed in `standalone_bot_posts`.
 
 the main embed keeps the bot’s name and avatar. credit goes to the person whose message triggered the reply. conversion removes that person’s own vote after combining duplicate reactions and before computing scores and threshold eligibility. the entry and its existing post stay linked, even at zero points. the converter leaves legacy votes and Discord reactions untouched.
 
-attribution is resolved best-effort during backfill and during migration. if the reply target is unavailable from the messages collection or discord, `effective_author_id` stays `None` and `author_id` is used. there is currently no automatic re-resolution path.
+standalone bot posts keep their votes, points, author, board link and eligibility for top messages. they award no personal credit, are absent from user leaderboards and author-filtered browsing, and break sweep streaks. votes given still count for the voters.
+
+if a bot reply target is unavailable, the post also remains uncredited. reviewed standalone IDs skip reply lookup even if a target becomes available later. changes to this list do not rewrite existing CCBoard entries.
 
 ---
 
@@ -120,7 +123,7 @@ helpers (`parse_jump_url`, `_is_image`, `_looks_like_image_url`, `_hydrate_store
 
 ## sweeps
 
-after a *new* board post is created (not an update), the manager counts the leading run of consecutive posts by the same credited author (`effective_author_id or author_id`) at the tail of the guild's board history (ordered by `last_synced_at` descending). streak breaks when any other author appears.
+after a *new* board post is created (not an update), the manager counts the leading run of consecutive posts by the same credited author at the tail of the guild's board history (ordered by `last_synced_at` descending). a different author or an uncredited post breaks the streak.
 
 | streak | announcement |
 |---|---|
@@ -177,6 +180,8 @@ compare each flagged original with its board post. record the decision and reaso
 
 after backing up and selecting the guild, read `config get ccboard.migration_exclusions`. merge approved exclusions with existing ones before replacing the whole map. for example, `config set ccboard.migration_exclusions {"111111111111111111":"222222222222222222","333333333333333333":null}` preserves the first historical post and skips a second original that has no board post. verify the saved value after reload.
 
+for reviewed standalone bot posts, set `ccboard.standalone_bot_posts` before conversion. use original message IDs, for example `config set ccboard.standalone_bot_posts ["333333333333333333"]`. merge with existing IDs first. keep these posts out of the exclusion map. compare `reviewed_standalone_posts` with the number of reviewed IDs and investigate any difference before applying.
+
 preview and confirmation check the reviewed pairs against the current guild before copying. missing originals, changed links or a protected post shared with an included entry block conversion. investigate the mismatch and repeat preview. excluded entries contribute no votes or scores and remain untouched in legacy storage. keep the map after cutover so discovery, reaction tracking and orphan cleanup continue to respect the exclusions. changing this setting does not undo an earlier import.
 
 ### preview and copy
@@ -192,6 +197,7 @@ preview and confirmation check the reviewed pairs against the current guild befo
 | `excluded_entries` | reviewed originals omitted before scoring and snapshot lookup. add this count to `entries_processed` to compare with the source |
 | `reactions_migrated`, `collapsed_votes` | distinct votes and extra records merged for the same user and message. the last stored vote wins, with super votes processed last |
 | `skipped_self_votes` | distinct votes by the credited author omitted from the projected and imported scores |
+| `reviewed_standalone_posts` | bot posts that matched the reviewed list and bypassed reply attribution |
 | `unresolved_bot_replies` | bot replies with a missing target. preview uses stored messages only. if confirmation retrieves a target from Discord, credit and vote counts can change |
 | `skipped_unweighted_emojis` | individual reactions missing weights. confirmation blocks before writing |
 | `linked_below_threshold`, `unlinked_above_threshold` | retained posts below the creation threshold and unlinked entries eligible for creation on a future sync |

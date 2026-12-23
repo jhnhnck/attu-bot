@@ -8,7 +8,7 @@ import discord
 import structlog
 
 from nova_core.ccboard.builder import build_embeds
-from nova_core.ccboard.documents import BoardEntryDocument
+from nova_core.ccboard.documents import BoardEntryDocument, credited_author
 from nova_core.ccboard.repositories import EntryRepository
 from nova_core.client.core import config
 from nova_core.client.util import format_message_link, theme_color
@@ -45,10 +45,6 @@ def _get_entry_repo() -> EntryRepository:
     if ccboard._entry_repo is None:
         raise RuntimeError('ccboard entry repo not initialized')
     return ccboard._entry_repo
-
-
-def _credited_author_id(entry: BoardEntryDocument) -> int:
-    return entry.effective_author_id or entry.author_id
 
 
 def _lowest_positive_emoji(cfg: GuildCCBoard) -> str | None:
@@ -233,9 +229,12 @@ class ManagerTask(BaseTask):
 
     async def _announce_sweep(self, entry: BoardEntryDocument, cfg: GuildCCBoard, channel) -> None:
         """check for a sweep milestone and announce it; never blocks post creation."""
+        credited = credited_author(entry.author_id, is_bot=entry.snapshot.author.bot, effective_author_id=entry.effective_author_id)
+        if credited is None:
+            return
+
         try:
             entry_repo = _get_entry_repo()
-            credited = _credited_author_id(entry)
             recent = await entry_repo.recent_authors(entry.guild_id, limit=_STREAK_WINDOW)
             streak = 0
             for author in recent:

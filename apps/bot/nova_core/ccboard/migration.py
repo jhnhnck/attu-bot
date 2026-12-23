@@ -83,9 +83,10 @@ async def _fetch_message_from_discord(message_id: int, channel_id: int, guild_id
     )
 
 
-async def _resolve_snapshots(starred: StarredMessageDocument, *, dry_run: bool, stats: dict[str, int]) -> tuple[MessageDocument, MessageDocument | None]:
+async def _resolve_snapshots(starred: StarredMessageDocument, cfg: GuildCCBoard, *, dry_run: bool, stats: dict[str, int]) -> tuple[MessageDocument, MessageDocument | None]:
     """use the same stored credit evidence in both modes, with Discord fallback only on apply."""
     repo = _get_message_repo()
+    standalone = str(starred.message_id) in cfg.standalone_bot_posts
     snapshot = await repo.get(starred.message_id)
     if snapshot is None:
         stats['missing_snapshots'] += 1
@@ -94,6 +95,11 @@ async def _resolve_snapshots(starred: StarredMessageDocument, *, dry_run: bool, 
             stats['discord_fetched' if snapshot else 'placeholder'] += 1
         if snapshot is None:
             snapshot = _placeholder_message(starred.message_id, starred.channel_id, starred.guild_id, starred.author_id)
+            snapshot.author.bot = standalone
+
+    if snapshot.author.bot and standalone:
+        stats['reviewed_standalone_posts'] += 1
+        return snapshot, None
 
     reply_id = snapshot.refs.reply_to
     if reply_id is None or (dry_run and not snapshot.author.bot):
@@ -181,6 +187,7 @@ def _empty_stats() -> dict[str, int]:
         'collapsed_votes': 0,
         'skipped_self_votes': 0,
         'unresolved_bot_replies': 0,
+        'reviewed_standalone_posts': 0,
         'missing_snapshots': 0,
         'reactions_migrated': 0,
         'discord_fetched': 0,
@@ -259,7 +266,7 @@ async def job_convert_starboard_to_ccboard(guild_id: int, status_msg: discord.Me
     logger.info(f'convert: loaded [{len(starred_docs)}] starred messages for guild {guild_id} dry_run={dry_run}')
 
     for index, starred in enumerate(starred_docs):
-        snapshot, reply_snapshot = await _resolve_snapshots(starred, dry_run=dry_run, stats=stats)
+        snapshot, reply_snapshot = await _resolve_snapshots(starred, cfg, dry_run=dry_run, stats=stats)
         effective_author_id = reply_snapshot.author.id if snapshot.author.bot and reply_snapshot is not None else None
         votes = _project_entry(starred, cfg, stats, credited_author_id=effective_author_id or snapshot.author.id)
         if dry_run:

@@ -31,6 +31,13 @@ class ReactionDocument(BaseModel):
     last_recounted_at: int | None = None  # unix timestamp; stamped on every point_value re-snapshot (watcher refresh, auditor recount). None means "never recounted; use reacted_at for the staleness predicate"
 
 
+def credited_author(author_id: int, *, is_bot: bool, effective_author_id: int | None) -> int | None:
+    """a standalone bot post has no recipient for its points."""
+    if effective_author_id is not None:
+        return effective_author_id
+    return None if is_bot else author_id
+
+
 class BoardEntryDocument(BaseModel):
     """MongoDB document for one tracked message on the ccboard.
 
@@ -44,7 +51,7 @@ class BoardEntryDocument(BaseModel):
     channel_id: int
     guild_id: int
     author_id: int
-    effective_author_id: int | None = None  # resolved credit author; None falls back to author_id
+    effective_author_id: int | None = None  # only human authors receive credit by default
     starboard_message_id: int | None = None
     display_message_ids: list[int] = []  # ids of /stars responses showing this entry; capped at 20
     net_points: int = 0  # sum of point_value across all active reactions

@@ -484,3 +484,15 @@ def test_register_bot_tasks_idempotent():
 
     registered = [call.args[0] for call in scheduler.register.call_args_list]
     assert ccboard_manager_task not in registered
+
+
+@pytest.mark.asyncio
+async def test_standalone_bot_cannot_announce_sweep():
+    entry = _make_entry()
+    entry.snapshot.author.bot = True
+    repo = _patched_repo()
+    channel = _patched_channel()
+    with patch('nova_core.ccboard.manager._get_entry_repo', return_value=repo):
+        await ManagerTask()._announce_sweep(entry, _make_cfg(), channel)
+    repo.recent_authors.assert_not_awaited()
+    channel.send.assert_not_awaited()

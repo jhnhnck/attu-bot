@@ -4,7 +4,7 @@
 from pymongo import ASCENDING
 from pymongo.asynchronous.database import AsyncDatabase
 
-from nova_core.ccboard.documents import BoardEntryDocument, ReactionDocument
+from nova_core.ccboard.documents import BoardEntryDocument, ReactionDocument, credited_author
 
 
 class ReactionRepository:
@@ -269,7 +269,7 @@ class EntryRepository:
 
         `message_ids`, when provided, restricts to entries with one of these ids -- used by
         emoji-filtered random by first calling ReactionRepository.message_ids_with_emoji.
-        `author_id` matches against (effective_author_id or author_id).
+        `author_id` matches the credited user, excluding standalone bot posts.
         `require_board_post=False` allows lost-message queries (entries below threshold with no board post).
         """
         match: dict = {'guild_id': guild_id, 'positive_points': {'$gte': min_positive}}
@@ -282,7 +282,7 @@ class EntryRepository:
         if author_id is not None:
             match['$or'] = [
                 {'effective_author_id': author_id},
-                {'effective_author_id': None, 'author_id': author_id},
+                {'effective_author_id': None, 'author_id': author_id, 'snapshot.author.bot': {'$ne': True}},
             ]
         pipeline = [{'$match': match}, {'$sample': {'size': 1}}]
         cursor = await self.db[self.COLLECTION].aggregate(pipeline)
@@ -307,19 +307,21 @@ class EntryRepository:
         result = await self.db[self.COLLECTION].distinct('channel_id', {'guild_id': guild_id})
         return [int(v) for v in result]
 
-    async def recent_authors(self, guild_id: int, *, limit: int) -> list[int]:
-        """return the credited author id of the last `limit` posted entries in chronological
-        order, newest first; used by the sweep streak counter. credited author is
-        effective_author_id when set, else author_id.
-        """
-        cursor = self.db[self.COLLECTION].find({'guild_id': guild_id, 'starboard_message_id': {'$ne': None}}, projection={'author_id': 1, 'effective_author_id': 1, 'last_synced_at': 1}).sort('last_synced_at', -1).limit(limit)
+    async def recent_authors(self, guild_id: int, *, limit: int) -> list[int | None]:
+        """return recent credit recipients, retaining uncredited posts as streak breaks."""
+        projection = {'author_id': 1, 'effective_author_id': 1, 'snapshot.author.bot': 1}
+        cursor = self.db[self.COLLECTION].find({'guild_id': guild_id, 'starboard_message_id': {'$ne': None}}, projection=projection).sort('last_synced_at', -1).limit(limit)
         docs = await cursor.to_list(length=limit)
-        return [doc.get('effective_author_id') or doc['author_id'] for doc in docs]
+        return [credited_author(doc['author_id'], is_bot=doc.get('snapshot', {}).get('author', {}).get('bot', False), effective_author_id=doc.get('effective_author_id')) for doc in docs]
+
+    @staticmethod
+    def _credited_entries(guild_id: int) -> dict:
+        return {'guild_id': guild_id, '$or': [{'effective_author_id': {'$ne': None}}, {'snapshot.author.bot': {'$ne': True}}]}
 
     async def leaderboard_most_stars(self, guild_id: int, limit: int = 10) -> list[dict]:
         """top credited users by total positive_points received."""
         pipeline = [
-            {'$match': {'guild_id': guild_id}},
+            {'$match': self._credited_entries(guild_id)},
             {
                 '$group': {
                     '_id': {'$ifNull': ['$effective_author_id', '$author_id']},
@@ -335,7 +337,7 @@ class EntryRepository:
     async def leaderboard_most_starred(self, guild_id: int, limit: int = 10) -> list[dict]:
         """top credited users by count of messages on the board."""
         pipeline = [
-            {'$match': {'guild_id': guild_id, 'starboard_message_id': {'$ne': None}}},
+            {'$match': {**self._credited_entries(guild_id), 'starboard_message_id': {'$ne': None}}},
             {
                 '$group': {
                     '_id': {'$ifNull': ['$effective_author_id', '$author_id']},

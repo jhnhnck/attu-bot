@@ -464,3 +464,38 @@ async def test_human_reply_keeps_target_vote_and_skips_own_vote(convert_repos):
     assert entry.effective_author_id is None
     assert entry.author_id == author_a
     assert [vote.user_id for vote in await convert_repos['reaction'].list_for_message(msg_id)] == [reply_target_user]
+
+
+@pytest.mark.parametrize('reviewed', [True, False])
+async def test_standalone_bot_keeps_message_rank_without_personal_credit(convert_repos, monkeypatch, reviewed):
+    from unittest.mock import AsyncMock
+
+    from nova_core.ccboard import migration
+
+    cfg = convert_repos['cfg']
+    cfg.starboard.enabled = cfg.ccboard.enabled = False
+    if reviewed:
+        cfg.ccboard.standalone_bot_posts = [str(msg_id_bot_reply)]
+    target = reply_target_msg_id if reviewed else None
+    await convert_repos['msg'].upsert(_message(msg_id_bot_reply, author_id=author_bot, bot=True, reply_to=target))
+    await convert_repos['sb'].upsert(_starred(msg_id_bot_reply, author_id=author_bot, reactions={'⭐': [reply_target_user, user_1]}))
+    fetch = AsyncMock(return_value=_message(reply_target_msg_id, author_id=reply_target_user))
+    monkeypatch.setattr(migration, '_fetch_message_from_discord', fetch)
+    preview = await migration.convert_guild(test_guild)
+    assert preview['reviewed_standalone_posts'] == int(reviewed)
+    assert preview['unresolved_bot_replies'] == preview['skipped_self_votes'] == 0
+    assert await migration.convert_guild(test_guild, dry_run=False) == preview
+    fetch.assert_not_awaited()
+    repo = convert_repos['entry']
+    entry = await repo.get(msg_id_bot_reply)
+    assert entry.author_id == entry.snapshot.author.id == author_bot
+    assert entry.effective_author_id is None
+    assert entry.reply_snapshot is None
+    assert entry.positive_points == entry.net_points == 2
+    assert entry.starboard_message_id == sb_post_id
+    assert await repo.leaderboard_top_messages(test_guild) == [entry]
+    assert await repo.leaderboard_most_stars(test_guild) == []
+    assert await repo.leaderboard_most_starred(test_guild) == []
+    assert await repo.recent_authors(test_guild, limit=3) == [None]
+    assert await repo.get_random(test_guild, author_id=author_bot) is None
+    assert await repo.get_random(test_guild) == entry

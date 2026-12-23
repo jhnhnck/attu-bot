@@ -266,7 +266,8 @@ async def _ensure_entry(
         logger.debug(f'ccboard: cannot snapshot {real_message_id}; skipping')
         return None
 
-    reply_snapshot = await _resolve_reply_snapshot(snapshot, guild_id)
+    standalone = snapshot.author.bot and str(real_message_id) in cfg.standalone_bot_posts
+    reply_snapshot = None if standalone else await _resolve_reply_snapshot(snapshot, guild_id)
 
     # attribution: bot-authored replies credit the reply target's author
     effective_author_id: int | None = None
