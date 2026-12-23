@@ -83,36 +83,31 @@ async def _fetch_message_from_discord(message_id: int, channel_id: int, guild_id
     )
 
 
-async def _resolve_message_doc(message_id: int, channel_id: int, guild_id: int, author_id: int, *, fallback_counts: dict[str, int]) -> MessageDocument:
-    """try the messages collection, then discord, then a placeholder. tracks fallback path."""
-    msg_repo = _get_message_repo()
-    doc = await msg_repo.get(message_id)
-    if doc is not None:
-        return doc
+async def _resolve_snapshots(starred: StarredMessageDocument, *, dry_run: bool, stats: dict[str, int]) -> tuple[MessageDocument, MessageDocument | None]:
+    """use the same stored credit evidence in both modes, with Discord fallback only on apply."""
+    repo = _get_message_repo()
+    snapshot = await repo.get(starred.message_id)
+    if snapshot is None:
+        stats['missing_snapshots'] += 1
+        if not dry_run:
+            snapshot = await _fetch_message_from_discord(starred.message_id, starred.channel_id, starred.guild_id)
+            stats['discord_fetched' if snapshot else 'placeholder'] += 1
+        if snapshot is None:
+            snapshot = _placeholder_message(starred.message_id, starred.channel_id, starred.guild_id, starred.author_id)
 
-    fallback_counts['discord_fetched'] += 1
-    fetched = await _fetch_message_from_discord(message_id, channel_id, guild_id)
-    if fetched is not None:
-        return fetched
+    reply_id = snapshot.refs.reply_to
+    if reply_id is None or (dry_run and not snapshot.author.bot):
+        return snapshot, None
 
-    fallback_counts['discord_fetched'] -= 1
-    fallback_counts['placeholder'] += 1
-    return _placeholder_message(message_id, channel_id, guild_id, author_id)
-
-
-async def _resolve_reply_snapshot(snapshot: MessageDocument, guild_id: int) -> MessageDocument | None:
-    """fetch the reply target's MessageDocument if snapshot has refs.reply_to set."""
-    if snapshot.refs.reply_to is None:
-        return None
-    msg_repo = _get_message_repo()
-    reply_doc = await msg_repo.get(snapshot.refs.reply_to)
-    if reply_doc is not None:
-        return reply_doc
-    # best-effort discord fetch - the reply target is in the same channel as the snapshot
-    return await _fetch_message_from_discord(snapshot.refs.reply_to, snapshot.channel_id, guild_id)
+    reply = await repo.get(reply_id)
+    if reply is None and not dry_run:
+        reply = await _fetch_message_from_discord(reply_id, snapshot.channel_id, starred.guild_id)
+    if reply is None and snapshot.author.bot:
+        stats['unresolved_bot_replies'] += 1
+    return snapshot, reply
 
 
-async def _build_and_upsert_entry(starred, snapshot: MessageDocument, reply_snapshot: MessageDocument | None, *, guild_id: int, now: int) -> None:
+async def _build_and_upsert_entry(starred, snapshot: MessageDocument, reply_snapshot: MessageDocument | None, *, effective_author_id: int | None, now: int) -> None:
     """build a BoardEntryDocument from a StarredMessageDocument and upsert; preserves
     last_synced_at, starboard_message_id, and display_message_ids on existing entries
     so re-running the migration is idempotent."""
@@ -122,15 +117,11 @@ async def _build_and_upsert_entry(starred, snapshot: MessageDocument, reply_snap
     starboard_message_id = existing.starboard_message_id if existing and existing.starboard_message_id else starred.starboard_message_id
     display_message_ids = existing.display_message_ids if existing else []
 
-    effective_author_id: int | None = None
-    if snapshot.author.bot and reply_snapshot is not None:
-        effective_author_id = reply_snapshot.author.id
-
     entry = BoardEntryDocument(
         message_id=starred.message_id,
         channel_id=starred.channel_id,
-        guild_id=guild_id,
-        author_id=starred.author_id,
+        guild_id=starred.guild_id,
+        author_id=snapshot.author.id,
         effective_author_id=effective_author_id,
         starboard_message_id=starboard_message_id,
         display_message_ids=display_message_ids,
@@ -163,12 +154,12 @@ def _votes(starred: StarredMessageDocument, cfg: GuildCCBoard) -> tuple[dict[int
     return votes, skipped, collapsed
 
 
-def _reaction_doc(starred, emoji_str: str, user_id: int, *, weight: int, is_super: bool, now: int) -> ReactionDocument:
+def _reaction_doc(starred, emoji_str: str, user_id: int, *, author_id: int, weight: int, is_super: bool, now: int) -> ReactionDocument:
     return ReactionDocument(
         message_id=starred.message_id,
         user_id=user_id,
         guild_id=starred.guild_id,
-        author_id=starred.author_id,
+        author_id=author_id,
         emoji_str=emoji_str,
         is_super=is_super,
         point_value=weight,
@@ -188,6 +179,8 @@ def _empty_stats() -> dict[str, int]:
         'linked_below_threshold': 0,
         'unlinked_above_threshold': 0,
         'collapsed_votes': 0,
+        'skipped_self_votes': 0,
+        'unresolved_bot_replies': 0,
         'missing_snapshots': 0,
         'reactions_migrated': 0,
         'discord_fetched': 0,
@@ -197,8 +190,10 @@ def _empty_stats() -> dict[str, int]:
     }
 
 
-def _project_entry(starred: StarredMessageDocument, cfg: GuildCCBoard, stats: dict[str, int]) -> dict[int, tuple[str, int, bool]]:
+def _project_entry(starred: StarredMessageDocument, cfg: GuildCCBoard, stats: dict[str, int], *, credited_author_id: int) -> dict[int, tuple[str, int, bool]]:
     votes, skipped, duplicates = _votes(starred, cfg)
+    if votes.pop(credited_author_id, None) is not None:
+        stats['skipped_self_votes'] += 1
     stats['reactions_migrated'] += len(votes)
     stats['skipped_unweighted_emojis'] += skipped
     stats['collapsed_votes'] += duplicates
@@ -264,19 +259,18 @@ async def job_convert_starboard_to_ccboard(guild_id: int, status_msg: discord.Me
     logger.info(f'convert: loaded [{len(starred_docs)}] starred messages for guild {guild_id} dry_run={dry_run}')
 
     for index, starred in enumerate(starred_docs):
-        votes = _project_entry(starred, cfg, stats)
+        snapshot, reply_snapshot = await _resolve_snapshots(starred, dry_run=dry_run, stats=stats)
+        effective_author_id = reply_snapshot.author.id if snapshot.author.bot and reply_snapshot is not None else None
+        votes = _project_entry(starred, cfg, stats, credited_author_id=effective_author_id or snapshot.author.id)
         if dry_run:
-            stats['missing_snapshots'] += int(await _get_message_repo().get(starred.message_id) is None)
             continue
 
-        snapshot = await _resolve_message_doc(starred.message_id, starred.channel_id, guild_id, starred.author_id, fallback_counts=stats)
-        reply_snapshot = await _resolve_reply_snapshot(snapshot, guild_id)
         async with get_lock(starred.message_id):
             if paused_config is not None:
                 _check_board_settings(paused_config)
-            await _build_and_upsert_entry(starred, snapshot, reply_snapshot, guild_id=guild_id, now=now)
+            await _build_and_upsert_entry(starred, snapshot, reply_snapshot, effective_author_id=effective_author_id, now=now)
             for user_id, (emoji, weight, is_super) in votes.items():
-                await reaction_repo.upsert_active(_reaction_doc(starred, emoji, user_id, weight=weight, is_super=is_super, now=now))
+                await reaction_repo.upsert_active(_reaction_doc(starred, emoji, user_id, author_id=snapshot.author.id, weight=weight, is_super=is_super, now=now))
 
             net, positive = await reaction_repo.aggregate_points(starred.message_id)
             await entry_repo.set_points(starred.message_id, net_points=net, positive_points=positive)
@@ -286,8 +280,6 @@ async def job_convert_starboard_to_ccboard(guild_id: int, status_msg: discord.Me
 
     if paused_config is not None:
         _check_board_settings(paused_config)
-    if not dry_run:
-        stats['missing_snapshots'] = stats['discord_fetched'] + stats['placeholder']
     logger.info(f'convert: done for guild {guild_id} dry_run={dry_run} stats={stats}')
 
     if status_msg is not None and not dry_run:

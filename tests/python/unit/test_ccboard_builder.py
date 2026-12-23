@@ -321,3 +321,14 @@ def test_gif_embed_uses_actual_gif_url_not_png_proxy():
     assert main.image.url == 'https://media.tenor.com/abc/dancing-cat.gif'
     # gif gets the gallery-share url too so it composes with any future extra embeds
     assert main.url == jump_url
+
+
+def test_bot_reply_shows_bot_even_when_user_receives_credit():
+    snapshot = make_msg(auth_name='BoardBot', auth_bot=True, reply_to=reply_message_id, text='response')
+    target = make_msg(msg_id=reply_message_id, auth_id=reply_author_id, auth_name='Caller', text='request')
+    entry = make_entry(snapshot=snapshot, reply_snapshot=target)
+    entry.effective_author_id = reply_author_id
+
+    context, main = build_embeds(entry, make_config())
+    assert main.author.name == 'BoardBot'
+    assert context.author.name == 'replying to Caller'

@@ -84,3 +84,13 @@ enriched the private 238-row list from the verified backup. 167 rows have linked
 ran the exclusion filter and scoring logic offline on all 6,297 archived legacy rows. the proposed map excludes one row and leaves 6,296 entries, 5,109 linked posts, zero linked below threshold and 18,818 votes. this was a projection. repeat the guarded preview after review and before conversion. no production settings were saved.
 
 checks - unit yes, component yes, integration yes (1,405 total), guild save and reload yes, admin validation and reload yes, stale pair refusal yes, watcher, discovery and cleanup protections yes, docs and diff review yes. reviewed 407 link targets and tested filtering and decision import/export with a simulated DOM. browser rendering and live Discord checks no. new lint or format findings no. repository-wide lint clean no (118 pre-existing findings including 34 in touched files), formatting clean no (three unrelated files). schema migration, new route, extension and slash command checks n/a. phase 1 remains open.
+
+### 2026-12-23 - credited voters on bot replies
+
+the operator clarified that a bot remains the displayed author and the person who triggered the reply gets credit. all 107 flagged voters matched the non-bot author of the stored reply target. conversion now skips the credited person's vote after deduplication in both preview and apply. no historical reactions or legacy rows were edited.
+
+offline preview used the 6,297 archived legacy rows and a local snapshot fixture containing the archived authors and reply references. one exclusion, 6,296 included entries, 5,109 preserved links, 107 self-votes omitted, 18,711 projected votes and nine linked entries below threshold. 56 unlinked entries qualify. two original snapshots and eight bot reply targets remain unavailable. review the latter for potential credit and score changes after live fallback.
+
+updated the private review files in place. 106 entries marked keep, one excluded and 131 pending. the overlapping collapsed-vote case remains pending. simulated browser tests verified decision import, export and note preservation. live browser and Discord checks remain outstanding.
+
+checks - unit yes, component yes, integration yes (1,410 passed), stored scores and leaderboard credit yes, embed authorship yes, docs and diff review yes, touched lint and formatting yes. repository-wide clean no (118 existing lint findings and three unrelated format differences). new schema, config, commands, API and registration n/a. phase 1 remains open.

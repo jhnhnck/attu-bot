@@ -391,3 +391,76 @@ async def test_exclusions_reject_stale_or_shared_links_before_writes(convert_rep
             await convert_guild(test_guild, dry_run=dry_run)
     assert not await convert_repos['entry'].has_guild_data(test_guild)
     assert not await convert_repos['reaction'].has_guild_data(test_guild)
+
+
+async def test_bot_reply_skips_credited_voter_and_keeps_post(convert_repos, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from nova_core.ccboard import migration
+
+    cfg = convert_repos['cfg']
+    cfg.starboard.enabled = cfg.ccboard.enabled = False
+    fetch = AsyncMock()
+    monkeypatch.setattr(migration, '_fetch_message_from_discord', fetch)
+    await convert_repos['msg'].upsert(_message(reply_target_msg_id, author_id=reply_target_user))
+    await convert_repos['msg'].upsert(_message(msg_id_bot_reply, author_id=author_bot, bot=True, reply_to=reply_target_msg_id))
+    legacy = _starred(msg_id_bot_reply, author_id=author_bot, reactions={'⭐': [reply_target_user, user_1]}, super_reactions={'⭐': [reply_target_user]})
+    await convert_repos['sb'].upsert(legacy)
+
+    preview = await migration.convert_guild(test_guild)
+    assert preview['skipped_self_votes'] == preview['reactions_migrated'] == preview['collapsed_votes'] == 1
+    assert preview['linked_below_threshold'] == 1
+    assert preview['unresolved_bot_replies'] == 0
+    assert await migration.convert_guild(test_guild, dry_run=False) == preview
+    fetch.assert_not_awaited()
+
+    entry = await convert_repos['entry'].get(msg_id_bot_reply)
+    assert entry.author_id == entry.snapshot.author.id == author_bot
+    assert entry.effective_author_id == reply_target_user
+    assert entry.starboard_message_id == sb_post_id
+    assert entry.net_points == entry.positive_points == 1
+    votes = await convert_repos['reaction'].list_for_message(msg_id_bot_reply)
+    assert [(vote.user_id, vote.author_id) for vote in votes] == [(user_1, author_bot)]
+    assert await convert_repos['entry'].leaderboard_most_stars(test_guild) == [{'_id': reply_target_user, 'total_stars': 1}]
+    assert await convert_repos['sb'].get(msg_id_bot_reply) == legacy
+
+
+@pytest.mark.parametrize('available', [True, False])
+async def test_bot_credit_fallback_only_on_apply(convert_repos, monkeypatch, available):
+    from unittest.mock import AsyncMock
+
+    from nova_core.ccboard import migration
+
+    cfg = convert_repos['cfg']
+    cfg.starboard.enabled = cfg.ccboard.enabled = False
+    await convert_repos['msg'].upsert(_message(msg_id_bot_reply, author_id=author_bot, bot=True, reply_to=reply_target_msg_id))
+    await convert_repos['sb'].upsert(_starred(msg_id_bot_reply, author_id=author_bot, reactions={'⭐': [reply_target_user]}))
+    target = _message(reply_target_msg_id, author_id=reply_target_user) if available else None
+    fetch = AsyncMock(return_value=target)
+    monkeypatch.setattr(migration, '_fetch_message_from_discord', fetch)
+    preview = await migration.convert_guild(test_guild)
+    fetch.assert_not_awaited()
+    assert preview['unresolved_bot_replies'] == preview['reactions_migrated'] == 1
+    applied = await migration.convert_guild(test_guild, dry_run=False)
+    fetch.assert_awaited_once_with(reply_target_msg_id, msg_channel, test_guild)
+    entry = await convert_repos['entry'].get(msg_id_bot_reply)
+    assert entry.effective_author_id == (reply_target_user if available else None)
+    assert applied['skipped_self_votes'] == int(available)
+    assert entry.net_points == applied['unresolved_bot_replies'] == applied['reactions_migrated'] == int(not available)
+
+
+async def test_human_reply_keeps_target_vote_and_skips_own_vote(convert_repos):
+    from nova_core.ccboard import migration
+
+    cfg = convert_repos['cfg']
+    cfg.starboard.enabled = cfg.ccboard.enabled = False
+    await convert_repos['msg'].upsert(_message(reply_target_msg_id, author_id=reply_target_user))
+    await convert_repos['msg'].upsert(_message(msg_id, reply_to=reply_target_msg_id))
+    await convert_repos['sb'].upsert(_starred(msg_id, reactions={'⭐': [reply_target_user, author_a]}))
+    preview = await migration.convert_guild(test_guild)
+    assert preview['skipped_self_votes'] == preview['reactions_migrated'] == 1
+    assert await migration.convert_guild(test_guild, dry_run=False) == preview
+    entry = await convert_repos['entry'].get(msg_id)
+    assert entry.effective_author_id is None
+    assert entry.author_id == author_a
+    assert [vote.user_id for vote in await convert_repos['reaction'].list_for_message(msg_id)] == [reply_target_user]

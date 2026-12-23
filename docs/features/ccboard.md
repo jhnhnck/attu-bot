@@ -71,6 +71,8 @@ the admin API saves guild settings and requests a bot reload. verify both switch
 
 when a starred message is bot-authored AND a reply (`snapshot.refs.reply_to` is set), `effective_author_id` is set to the reply target's author id. this covers the common case of bot command responses replying to a user message. leaderboards, sweep streak counting, and the self-star check all use `effective_author_id or author_id`.
 
+the main embed keeps the bot’s name and avatar. credit goes to the person whose message triggered the reply. conversion removes that person’s own vote after combining duplicate reactions and before computing scores and threshold eligibility. the entry and its existing post stay linked, even at zero points. the converter leaves legacy votes and Discord reactions untouched.
+
 attribution is resolved best-effort during backfill and during migration. if the reply target is unavailable from the messages collection or discord, `effective_author_id` stays `None` and `author_id` is used. there is currently no automatic re-resolution path.
 
 ---
@@ -189,6 +191,8 @@ preview and confirmation check the reviewed pairs against the current guild befo
 | `entries_processed`, `linked_posts` | included source messages and their existing post references |
 | `excluded_entries` | reviewed originals omitted before scoring and snapshot lookup. add this count to `entries_processed` to compare with the source |
 | `reactions_migrated`, `collapsed_votes` | distinct votes and extra records merged for the same user and message. the last stored vote wins, with super votes processed last |
+| `skipped_self_votes` | distinct votes by the credited author omitted from the projected and imported scores |
+| `unresolved_bot_replies` | bot replies with a missing target. preview uses stored messages only. if confirmation retrieves a target from Discord, credit and vote counts can change |
 | `skipped_unweighted_emojis` | individual reactions missing weights. confirmation blocks before writing |
 | `linked_below_threshold`, `unlinked_above_threshold` | retained posts below the creation threshold and unlinked entries eligible for creation on a future sync |
 | `missing_snapshots`, `discord_fetched`, `placeholder` | missing stored originals, successful fallback reads and unavailable originals retained with minimal snapshots. the last two counts are only known on apply |
