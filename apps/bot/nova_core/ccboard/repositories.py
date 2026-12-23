@@ -355,3 +355,45 @@ class EntryRepository:
         cursor = self.db[self.COLLECTION].find({'guild_id': guild_id, 'starboard_message_id': {'$ne': None}}).sort('net_points', -1).limit(limit)
         docs = await cursor.to_list(length=limit)
         return [BoardEntryDocument(**{k: v for k, v in doc.items() if k != '_id'}) for doc in docs]
+
+    async def linked_posts(self, guild_id: int) -> list[tuple[int, int]]:
+        """stable list of original and post IDs for an edit-only pass."""
+        cursor = self.db[self.COLLECTION].find({'guild_id': guild_id, 'starboard_message_id': {'$ne': None}}, {'message_id': 1, 'starboard_message_id': 1})
+        return sorted([(row['message_id'], row['starboard_message_id']) async for row in cursor])
+
+
+class MaintenanceRepository:
+    """one durable checkpoint per guild, shared by conversion and linked edits."""
+
+    def __init__(self, db: AsyncDatabase):
+        self.db = db
+        self.collection = db['ccboard_maintenance']
+
+    async def imported_entries(self, guild_id: int) -> dict[int, dict]:
+        fields = ('message_id', 'author_id', 'effective_author_id', 'starboard_message_id', 'net_points', 'positive_points', 'is_dirty')
+        cursor = self.db[EntryRepository.COLLECTION].find({'guild_id': guild_id}, dict.fromkeys(fields, 1))
+        return {row['message_id']: row async for row in cursor}
+
+    async def imported_votes(self, guild_id: int) -> dict[int, dict[int, tuple[str, int, bool]]]:
+        fields = ('message_id', 'user_id', 'emoji_str', 'point_value', 'is_super', 'removed')
+        cursor = self.db[ReactionRepository.COLLECTION].find({'guild_id': guild_id}, dict.fromkeys(fields, 1))
+        result = {}
+        async for row in cursor:
+            emoji = '' if row['removed'] else row['emoji_str']
+            result.setdefault(row['message_id'], {})[row['user_id']] = (emoji, row['point_value'], row['is_super'])
+        return result
+
+    async def load(self, guild_id: int) -> dict | None:
+        return await self.collection.find_one({'_id': guild_id})
+
+    async def save(self, guild_id: int, data: dict, *, previous: str | None) -> bool:
+        from pymongo.errors import DuplicateKeyError
+
+        if previous is None:
+            try:
+                await self.collection.insert_one({'_id': guild_id, **data})
+            except DuplicateKeyError:
+                return False
+            return True
+        result = await self.collection.update_one({'_id': guild_id, 'revision': previous}, {'$set': data})
+        return bool(result.matched_count)

@@ -549,3 +549,112 @@ async def test_super_downvotes_qualify_at_negative_threshold(convert_repos):
     assert await migration.convert_guild(test_guild, dry_run=False) == preview
     entry = await convert_repos['entry'].get(msg_id)
     assert (entry.positive_points, entry.net_points) == (5, -1)
+
+
+async def test_resume_interrupted_vote_copy(convert_repos, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from nova_core.ccboard import maintenance, migration
+
+    cfg = convert_repos['cfg']
+    cfg.starboard.enabled = cfg.ccboard.enabled = False
+    for original in (msg_id_bot_reply, msg_id):
+        await convert_repos['sb'].upsert(_starred(original, reactions={'⭐': [user_1, user_2]}))
+        await convert_repos['msg'].upsert(_message(original))
+    preview = await migration.convert_guild(test_guild)
+    upsert = convert_repos['reaction'].upsert_active
+    sleep = AsyncMock()
+    monkeypatch.setattr(maintenance, 'sleep', sleep)
+
+    async def interrupt(doc):
+        await upsert(doc)
+        if doc.message_id == msg_id_bot_reply:
+            raise TimeoutError
+
+    monkeypatch.setattr(convert_repos['reaction'], 'upsert_active', interrupt)
+    with pytest.raises(TimeoutError):
+        await migration.convert_guild(test_guild, dry_run=False)
+    status = await maintenance.status(test_guild)
+    assert (status['state'], status['completed'], status['total']) == ('interrupted', 1, 2)
+    assert 'pending' not in status
+    cfg.ccboard.threshold += 1
+    with pytest.raises(migration.ConversionBlockedError, match='source changed'):
+        await migration.convert_guild(test_guild, dry_run=False, resume=True)
+    cfg.ccboard.threshold -= 1
+    await convert_repos['sb'].upsert(_starred(msg_id))
+    with pytest.raises(migration.ConversionBlockedError, match='source changed'):
+        await migration.convert_guild(test_guild, dry_run=False, resume=True)
+    await convert_repos['sb'].upsert(_starred(msg_id, reactions={'⭐': [user_1, user_2]}))
+    await convert_repos['entry'].set_points(msg_id, net_points=0, positive_points=2)
+    with pytest.raises(migration.ConversionBlockedError, match='destination changed'):
+        await migration.convert_guild(test_guild, dry_run=False, resume=True)
+    await convert_repos['entry'].set_points(msg_id, net_points=2, positive_points=2)
+    writes = AsyncMock(wraps=upsert)
+    monkeypatch.setattr(convert_repos['reaction'], 'upsert_active', writes)
+    monkeypatch.setattr(migration, '_resolve_snapshots', AsyncMock(side_effect=AssertionError))
+    assert await migration.convert_guild(test_guild, dry_run=False, resume=True) == preview
+    assert [call.args[0].message_id for call in writes.await_args_list] == [msg_id_bot_reply, msg_id_bot_reply]
+    assert (await convert_repos['entry'].get(msg_id_bot_reply)).net_points == 2
+    assert len(await convert_repos['reaction'].list_for_message(msg_id_bot_reply)) == 2
+    assert (await maintenance.status(test_guild))['state'] == 'complete'
+    assert [call.args[0] for call in sleep.await_args_list] == [0.05] * 3
+    with pytest.raises(migration.ConversionBlockedError, match='no interrupted'):
+        await migration.convert_guild(test_guild, dry_run=False, resume=True)
+
+
+async def test_linked_only_resumes_without_publishing(convert_repos, monkeypatch):
+    from unittest.mock import AsyncMock, MagicMock
+
+    import discord
+
+    from nova_core.ccboard import maintenance, migration
+
+    cfg = convert_repos['cfg']
+    cfg.starboard.enabled = cfg.ccboard.enabled = False
+    for offset in range(5):
+        await convert_repos['sb'].upsert(_starred(msg_id + offset, starboard_message_id=sb_post_id + offset if offset < 4 else None, reactions={'⭐': [user_1, user_2] if offset else [user_1]}))
+        await convert_repos['msg'].upsert(_message(msg_id + offset))
+    await migration.convert_guild(test_guild, dry_run=False)
+    channel = MagicMock()
+    monkeypatch.setattr(maintenance.bot, 'get_channel', lambda _: channel)
+    response = MagicMock()
+    edit = AsyncMock(side_effect=[None, TimeoutError, discord.NotFound(response, 'missing'), discord.Forbidden(response, 'forbidden')])
+    channel.get_partial_message.return_value.edit = edit
+    with pytest.raises(TimeoutError):
+        await maintenance.start(test_guild, 'linked', resume=False, background=False)
+    status = await maintenance.status(test_guild)
+    assert (status['completed'], status['total']) == (1, 4)
+    assert edit.await_args_list[0].kwargs['content'].startswith('1 stars | ')
+    assert edit.await_args_list[0].kwargs['embeds']
+    await convert_repos['entry'].set_starboard_message(msg_id + 3, None)
+    result = await maintenance.start(test_guild, 'linked', resume=True, background=False)
+    assert result['stats'] == {'edited': 1, 'missing': 1, 'forbidden': 1, 'changed': 1, 'excluded': 0}
+    assert result['completed'] == 4
+    assert [call.args[0] for call in channel.get_partial_message.call_args_list] == [sb_post_id, sb_post_id + 1, sb_post_id + 1, sb_post_id + 2]
+    channel.send.assert_not_called()
+    channel.get_partial_message.return_value.reply.assert_not_called()
+    for offset in range(5):
+        entry = await convert_repos['entry'].get(msg_id + offset)
+        assert not entry.is_dirty
+        assert entry.starboard_message_id == (sb_post_id + offset if offset < 3 else None)
+
+
+async def test_scheduler_and_checkpoint_ownership(convert_repos):
+    import asyncio
+
+    from nova_core.ccboard import maintenance, migration
+    from nova_core.tasks import scheduler
+
+    cfg = convert_repos['cfg']
+    cfg.starboard.enabled = cfg.ccboard.enabled = False
+    assert await maintenance.status(test_guild) == {'state': 'idle'}
+    result = await maintenance.start(test_guild, 'convert', resume=False)
+    assert result['state'] == 'running'
+    with pytest.raises(migration.ConversionBlockedError, match='already running'):
+        await maintenance.start(test_guild, 'linked', resume=False)
+    await asyncio.gather(*scheduler._jobs)
+    assert (await maintenance.status(test_guild))['state'] == 'complete'
+    repo = maintenance._repo()
+    assert not await repo.save(test_guild, {'state': 'interrupted'}, previous=None)
+    assert not await repo.save(test_guild, {'state': 'interrupted'}, previous='stale')
+    assert (await maintenance.status(test_guild))['state'] == 'complete'

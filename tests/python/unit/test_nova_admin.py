@@ -339,4 +339,22 @@ def test_ccboard_explicit_confirmation(operation, args, dry_run):
     client.request.assert_not_called()
     shell.do_ccboard(operation + args)
     assert client.request.call_args.args == ('POST', f'http://localhost:8000/api/admin/ops/example/ccboard/{operation}')
-    assert client.request.call_args.kwargs['json'] == {'dry_run': dry_run}
+    assert client.request.call_args.kwargs['json'] == ({'dry_run': dry_run, 'resume': False} if operation == 'convert' else {'dry_run': dry_run})
+
+
+@pytest.mark.parametrize(('command', 'operation'), [('convert --confirm --resume', 'convert'), ('regen --linked-only --resume', 'regen-linked'), ('status', 'status')])
+def test_board_progress(command, operation, capsys):
+    from nova_admin import AdminCmd
+
+    session = _session()
+    session.current_guild = {'slug': 'example'}
+    client = MagicMock()
+    client.request.return_value = _resp({'state': 'running', 'operation': 'linked', 'completed': 20, 'total': 123, 'stats': {'edited': 19}})
+    shell = AdminCmd(session, client)
+    for invalid in ('regen --resume', 'regen --linked', 'convert --resume', 'status --confirm'):
+        shell.do_ccboard(invalid)
+    client.request.assert_not_called()
+    shell.do_ccboard(command)
+    assert client.request.call_args.args[1].endswith(f'/ccboard/{operation}')
+    assert client.request.call_args.kwargs['json']['resume'] == (operation != 'status')
+    assert '20/123 processed' in capsys.readouterr().out

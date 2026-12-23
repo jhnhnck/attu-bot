@@ -240,6 +240,17 @@ def _reviewed_entries(rows: list[StarredMessageDocument], cfg: GuildCCBoard) -> 
     return included
 
 
+async def copy_entry(starred: StarredMessageDocument, snapshot: MessageDocument, reply_snapshot: MessageDocument | None, effective_author_id: int | None, votes: dict[int, tuple[str, int, bool]], now: int) -> None:
+    reaction_repo = _get_reaction_repo()
+    entry_repo = _get_entry_repo()
+    await _build_and_upsert_entry(starred, snapshot, reply_snapshot, effective_author_id=effective_author_id, now=now)
+    for user_id, (emoji, weight, is_super) in votes.items():
+        await reaction_repo.upsert_active(_reaction_doc(starred, emoji, user_id, author_id=snapshot.author.id, weight=weight, is_super=is_super, now=now))
+
+    net, positive = await reaction_repo.aggregate_points(starred.message_id)
+    await entry_repo.set_points(starred.message_id, net_points=net, positive_points=positive)
+
+
 async def job_convert_starboard_to_ccboard(guild_id: int, status_msg: discord.Message | None = None, *, dry_run: bool = False, paused_config: GuildConfig | None = None) -> dict[str, int]:
     """one-shot migration: copy starboard records into ccboard_reactions + ccboard_entries.
 
@@ -249,9 +260,6 @@ async def job_convert_starboard_to_ccboard(guild_id: int, status_msg: discord.Me
     dry runs use stored snapshots only. operator calls require a stable, paused configuration.
     """
     sb_repo = _get_starboard_repo()
-    reaction_repo = _get_reaction_repo()
-    entry_repo = _get_entry_repo()
-
     cfg = (paused_config or config.guild(guild_id)).ccboard
     if not cfg.emojis:
         logger.warning(f'convert: guild {guild_id} has no ccboard.emojis configured; cannot weight reactions')
@@ -279,12 +287,7 @@ async def job_convert_starboard_to_ccboard(guild_id: int, status_msg: discord.Me
         async with get_lock(starred.message_id):
             if paused_config is not None:
                 _check_board_settings(paused_config)
-            await _build_and_upsert_entry(starred, snapshot, reply_snapshot, effective_author_id=effective_author_id, now=now)
-            for user_id, (emoji, weight, is_super) in votes.items():
-                await reaction_repo.upsert_active(_reaction_doc(starred, emoji, user_id, author_id=snapshot.author.id, weight=weight, is_super=is_super, now=now))
-
-            net, positive = await reaction_repo.aggregate_points(starred.message_id)
-            await entry_repo.set_points(starred.message_id, net_points=net, positive_points=positive)
+            await copy_entry(starred, snapshot, reply_snapshot, effective_author_id, votes, now)
 
         if (index + 1) % 25 == 0:
             logger.info(f'convert: progress {index + 1}/{len(starred_docs)} entries (guild {guild_id})')
@@ -313,13 +316,13 @@ class ConversionBlockedError(Exception):
 def _check_board_settings(snapshot: GuildConfig) -> None:
     current = config.guild(snapshot.id)
     if current.starboard != snapshot.starboard or current.ccboard != snapshot.ccboard:
-        raise ConversionBlockedError('board settings changed during conversion, inspect the partial copy')
+        raise ConversionBlockedError('board settings changed during maintenance, inspect the partial run')
 
 
 _converting: set[int] = set()
 
 
-async def convert_guild(guild_id: int, *, dry_run: bool = True) -> dict[str, int]:
+def check_conversion(guild_id: int, *, dry_run: bool) -> GuildConfig:
     guild = config.guild(guild_id)
     if guild_id in _converting:
         raise ConversionBlockedError('conversion already running for this guild')
@@ -333,11 +336,18 @@ async def convert_guild(guild_id: int, *, dry_run: bool = True) -> dict[str, int
         if guild.starboard.emojis.keys() - guild.ccboard.emojis.keys():
             raise ConversionBlockedError('configure weights for all legacy emoji first')
 
+    return guild
+
+
+async def convert_guild(guild_id: int, *, dry_run: bool = True, resume: bool = False) -> dict[str, int]:
+    if not dry_run:
+        from nova_core.ccboard.maintenance import start
+
+        result = await start(guild_id, 'convert', resume=resume, background=False)
+        return result['stats']
+    check_conversion(guild_id, dry_run=True)
     _converting.add(guild_id)
     try:
-        snapshot = None if dry_run else guild.model_copy(deep=True)
-        if not dry_run and (await _get_entry_repo().has_guild_data(guild_id) or await _get_reaction_repo().has_guild_data(guild_id)):
-            raise ConversionBlockedError('ccboard already contains data, inspect the destination before proceeding')
-        return await job_convert_starboard_to_ccboard(guild_id, dry_run=dry_run, paused_config=snapshot)
+        return await job_convert_starboard_to_ccboard(guild_id, dry_run=True, paused_config=None)
     finally:
         _converting.discard(guild_id)

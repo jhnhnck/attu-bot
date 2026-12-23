@@ -18,12 +18,13 @@ apps/bot/nova_core/ccboard/
   auditor.py         # AuditorTask(BaseTask); manual-only; reconcile_entry + recount_entry (phases 2.2 / 2.3) + discover/orphan stubs
 ```
 
-state lives in two collections:
+three collections hold board data and maintenance progress.
 
 - **`ccboard_reactions`** — `ReactionDocument`, one per `(message_id, user_id)`. soft-deleted on remove, refreshed in place on same-emoji re-react, replaced on different-emoji vote change. `last_recounted_at` is stamped (None / unix timestamp) every time `point_value` is re-snapshotted (watcher refresh, auditor recount); the auditor's staleness predicate uses `(last_recounted_at or reacted_at) < cfg.weights_updated_at` to find records whose snapshot predates the most recent weight change.
 - **`ccboard_entries`** — `BoardEntryDocument`, one per tracked message. holds the static `MessageDocument` snapshot taken at first track, the `effective_author_id` (resolved credit author), `is_dirty` pickup flag, and the leaderboard-relevant aggregates (`net_points`, `positive_points`).
+- **`ccboard_maintenance`** stores the latest job per guild. a revision check protects checkpoint ownership. conversion temporarily stores the pending message and reply for a consistent retry. linked regeneration saves the original and post ID pairs selected at the start.
 
-both repositories live in `apps/bot/nova_core/ccboard/repositories.py`. the feature loader wires them through `ccboard.init_repos()`.
+the repositories live in `apps/bot/nova_core/ccboard/repositories.py`. maintenance uses the same database as the entry repository.
 
 ---
 
@@ -152,8 +153,10 @@ repair and inspection ops are admin api routes under `/admin/ops/{slug}/ccboard/
 | `/stars leaderboard most-starred` | top users by number of board entries (ccboard-backed) |
 | `/stars leaderboard most-given` | top users by count of active positive votes given (ccboard-backed) |
 | `/cc stars top-messages` | top entries by net points (ccboard-backed); shows "coming soon" on non-enabled guilds |
-| `job_convert_starboard_to_ccboard` (`ccboard/migration.py`; no command or api entry point today) | one-shot migration; copies `starboard` records into `ccboard_reactions` + `ccboard_entries`. idempotent. requires a non-empty `ccboard.emojis`. |
-| `ccboard regen` | marks every entry in the guild dirty so the manager rebuilds all posts on the next tick |
+| `ccboard convert [--confirm [--resume]]` | preview the copy or schedule a confirmed copy. preserves links and never edits board posts |
+| `ccboard regen --linked-only [--resume]` | schedule edits to existing posts only. this command writes to Discord |
+| `ccboard status` | show the last maintenance operation, state, processed count, total and outcome counters for the selected guild |
+| `ccboard regen` | mark every entry dirty for normal manager processing. can publish unlinked messages or replace missing posts. avoid during cutover |
 | `ccboard purge <id>` | accepts the original message, the board post, or a `/stars` display message; soft-deletes every reaction record, deletes the board post if linked, removes the entry |
 | `ccboard recover [--confirm]` | preview recent untracked messages in channels with entries. confirmation creates missing entries |
 | `ccboard recount [<id>] [--confirm]` | auditor reconcile + recount pass. with an id runs `reconcile_entry` on that entry: diffs `ccboard_reactions` against live discord state and additionally re-snapshots `point_value` for any active record stale per `(last_recounted_at or reacted_at) < cfg.weights_updated_at`. default dry-run; `--confirm` writes adds/replaces/recounts, soft-deletes phantom votes, strips self/bot/extra reactions via `_safe_remove_reaction`. degrades to add+replace-only when discord pagination is partial. summary fields: `add` / `replace` / `remove` / `recount` / `match` / `strip_invalid` / `strip_extras`. without a link calls `reconcile_guild`: iterates every entry in the guild with a 90s budget; guild-wide recount inherited free via the staleness predicate |
@@ -169,7 +172,7 @@ migrate one guild at a time. `scripts/nova_admin.py` sends `POST /api/admin/ops/
 ### rehearse and back up
 
 1. rehearse against an isolated restored copy with a controlled Discord target. check counts, elapsed time, an interrupted import and the watcher versus recount on the same message. verify one active vote per user and correct totals
-2. before any production settings or data changes, take a fresh backup of the database including guild settings, messages, starboard and both CCBoard collections. record the snapshot identifier and timestamp. verify a restore in isolation and compare counts
+2. before any production settings or data changes, take a fresh backup of the database including guild settings, messages, starboard and all three CCBoard collections. record the snapshot identifier and timestamp. verify a restore in isolation and compare counts
 3. select the intended guild with `guild use <slug>`. check `guild status`, `feature list`, `config list starboard` and `config list ccboard`. stop if CCBoard is already active or contains data for this guild
 4. keep CCBoard off. set `ccboard.channel_id` to the existing board channel and give every legacy emoji a weight. replace the example custom emoji IDs with the guild's IDs
 
@@ -199,7 +202,7 @@ preview and confirmation check the reviewed pairs against the current guild befo
 1. run `ccboard convert`. the converter reads stored data only. verify the source count, post links and expected vote count. resolve any unweighted emoji, including retired ones
 2. use `feature off starboard` and verify both switches are off. record the start of the gap and wait for in-flight backfills and reactions to finish. keep a single bot process and avoid concurrent repairs or config edits. repeat the preview against the paused source
 3. run `ccboard convert --confirm` once. the bot may fetch missing originals and reply targets from Discord. it preserves linked post IDs and writes clean entries without publishing or regenerating posts
-4. compare the report with the paused preview and verify stored entry counts, active votes, points and sampled post IDs against the legacy records. keep both boards paused if any discrepancies remain
+4. use `ccboard status` until conversion is complete. save the report before starting a new job. compare it with the paused preview and verify stored entry counts, active votes, points and sampled post IDs against the legacy records. keep both boards paused if any discrepancies remain
 
 | report field | interpretation |
 |---|---|
@@ -222,9 +225,22 @@ run `feature on ccboard`, then check `feature list`. keep starboard off. verify 
 
 run `ccboard recover` to preview discovery and `ccboard recount <message-id>` to inspect tracked originals affected during the gap. review before appending `--confirm`. discovery can create entries and recount can remove votes and Discord reactions. check redirected votes on board posts separately because recount reads the original. avoid mass regeneration and cleanup during cutover.
 
+### refresh existing posts
+
+after verifying the copy and reviewing any placeholders, get approval for Discord edits. keep Starboard disabled. run `ccboard regen --linked-only` and check `ccboard status`. this pass reads the latest stored score and snapshots under the message lock and edits the content and embeds in place, including posts below threshold. it never creates a post, replies, clears a link or marks an entry dirty. changed links, exclusions, missing posts and forbidden edits have separate counters and logs. other errors interrupt the pass. normal live processing continues independently if CCBoard is enabled.
+
+confirmed conversion and linked regeneration run as background jobs. closing the admin shell does not pause them. conversion waits 50 ms per message and linked regeneration waits 500 ms per post, plus database and Discord time. check progress with `ccboard status` or the bot logs every 25 messages. preview remains synchronous and leaves checkpoints untouched.
+
+the admin endpoints are `POST /api/admin/ops/{slug}/ccboard/regen-linked` and `POST /api/admin/ops/{slug}/ccboard/status`. send `{}` to start linked edits or read status at the respective endpoint. both write operations accept a boolean `resume`. conversion also requires `dry_run=false` to resume.
+
 ### interruption and restore
 
-a timeout leaves the outcome uncertain. the bridge client waits up to one hour. check the bot logs and destination before retrying. concurrent conversions in one bot process and imports into either populated destination collection for the guild are blocked. a partial copy needs inspection and a clean target before retry.
+check `ccboard status` after a timeout or restart. a running checkpoint without an update for two minutes is reported as interrupted. verify the previous worker has stopped and inspect the logs before continuing. keep both boards paused for conversion. the commands below resume the corresponding interrupted job only.
+
+- `ccboard convert --confirm --resume` verifies board settings, source records and imported votes, scores and links. a new conversion still requires an empty destination. a partial message is replayed with the saved snapshots and the same voter keys
+- `ccboard regen --linked-only --resume` requires the same board settings and continues through the saved list. an interruption between a successful edit and checkpoint can repeat that edit in place
+
+investigate any mismatch before proceeding. do not delete the checkpoint to bypass a refusal. a new job replaces the previous completed report for that guild.
 
 if a restore is necessary, stop writers and obtain explicit authorization for the restore. account for other guilds and unrelated writes since the snapshot. verify the restored settings before restarting. a pre-cutover snapshot can restore legacy mode. repeat the conversion from that baseline before using CCBoard recovery.
 

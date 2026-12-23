@@ -363,37 +363,48 @@ class AdminCmd(cmd.Cmd):
 
     # --- ccboard ---
 
+    def _board_maintenance(self, sub: str, flags: list[str]) -> None:
+        allowed = {'convert': [[], ['--confirm'], ['--confirm', '--resume']], 'regen': [[], ['--linked-only'], ['--linked-only', '--resume']], 'status': [[]]}
+        if flags not in allowed[sub]:
+            print('usage: ccboard convert [--confirm [--resume]] | regen --linked-only [--resume] | regen | status')
+            return
+        if not self.session.require_guild():
+            return
+        slug = self.session.guild_slug()
+        operation = 'regen-linked' if '--linked-only' in flags else sub
+        body = {'resume': '--resume' in flags}
+        if sub == 'convert':
+            body['dry_run'] = '--confirm' not in flags
+        result = self.session._request(self.client, 'POST', f'/api/admin/ops/{slug}/ccboard/{operation}', json=body)
+        if result is None:
+            return
+        if operation == 'regen':
+            print(f'marked {result["affected"]:,} entries dirty')
+            return
+        if result.get('state') == 'idle':
+            print('no ccboard maintenance recorded')
+            return
+        if 'state' in result:
+            print(f'{result["operation"]} {result["state"]} - {result["completed"]:,}/{result["total"]:,} processed')
+        for key, value in result['stats'].items():
+            print(f'{key} = {value:,}')
+        if result.get('reason'):
+            print(result['reason'])
+        if result.get('state') == 'running':
+            print('check progress with ccboard status')
+        if result.get('dry_run'):
+            print('preview only - verify the backup and pause both boards before --confirm')
+
     def do_ccboard(self, arg: str) -> None:
-        """ccboard convert [--confirm] | regen | purge <id> | recover [--confirm] | cleanup [--confirm] | recount [<id>] [--confirm] | reactions <id>."""
+        """ccboard convert [--confirm [--resume]] | regen --linked-only [--resume] | regen | status | purge <id> | recover [--confirm] | cleanup [--confirm] | recount [<id>] [--confirm] | reactions <id>."""
         parts = arg.split()
         if not parts:
-            print('usage: ccboard convert [--confirm] | regen | purge <id> | recover [--confirm] | cleanup [--confirm] | recount [<id>] [--confirm] | reactions <id>')
+            print('usage: ccboard convert [--confirm [--resume]] | regen --linked-only [--resume] | regen | status | purge <id> | recover [--confirm] | cleanup [--confirm] | recount [<id>] [--confirm] | reactions <id>')
             return
         sub = parts[0]
 
-        if sub == 'convert':
-            if parts[1:] not in ([], ['--confirm']):
-                print('usage: ccboard convert [--confirm]')
-                return
-            if not self.session.require_guild():
-                return
-            slug = self.session.guild_slug()
-            dry_run = len(parts) == 1
-            print(f'{"previewing" if dry_run else "converting"} starboard for {slug}')
-            result = self.session._request(self.client, 'POST', f'/api/admin/ops/{slug}/ccboard/convert', json={'dry_run': dry_run})
-            if result is not None:
-                for key, value in result['stats'].items():
-                    print(f'{key} = {value:,}')
-                if dry_run:
-                    print('preview only - verify the backup and pause both boards before --confirm')
-
-        elif sub == 'regen':
-            if not self.session.require_guild():
-                return
-            slug = self.session.guild_slug()
-            result = self.session._request(self.client, 'POST', f'/api/admin/ops/{slug}/ccboard/regen')
-            if result is not None:
-                print(f'marked {result["affected"]:,} entries dirty')
+        if sub in ('convert', 'regen', 'status'):
+            self._board_maintenance(sub, parts[1:])
 
         elif sub == 'purge':
             if len(parts) < 2:
@@ -485,7 +496,7 @@ class AdminCmd(cmd.Cmd):
                         print(f'  {r["emoji_str"]} by {r["user_id"]} {r["point_value"]:+d}{super_tag}{removed}')
 
         else:
-            print('usage: ccboard convert [--confirm] | regen | purge <id> | recover [--confirm] | cleanup [--confirm] | recount [<id>] [--confirm] | reactions <id>')
+            print('usage: ccboard convert [--confirm [--resume]] | regen --linked-only [--resume] | regen | status | purge <id> | recover [--confirm] | cleanup [--confirm] | recount [<id>] [--confirm] | reactions <id>')
 
     # --- trigger ---
 

@@ -144,8 +144,12 @@ class GuildIdRequest(BaseModel):
     guild_id: int
 
 
-class CcboardConvertRequest(BaseModel):
+class MaintenanceRequest(BaseModel):
     guild_id: str
+    resume: StrictBool = False
+
+
+class CcboardConvertRequest(MaintenanceRequest):
     dry_run: StrictBool = True
 
 
@@ -203,7 +207,7 @@ async def ops_backfill_guild(req: BackfillGuildRequest) -> dict[str, Any]:
 # --- ops: ccboard ---
 
 
-@signed.post('/bridge/ops/ccboard/regen')
+@signed.post('/ops/ccboard/regen')
 async def ops_ccboard_regen(req: GuildIdRequest) -> dict[str, Any]:
     from nova_core import ccboard
 
@@ -250,21 +254,42 @@ async def ops_ccboard_purge(req: CcboardPurgeRequest) -> dict[str, Any]:
     return {'purged': True, 'message_id': entry.message_id, 'deleted_post': deleted_post}
 
 
-@signed.post('/ops/ccboard/convert')
-async def ops_ccboard_convert(req: CcboardConvertRequest) -> dict[str, Any]:
+async def _maintenance(req: MaintenanceRequest, operation: Literal['convert', 'linked', 'status']) -> dict[str, Any]:
+    from nova_core.ccboard import maintenance
     from nova_core.ccboard.migration import ConversionBlockedError, convert_guild
     from nova_core.config import UnauthorizedGuild
 
     if not req.guild_id.isdecimal() or len(req.guild_id) > 20:
         raise HTTPException(status_code=400, detail='invalid guild id')
+    guild_id = int(req.guild_id)
     try:
-        stats = await convert_guild(int(req.guild_id), dry_run=req.dry_run)
+        if operation == 'status':
+            return await maintenance.status(guild_id)
+        if isinstance(req, CcboardConvertRequest) and req.dry_run:
+            if req.resume:
+                return {'blocked': 'resume requires confirmation'}
+            return {'dry_run': True, 'stats': await convert_guild(guild_id)}
+        return {'dry_run': False, **await maintenance.start(guild_id, operation, resume=req.resume)}
     except UnauthorizedGuild as err:
         raise HTTPException(status_code=404, detail='guild unavailable') from err
     except ConversionBlockedError as err:
-        logger.warning(f'ccboard conversion blocked for guild {req.guild_id}', exc_info=True)
-        return {'dry_run': req.dry_run, 'blocked': err.reason}
-    return {'dry_run': req.dry_run, 'stats': stats}
+        logger.warning(f'ccboard maintenance blocked for guild {guild_id}', exc_info=True)
+        return {'blocked': err.reason}
+
+
+@signed.post('/ops/ccboard/convert')
+async def ops_ccboard_convert(req: CcboardConvertRequest) -> dict[str, Any]:
+    return await _maintenance(req, 'convert')
+
+
+@signed.post('/ops/ccboard/regen-linked')
+async def ops_ccboard_regen_linked(req: MaintenanceRequest) -> dict[str, Any]:
+    return await _maintenance(req, 'linked')
+
+
+@signed.post('/ops/ccboard/status')
+async def ops_ccboard_status(req: MaintenanceRequest) -> dict[str, Any]:
+    return await _maintenance(req, 'status')
 
 
 @signed.post('/ops/ccboard/recover')

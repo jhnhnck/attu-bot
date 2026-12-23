@@ -173,7 +173,7 @@ use `from attu_logging import get_logger` everywhere; never the stdlib `logging`
 | `bridge_client.py` | async httpx client for calling the bridge using the identical HMAC signing scheme |
 | `deps.py` | fastapi dependency providers (db, config, bridge, api-key auth) |
 | `preflight.py` | startup checks (bridge reachable, db connected) |
-| `api/admin/` | api-key protected `/admin` routes - `guilds.py` (list, channels, roles), `config_routes.py` (get/patch guild config keys), `features.py` (enable/disable), `reload.py` (guild/theme/system), `ops.py` (backfill, ccboard repairs and `POST /api/admin/ops/{slug}/ccboard/convert`, triggers, info, inspect), `slugs.py` (guild slug resolution); driven by `scripts/nova_admin.py` |
+| `api/admin/` | api-key protected `/admin` routes - `guilds.py` (list, channels, roles), `config_routes.py` (get/patch guild config keys), `features.py` (enable/disable), `reload.py` (guild/theme/system), `ops.py` (backfill, ccboard repairs and `POST /api/admin/ops/{slug}/ccboard/convert`, `POST /api/admin/ops/{slug}/ccboard/regen-linked` and `POST /api/admin/ops/{slug}/ccboard/status`, triggers, info, inspect), `slugs.py` (guild slug resolution); driven by `scripts/nova_admin.py` |
 
 ---
 

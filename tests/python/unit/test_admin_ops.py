@@ -129,7 +129,7 @@ def test_backfill_guild_forwards_to_bridge(client, mock_bridge):
 def test_ccboard_regen_forwards_to_bridge(client, mock_bridge):
     r = client.post('/api/admin/ops/test-guild/ccboard/regen', headers=auth)
     assert r.status_code == 200
-    mock_bridge.post_op.assert_awaited_once_with('/bridge/ops/ccboard/regen', {'guild_id': 111})
+    mock_bridge.post_op.assert_awaited_once_with('/bridge/ops/ccboard/regen', {'guild_id': '111'})
 
 
 def test_ccboard_purge_forwards_to_bridge(client, mock_bridge):
@@ -172,7 +172,7 @@ def test_info_epoch_forwards_to_bridge(client, mock_bridge):
 def test_convert_forwards_string_guild_id(client, mock_bridge, body, dry_run):
     response = client.post('/api/admin/ops/test-guild/ccboard/convert', json=body, headers=auth)
     assert response.status_code == 200
-    mock_bridge.post_op.assert_awaited_once_with('/bridge/ops/ccboard/convert', {'guild_id': '111', 'dry_run': dry_run}, timeout=3600.0)
+    mock_bridge.post_op.assert_awaited_once_with('/bridge/ops/ccboard/convert', {'guild_id': '111', 'resume': False, 'dry_run': dry_run}, timeout=3600.0)
 
 
 def test_convert_rejects_invalid_or_blocked_requests(client, mock_bridge):
@@ -194,3 +194,16 @@ def test_ccboard_recovery_forwards_string_ids(client, mock_bridge, operation):
     response = client.post(f'/api/admin/ops/test-guild/ccboard/{operation}', json=body, headers=auth)
     assert response.status_code == 200
     mock_bridge.post_op.assert_awaited_once_with(f'/bridge/ops/ccboard/{operation}', {'guild_id': '111', **body}, timeout=120.0)
+
+
+@pytest.mark.parametrize('operation', ['convert', 'regen-linked', 'status'])
+def test_board_maintenance_forwarding(client, mock_bridge, operation):
+    path = f'/api/admin/ops/test-guild/ccboard/{operation}'
+    body = {'resume': operation != 'status'}
+    if operation == 'convert':
+        body['dry_run'] = False
+    if operation != 'status':
+        assert client.post(path, json={'resume': 'true'}, headers=auth).status_code == 422
+    assert client.post(path, json=body).status_code in (401, 403)
+    assert client.post(path, json=body, headers=auth).status_code == 200
+    mock_bridge.post_op.assert_awaited_once_with(f'/bridge/ops/ccboard/{operation}', {'guild_id': '111', **body}, timeout=3600.0)

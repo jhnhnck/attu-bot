@@ -85,7 +85,7 @@ repair and diagnostic operations are no longer slash commands. they live on attu
 |---|---|
 | guilds | list guilds, channels, roles; read and patch per-guild config keys; enable or disable features |
 | reload | guild, theme, or system reload signals |
-| ops | message backfill (channel or guild), [ccboard conversion](docs/features/ccboard.md#starboard-cutover) (`POST /api/admin/ops/{slug}/ccboard/convert`), ccboard regen/purge/recover/cleanup/recount, logo and emoji-sync and year-links triggers, version/scheduler/year-stats/epoch info, message inspection |
+| ops | message backfill (channel or guild), [ccboard conversion](docs/features/ccboard.md#starboard-cutover) (`POST /api/admin/ops/{slug}/ccboard/convert`, `POST /api/admin/ops/{slug}/ccboard/regen-linked` and `POST /api/admin/ops/{slug}/ccboard/status`), ccboard regen/purge/recover/cleanup/recount, logo and emoji-sync and year-links triggers, version/scheduler/year-stats/epoch info, message inspection |
 
 `scripts/nova_admin.py` is an interactive REPL over those routes (`guild`, `config`, `feature`, `reload`, `backfill`, `ccboard`, `trigger`, `info`, `inspect`); `scripts/bridge_curl.py` signs raw bridge calls for manual use.
 

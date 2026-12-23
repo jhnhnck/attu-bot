@@ -4,11 +4,12 @@
 
 - replace legacy starboard per guild while keeping the board channel, post links and /stars
 - preview the conversion, rehearse on a copy and verify a backup before production changes
+- resume interrupted copies and rate-limit edits to existing linked posts after verification
 - observe CCBoard before retiring the legacy reader and writer
 
 ## non-goals
 
-- reverse synchronization, mass regeneration, new scoring features or a database engine change
+- reverse synchronization, automatic publication of unlinked history or a database engine change
 
 ## constraints
 
@@ -45,7 +46,7 @@ a restore loses database changes since the snapshot. recovery is best effort. Di
 
 ### phase 2 - cutover and observation
 
-**scope:** follow the feature runbook one guild at a time. back up, pause legacy processing, convert, verify, enable CCBoard alone and reconcile the gap. leave legacy records intact.
+**scope:** follow the feature runbook one guild at a time. back up, pause legacy processing, convert, verify, enable CCBoard alone and reconcile the gap. after approval, refresh linked posts only and review skipped edits. leave legacy records intact.
 
 **dod:** record backup identity, settings, preview and actual counts, spot checks of links, commands, reactions and leaderboard behavior, reconciliation gaps and observation results. pause on discrepancies.
 

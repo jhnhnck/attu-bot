@@ -118,7 +118,7 @@ def test_invalidate_cache_valid_signature(client, bridge_config):
     assert r.json() == {'success': True}
 
 
-@pytest.mark.parametrize('operation', ['convert', 'recover', 'recount'])
+@pytest.mark.parametrize('operation', ['convert', 'regen', 'regen-linked', 'status', 'recover', 'recount'])
 def test_ccboard_routes_require_signature(client, operation):
     assert client.post(f'/bridge/ops/ccboard/{operation}', json={'guild_id': '111'}).status_code == 401
 
@@ -180,3 +180,35 @@ async def test_conversion_requires_paused_boards_and_matching_settings(make_guil
     cfg.starboard.emojis = {'🔥': '#ffeedd'}
     with pytest.raises(ConversionBlockedError, match='legacy emoji'):
         await convert_guild(cfg.id, dry_run=False)
+
+
+@pytest.mark.parametrize('operation', ['convert', 'regen-linked', 'status'])
+def test_signed_maintenance(client, bridge_config, operation):
+    from nova_core.ccboard import maintenance
+
+    path = f'/bridge/ops/ccboard/{operation}'
+    body = b'{"guild_id":"111","resume":true,"dry_run":false}'
+    signature = _sign(bridge_config.secret, 'POST', path, body, int(time.time()))
+    with patch.object(maintenance, 'start', return_value={'state': 'running'}) as start, patch.object(maintenance, 'status', return_value={'state': 'idle'}) as status:
+        response = client.post(path, content=body, headers={'x-bridge-signature': signature, 'content-type': 'application/json'})
+        assert response.status_code == 200
+        if operation == 'status':
+            status.assert_awaited_once_with(111)
+            start.assert_not_awaited()
+        else:
+            start.assert_awaited_once_with(111, 'convert' if operation == 'convert' else 'linked', resume=True)
+
+
+def test_stale_checkpoint_and_private_status():
+    from freezegun import freeze_time
+
+    from nova_core.ccboard.maintenance import Progress
+
+    with freeze_time('2026-12-23') as clock:
+        progress = Progress(operation='linked', fingerprint='internal', total=3, stats={}, updated_at=int(time.time()))
+        assert progress.report()['state'] == 'running'
+        assert not {'revision', 'fingerprint', 'pending'} & progress.report().keys()
+        clock.tick(120)
+        assert progress.report()['state'] == 'interrupted'
+        progress.state = 'complete'
+        assert progress.report()['state'] == 'complete'

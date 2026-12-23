@@ -30,7 +30,11 @@ class BackfillGuildBody(BaseModel):
     lookback_days: int = 1
 
 
-class CcboardConvertBody(BaseModel):
+class MaintenanceBody(BaseModel):
+    resume: StrictBool = False
+
+
+class CcboardConvertBody(MaintenanceBody):
     dry_run: StrictBool = True
 
 
@@ -134,7 +138,7 @@ async def ops_ccboard_regen(
     bridge: Annotated[BridgeClient, Depends(get_bridge)],
 ) -> Any:
     guild_id = await _resolve_guild(slug, config, bridge)
-    return await bridge.post_op('/bridge/ops/ccboard/regen', {'guild_id': guild_id})
+    return await bridge.post_op('/bridge/ops/ccboard/regen', {'guild_id': str(guild_id)})
 
 
 @router.post('/ops/{slug}/ccboard/purge')
@@ -156,10 +160,36 @@ async def ops_ccboard_convert(
     bridge: Annotated[BridgeClient, Depends(get_bridge)],
 ) -> Any:
     guild_id = await _resolve_guild(slug, config, bridge)
-    result = await bridge.post_op('/bridge/ops/ccboard/convert', {'guild_id': str(guild_id), 'dry_run': body.dry_run}, timeout=3600.0)
+    return await _maintenance(bridge, guild_id, 'convert', body)
+
+
+async def _maintenance(bridge: BridgeClient, guild_id: int, operation: str, body: MaintenanceBody) -> Any:
+    payload = {'guild_id': str(guild_id), **body.model_dump()}
+    result = await bridge.post_op(f'/bridge/ops/ccboard/{operation}', payload, timeout=3600.0)
     if 'blocked' in result:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=result['blocked'])
     return result
+
+
+@router.post('/ops/{slug}/ccboard/regen-linked')
+async def ops_ccboard_regen_linked(
+    slug: str,
+    body: MaintenanceBody,
+    config: Annotated[ServerConfig, Depends(get_config)],
+    bridge: Annotated[BridgeClient, Depends(get_bridge)],
+) -> Any:
+    guild_id = await _resolve_guild(slug, config, bridge)
+    return await _maintenance(bridge, guild_id, 'regen-linked', body)
+
+
+@router.post('/ops/{slug}/ccboard/status')
+async def ops_ccboard_status(
+    slug: str,
+    config: Annotated[ServerConfig, Depends(get_config)],
+    bridge: Annotated[BridgeClient, Depends(get_bridge)],
+) -> Any:
+    guild_id = await _resolve_guild(slug, config, bridge)
+    return await _maintenance(bridge, guild_id, 'status', MaintenanceBody())
 
 
 @router.post('/ops/{slug}/ccboard/recover')
