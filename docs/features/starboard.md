@@ -27,11 +27,9 @@ Only emojis listed in `emojis` are tracked. Any other reaction is silently ignor
 - each user gets **one vote per message** - their first reaction counts; subsequent reactions with different emojis are auto-removed from discord; no double counting across emojis
 - messages in the starboard channel itself are also eligible to be starred; the bot redirects those reactions to the original message record
 - a post is created once any single emoji reaches a weighted count of **2** (requires at least 2 different users reacting with the same emoji, or 1 super + 1 normal on the same emoji)
-- a starboard post is deleted if reactions drop below threshold; the reference is cleared so a new post can be created if reactions recover
-- if all reactions on a message are cleared (e.g. by a moderator), the bot clears the reaction state and deletes the starboard post if it exists
-- if all reactions of a single emoji are cleared, that emoji is removed from the record and the post is updated or deleted as appropriate
+- existing posts keep their IDs when scores fall below the creation threshold. clearing all reactions or a single emoji updates the stored votes and the existing post
 - the bot reacts to its own starboard post with all active emojis
-- if the starboard post was created by an old bot (can't edit it), the bot sends a reply with the updated content and tracks that as the new post
+- if an old bot's post cannot be edited and still qualifies, the bot sends a reply with the updated content and tracks that as the new post
 - if a starboard post is deleted externally, the reference is cleared so a new post can be created next time the count changes
 - a star should only ever be removed when explicitly received as a reaction remove event
 - when the bot removes a reaction (self-star, duplicate cleanup), it registers the removal in `_pending_bot_removals` so the echoed `on_raw_reaction_remove` event from discord is ignored and does not decrement legitimate votes
@@ -154,5 +152,5 @@ only announces at exactly those counts - no announcement at 4, 6, etc. errors du
 ## metadata
 
 ```yaml
-last_updated: 2026-12-21
+last_updated: 2026-12-23
 ```

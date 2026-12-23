@@ -78,8 +78,8 @@ class ManagerTask(BaseTask):
     """periodically sync settled ccboard entries to discord posts.
 
     the watcher writes is_dirty=True on every reaction event; this task picks up entries
-    whose last_reaction_at is at least 60s old, syncs the discord post (create / edit /
-    delete), and clears is_dirty. processing one entry per acquired lock keeps the
+    whose last_reaction_at is at least 60s old, creates or edits the discord post,
+    and clears is_dirty. processing one entry per acquired lock keeps the
     watcher's reaction handler and migration commands serialized on the same key.
     """
 
@@ -125,37 +125,18 @@ class ManagerTask(BaseTask):
                     except Exception:
                         logger.exception(f'ccboard manager: mark_synced failed for message {entry.message_id}')
 
-    async def _sync_post(self, entry: BoardEntryDocument, cfg: GuildCCBoard) -> None:  # noqa: PLR0911, PLR0912, PLR0915 - branchy create/update/delete/replace logic with multiple discord error cases
-        """create / edit / delete the discord post for one settled entry."""
+    async def _sync_post(self, entry: BoardEntryDocument, cfg: GuildCCBoard) -> None:  # noqa: PLR0911, PLR0912, PLR0915 - branchy create/update/replace logic with multiple discord error cases
+        """create or edit the discord post for one settled entry."""
         from nova_core.client.core import bot
 
         entry_repo = _get_entry_repo()
         jump_url = format_message_link(entry.guild_id, entry.channel_id, entry.message_id)
         content = f'{entry.net_points} {cfg.points_label} | {jump_url}'
 
-        # below threshold: delete any existing post and clear the reference
-        if entry.positive_points < cfg.threshold:
-            if entry.starboard_message_id is None:
-                return
-            channel = bot.get_channel(cfg.channel_id)
-            if channel is None:
-                try:
-                    channel = await bot.fetch_channel(cfg.channel_id)
-                except Exception as err:
-                    logger.warning(f'ccboard manager: channel {cfg.channel_id} unavailable: {err}')
-                    return
-            try:
-                old = channel.get_partial_message(entry.starboard_message_id)
-                await old.delete()
-                logger.info(f'ccboard manager: deleted post {entry.starboard_message_id} for message {entry.message_id}; below threshold')
-            except discord.NotFound:
-                logger.debug(f'ccboard manager: post {entry.starboard_message_id} already gone')
-            except Exception as err:
-                logger.warning(f'ccboard manager: could not delete post {entry.starboard_message_id}: {err}')
-            await entry_repo.set_starboard_message(entry.message_id, None)
+        qualifies = entry.positive_points >= cfg.threshold
+        if entry.starboard_message_id is None and not qualifies:
             return
 
-        # at/above threshold: ensure the channel is reachable
         channel = bot.get_channel(cfg.channel_id)
         if channel is None:
             try:
@@ -178,13 +159,16 @@ class ManagerTask(BaseTask):
             logger.debug(f'ccboard manager: updated post {entry.starboard_message_id} for message {entry.message_id}')
             return
         except discord.NotFound:
-            # post was deleted externally; clear the reference and fall through to recreate
-            logger.warning(f'ccboard manager: post {entry.starboard_message_id} not found, recreating')
+            # an externally deleted post must qualify again before replacement
+            logger.warning(f'ccboard manager: post {entry.starboard_message_id} not found, clearing reference')
             await entry_repo.set_starboard_message(entry.message_id, None)
             entry.starboard_message_id = None
-            await self._create_post(entry, cfg, channel, content, embeds)
+            if qualifies:
+                await self._create_post(entry, cfg, channel, content, embeds)
             return
         except discord.Forbidden:
+            if not qualifies:
+                return
             # uneditable post (legacy bot's message); reply once to keep a jump path
             if entry.reply_created:
                 logger.debug(f'ccboard manager: skipping repeat reply for uneditable post {entry.starboard_message_id}')

@@ -154,25 +154,45 @@ def test_sweep_message_text_contains_user_mention():
 
 
 @pytest.mark.asyncio
-async def test_below_threshold_with_post_deletes_and_clears():
-    """positive_points < threshold and a post exists -> delete the post and clear the reference"""
-    entry = _make_entry(starboard_message_id=post_id, positive_points=1, net_points=1)
-    cfg = _make_cfg(threshold=2)
-
+@pytest.mark.parametrize('points', [0, 1])
+async def test_below_threshold_keeps_post_and_updates_score(points):
+    entry = _make_entry(starboard_message_id=post_id, positive_points=points, net_points=points)
     repo = _patched_repo()
     channel = _patched_channel()
-    partial = MagicMock()
-    partial.delete = AsyncMock()
-    channel.get_partial_message.return_value = partial
+    post = AsyncMock()
+    channel.get_partial_message.return_value = post
 
-    bot = _stub_get_channel(channel)
-    task = ManagerTask()
+    with patch('nova_core.ccboard.manager._get_entry_repo', return_value=repo), patch('nova_core.client.core.bot', _stub_get_channel(channel)):
+        await ManagerTask()._sync_post(entry, _make_cfg())
 
-    with patch('nova_core.ccboard.manager._get_entry_repo', return_value=repo), patch('nova_core.client.core.bot', bot):
-        await task._sync_post(entry, cfg)
+    channel.get_partial_message.assert_called_once_with(post_id)
+    post.edit.assert_awaited_once()
+    assert post.edit.await_args.kwargs['content'].startswith(f'{points} stars | ')
+    post.delete.assert_not_awaited()
+    repo.set_starboard_message.assert_not_awaited()
+    channel.send.assert_not_awaited()
 
-    partial.delete.assert_awaited_once()
-    repo.set_starboard_message.assert_awaited_once_with(message_id, None)
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('status', [403, 404])
+async def test_below_threshold_does_not_send_replacements(status):
+    entry = _make_entry(starboard_message_id=post_id, positive_points=1, net_points=1)
+    repo = _patched_repo()
+    channel = _patched_channel()
+    error = discord.Forbidden if status == 403 else discord.NotFound
+    post = AsyncMock()
+    post.edit.side_effect = error(MagicMock(status=status), 'unavailable')
+    channel.get_partial_message.return_value = post
+
+    with patch('nova_core.ccboard.manager._get_entry_repo', return_value=repo), patch('nova_core.client.core.bot', _stub_get_channel(channel)):
+        await ManagerTask()._sync_post(entry, _make_cfg())
+
+    post.delete.assert_not_awaited()
+    channel.send.assert_not_awaited()
+    if status == 404:
+        repo.set_starboard_message.assert_awaited_once_with(message_id, None)
+    else:
+        repo.set_starboard_message.assert_not_awaited()
 
 
 @pytest.mark.asyncio

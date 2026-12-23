@@ -58,9 +58,9 @@ the admin API saves guild settings and requests a bot reload. verify both switch
 - reactions on the board post itself redirect to the original message; reactions on `/stars` display messages also redirect (multi-key index on `display_message_ids`)
 - a board post is created when `positive_points >= threshold`; threshold uses positive-value emojis only
 - negative-value emojis count toward `net_points` but cannot block posting on their own
-- a board post is deleted when `positive_points` drops below threshold; the reference is cleared so a new post can be created if reactions recover later
-- if all reactions on a message are cleared (moderator wipe), the bot soft-deletes every reaction record on that message and deletes the board post if one exists
-- if a board post is deleted externally, `starboard_message_id` is cleared on the next sync and a new post is created on the next dirty-entry tick
+- the threshold applies to new posts and replacements. existing posts keep their IDs and update in place even at zero points. an uneditable post below threshold gets no replacement reply
+- clearing all reactions soft-deletes the votes and updates the score. use an explicit purge to remove a tracked post
+- if a post was deleted externally, the next sync clears the stale reference and recreates the post only if it qualifies
 - a reaction record is only soft-deleted on an explicit `reaction_remove` event — never assumed removed
 - bot-removal echo suppression: every time the watcher calls `discord.remove_reaction` itself, it registers a `(channel_id, message_id, user_id, emoji_str)` key on `_pending_bot_removals` before the api call. the echoed `on_raw_reaction_remove` consumes the key and returns early. without this, vote changes and self-star auto-removals would corrupt point totals.
 
@@ -108,7 +108,7 @@ helpers (`parse_jump_url`, `_is_image`, `_looks_like_image_url`, `_hydrate_store
 | `handle_reaction_clear(...)` | `watcher` | bulk soft-delete on full clear |
 | `handle_reaction_clear_emoji(...)` | `watcher` | bulk soft-delete by emoji |
 | `ManagerTask.run()` | `manager` | 10s poll; finds dirty entries past the 60s settle debounce |
-| `_sync_post(entry, config)` | `manager` | create/update/delete the board post for one entry |
+| `_sync_post(entry, config)` | `manager` | create or update the board post for one entry |
 | `build_embeds(entry, config)` | `builder` | runs the rule pipeline and returns the full embed list |
 | `ccboard convert [--confirm]` | preview a guild copy or explicitly import into empty CCBoard collections for this guild |
 | `AuditorTask` (+ `reconcile_entry`, `reconcile_guild`, `recount_entry`, `discover_guild`, `cleanup_orphans`) | `auditor` | manual-trigger task; `reconcile_entry` (phase 2.2) carries a `to_recount` bucket gated by the staleness predicate `(last_recounted_at or reacted_at) < cfg.weights_updated_at` (phase 2.3, option B+); `recount_entry` is a thin tag wrapper; `reconcile_guild` (phase 2.4) iterates all entries per-guild under a 90s budget; `discover_guild` (phase 2.4) scans channel history scoped to channels with existing entries under the same budget; `cleanup_orphans` (phase 2.5) scans the ccboard output channel for bot-authored posts with no `BoardEntryDocument` twin; respects a grace period so recently-failed manager writes are not prematurely deleted |
@@ -180,8 +180,10 @@ legacy checks for two points per emoji and weights a super reaction at 1.5. CCBo
 | `entries_processed`, `linked_posts` | source messages and existing post references |
 | `reactions_migrated`, `collapsed_votes` | distinct votes and extra records merged for the same user and message. the last stored vote wins, with super votes processed last |
 | `skipped_unweighted_emojis` | individual reactions missing weights. confirmation blocks before writing |
-| `linked_below_threshold`, `unlinked_above_threshold` | posts at risk of removal and unlinked entries eligible for creation on a future sync |
+| `linked_below_threshold`, `unlinked_above_threshold` | retained posts below the creation threshold and unlinked entries eligible for creation on a future sync |
 | `missing_snapshots`, `discord_fetched`, `placeholder` | missing stored originals, successful fallback reads and unavailable originals retained with minimal snapshots. the last two counts are only known on apply |
+
+if a linked entry has a missing original or a legacy total without voter IDs, compare the board post’s jump link with the original channel and message IDs before rechecking or recounting. stop on a mismatch and check both IDs for existing entries. preserve the post ID when correcting the mapping. a numeric total alone cannot identify voters. conversion fetches missing message content but does not rebuild votes from live reactions.
 
 ### enable and observe
 
@@ -222,6 +224,6 @@ these are load-bearing design constraints in the auditor and watcher. violating 
 ## metadata
 
 ```yaml
-last_updated: 2026-12-21
+last_updated: 2026-12-23
 status: conversion tooling available, production cutover pending
 ```

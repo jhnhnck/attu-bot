@@ -815,12 +815,9 @@ async def _sync_starboard_post(guild_id: int, doc: StarredMessageDocument, guild
     color = dominant_color(doc.reactions, sb.emojis, super_reactions=doc.super_reactions)
     embeds = await build_embeds(msg_doc, guild_id, color)
 
+    qualifies = any(_weighted_count(emoji, doc.reactions, doc.super_reactions) >= 2 for emoji in doc.reactions.keys() | doc.super_reactions.keys())
     if doc.starboard_message_id is None:
-        max_weight = max(
-            (_weighted_count(e, doc.reactions, doc.super_reactions) for e in (set(doc.reactions) | set(doc.super_reactions))),
-            default=0.0,
-        )
-        if max_weight < 2:
+        if not qualifies:
             return
         # send with a brief notification preview so push notifications show message context
         # instead of just a bare jump URL; edit to the full content after db write + reactions
@@ -865,25 +862,6 @@ async def _sync_starboard_post(guild_id: int, doc: StarredMessageDocument, guild
         await _check_and_announce_sweep(guild_id, doc.author_id, channel)
         return
 
-    # starboard_message_id is guaranteed non-None here
-    if doc.starboard_message_id is None:
-        return
-    max_weight = max(
-        (_weighted_count(e, doc.reactions, doc.super_reactions) for e in (set(doc.reactions) | set(doc.super_reactions))),
-        default=0.0,
-    )
-    if max_weight < 2:
-        try:
-            sb_msg = channel.get_partial_message(doc.starboard_message_id)
-            await sb_msg.delete()
-            logger.info(f'starboard: deleted post {doc.starboard_message_id} for message {doc.message_id}; fell below threshold')
-        except discord.NotFound:
-            logger.debug(f'starboard: post {doc.starboard_message_id} already gone')
-        except Exception as err:
-            logger.warning(f'starboard: could not delete post {doc.starboard_message_id}: {err}')
-        with contextlib.suppress(Exception):
-            await repo.set_starboard_message(doc.message_id, None)
-        return
     try:
         sb_msg = channel.get_partial_message(doc.starboard_message_id)
         await sb_msg.edit(content=content, embeds=embeds)
@@ -893,6 +871,8 @@ async def _sync_starboard_post(guild_id: int, doc: StarredMessageDocument, guild
         logger.warning(f'starboard: post {doc.starboard_message_id} not found, clearing reference')
         await repo.set_starboard_message(doc.message_id, None)
     except discord.Forbidden:
+        if not qualifies:
+            return
         # not our message (old bot); send a reply to the old post so it's easy to jump to
         if doc.reply_created:
             # already sent a reply once; don't stack more replies if it also becomes uneditable

@@ -4,6 +4,7 @@
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import discord
 import pytest
 
 from nova_core.database.models import MessageAuthor, MessageContent, MessageDocument, MessageRefs, StarredMessageDocument
@@ -586,14 +587,16 @@ async def test_sync_creates_post_when_two_users_react_same_emoji(make_starboard_
     channel.send.assert_called_once()
 
 
-async def test_sync_deletes_post_when_falls_below_threshold(make_starboard_guild, mock_sb_repo):
+@pytest.mark.parametrize(('points', 'forbidden'), [(0, False), (1, False), (1, True)])
+async def test_sync_keeps_post_below_threshold(make_starboard_guild, mock_sb_repo, points, forbidden):
     from nova_core.starboard.handlers import _sync_starboard_post
 
     cfg = make_starboard_guild()
-    # post exists but only one user reacted - max per-emoji weight is 1.0 < 2
-    doc = _make_star_doc(reactions={emoji_star: [user_a]}, starboard_message_id=test_starboard_msg, weighted_total=1.0)
+    doc = _make_star_doc(reactions={emoji_star: [user_a]} if points else {}, starboard_message_id=test_starboard_msg, weighted_total=float(points))
 
     sb_msg = AsyncMock()
+    if forbidden:
+        sb_msg.edit.side_effect = discord.Forbidden(MagicMock(status=403), 'uneditable')
     channel = AsyncMock()
     channel.get_partial_message = MagicMock(return_value=sb_msg)
     msg_doc = _make_msg_doc()
@@ -605,9 +608,11 @@ async def test_sync_deletes_post_when_falls_below_threshold(make_starboard_guild
 
         await _sync_starboard_post(test_guild, doc, cfg)
 
-    sb_msg.delete.assert_called_once()
-    mock_sb_repo.set_starboard_message.assert_called_once_with(test_message, None)
-    sb_msg.edit.assert_not_called()
+    channel.get_partial_message.assert_called_once_with(test_starboard_msg)
+    sb_msg.edit.assert_awaited_once()
+    sb_msg.delete.assert_not_awaited()
+    mock_sb_repo.set_starboard_message.assert_not_awaited()
+    channel.send.assert_not_awaited()
 
 
 async def test_sync_does_not_delete_post_at_threshold(make_starboard_guild, mock_sb_repo):
@@ -650,6 +655,29 @@ def _make_discord_user(user_id: int, *, bot: bool = False) -> MagicMock:
     user.id = user_id
     user.bot = bot
     return user
+
+
+async def test_backfill_rebuilds_missing_voters_from_original(make_starboard_guild, mock_sb_and_msg_repos):
+    """recheck must use eligible voters, even when the legacy total survived without voter IDs."""
+    from nova_core.starboard.handlers import backfill_message_reactions
+
+    make_starboard_guild()
+    repo, messages = mock_sb_and_msg_repos
+    repo.get.return_value = _make_star_doc(total_reactions=3, starboard_message_id=test_starboard_msg)
+    messages.get.return_value = _make_msg_doc()
+    message = MagicMock(id=test_message)
+    message.author.id = test_author
+    message.channel.id = test_channel
+    voters = {user_a, user_b, user_c, 100000004}
+    message.reactions = [_make_discord_reaction(emoji_star, [_make_discord_user(uid) for uid in voters])]
+
+    with patch('nova_core.starboard.handlers._sync_starboard_post', new_callable=AsyncMock):
+        await backfill_message_reactions(message, test_guild)
+
+    saved = repo.upsert.await_args.args[0]
+    assert set(saved.reactions[emoji_star]) == voters
+    assert saved.total_reactions == saved.weighted_total == 4
+    assert saved.starboard_message_id == test_starboard_msg
 
 
 async def test_backfill_enforces_one_vote_per_user(make_starboard_guild, mock_sb_repo):

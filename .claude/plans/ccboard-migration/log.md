@@ -68,3 +68,11 @@ used `2026-12-23_124415.tar.bz2` (SHA-256 `c6b07bfdf306fcbd8d4549d1720163f68db1d
 phase 1 stays open. review the flagged entries before reconciling, especially deleted originals and credited-author votes. verify the actual admin path and live behavior with an authorized controlled guild before production. take a fresh verified backup before any production changes.
 
 checks - representative restore yes, offline conversion and interruption recovery yes, all entry and vote comparisons yes, offline contention yes, diff and scope yes, controlled Discord check no, production cutover no. application suite, lint, config, API and schema changes are n/a for this documentation-only update.
+
+### 2026-12-23 - preserve posts below threshold
+
+both board managers now use thresholds for creation and replacement. a score decrease or full reaction clear keeps the existing post and link. the earlier rehearsal's one zero-point link and nine marginal links can still change score on reconciliation.
+
+the linked placeholder has a stored legacy total of three, no voter IDs and no archived source. its board embed exactly matches a different author's archived message 213 milliseconds later in the same channel. that message already has four stored voters and a separate linked post displaying four. both saved jump links agree with their respective rows. keep the four-vote row intact. review the older post separately before any regeneration or repair. matching text does not prove identical authorship. no live Discord verification or database edits.
+
+checks - threshold regression coverage yes, offline four-voter backfill yes, full suite yes (1,390 passed), docs yes, diff review yes, new lint findings no, touched formatting yes. repository lint clean no (118 existing findings including six unchanged in the two handlers), repository formatting clean no (three unrelated files). new persistence operations, schema, config, commands, API and framework registration n/a.
