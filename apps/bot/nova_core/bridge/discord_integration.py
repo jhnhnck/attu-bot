@@ -54,7 +54,15 @@ async def get_guild_channels(guild_id: int) -> list[dict[str, Any]] | None:
 
     try:
         guild = await bot.fetch_guild(guild_id)
-        channels = await guild.fetch_channels()
+        try:
+            channels = await guild.fetch_channels()
+        except discord.InvalidData:
+            # pycord's gateway parser skips unsupported channel types while the REST parser rejects the whole list
+            cached_guild = bot.get_guild(guild_id)
+            if cached_guild is None or cached_guild.unavailable or not cached_guild.channels:
+                raise
+            logger.warning(f'using gateway channels for guild {guild_id} after invalid channel data', exc_info=True)
+            channels = cached_guild.channels
         threads = await guild.active_threads()
 
         result = []

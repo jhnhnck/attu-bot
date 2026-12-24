@@ -11,7 +11,7 @@ _time.tzset()
 from unittest.mock import MagicMock
 
 import pytest
-from nova_admin import _AdminSession
+from nova_admin import AdminCmd, _AdminSession
 
 
 pytestmark = pytest.mark.unit
@@ -358,3 +358,78 @@ def test_board_progress(command, operation, capsys):
     assert client.request.call_args.args[1].endswith(f'/ccboard/{operation}')
     assert client.request.call_args.kwargs['json']['resume'] == (operation != 'status')
     assert '20/123 processed' in capsys.readouterr().out
+
+
+def test_guild_use_no_cache_can_read_epoch_without_channel_or_role_access(capsys):
+    session = _session()
+    session.current_guild = {'slug': 'old'}
+    session.channels = [{'name': 'old-channel'}]
+    session.roles = [{'name': 'old-role'}]
+    client = MagicMock()
+    client.request.side_effect = [
+        _resp([{'slug': 'test-guild', 'id': '111', 'name': 'Test Guild'}]),
+        _resp({'time': 100, 'year': 42, 'length': 14, 'paused': False, 'rollover_minutes': 1020}),
+    ]
+    cli = AdminCmd(session, client)
+    cli.onecmd('guild use test-guild --no-cache')
+    cli.onecmd('info epoch')
+    assert session.guild_slug() == 'test-guild'
+    assert session.channels == session.roles == []
+    assert [call.args[1] for call in client.request.call_args_list] == [
+        f'{session.server_url}/api/admin/guilds',
+        f'{session.server_url}/api/admin/ops/test-guild/info/epoch',
+    ]
+    assert '42 PC' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('resource', ['channels', 'roles'])
+def test_guild_use_reports_failing_endpoint(resource, capsys):
+    session = _session()
+    client = MagicMock()
+    responses = [_resp([{'slug': 'test-guild', 'id': '111', 'name': 'Test Guild'}])]
+    if resource == 'roles':
+        responses.append(_resp([]))
+    client.request.side_effect = [*responses, _resp({'detail': 'private error'}, status=500)]
+    AdminCmd(session, client).onecmd('guild use test-guild')
+    out = capsys.readouterr().out
+    assert f'error 500 on GET /api/admin/guilds/test-guild/{resource}' in out
+    assert 'private error' not in out
+    assert session.current_guild is None
+
+
+@pytest.mark.parametrize('args', ['', '--no-cache', 'test-guild --other'])
+def test_guild_use_rejects_invalid_options(args, capsys):
+    client = MagicMock()
+    AdminCmd(_session(), client).onecmd(f'guild use {args}')
+    client.request.assert_not_called()
+    assert 'usage: guild use' in capsys.readouterr().out
+
+
+def test_interrupt_during_command_keeps_prompt_and_never_replays(capsys):
+    client = MagicMock()
+    client.request.side_effect = KeyboardInterrupt()
+    session = _session()
+    session.current_guild = {'slug': 'test-guild'}
+    cli = AdminCmd(session, client)
+    assert not cli.onecmd('config set epoch.year 42')
+    assert not cli.onecmd('')
+    client.request.assert_called_once()
+    assert 'check server state' in capsys.readouterr().out
+    assert session.guild_slug() == 'test-guild'
+
+
+@pytest.mark.parametrize('interrupt_at_ping', [False, True])
+def test_interrupt_during_startup_or_prompt_exits_cleanly(monkeypatch, interrupt_at_ping):
+    import nova_admin
+
+    client = MagicMock()
+    client.__enter__.return_value = client
+    client.request.return_value = _resp({'ok': True})
+    if interrupt_at_ping:
+        client.request.side_effect = KeyboardInterrupt()
+    monkeypatch.setattr('sys.argv', ['nova_admin'])
+    monkeypatch.setenv('ATTU_ADMIN_KEY', 'test-key')
+    monkeypatch.setattr(nova_admin.httpx, 'Client', lambda **kwargs: client)
+    monkeypatch.setattr('builtins.input', MagicMock(side_effect=KeyboardInterrupt()))
+    assert nova_admin.main() == 130
+    client.__exit__.assert_called_once()

@@ -87,6 +87,8 @@ _(empty; populated at triage)_
 - 🔴 `2026-12-23` `apps/bot/nova_core/tasks/db_backup.py` failed external compression could leave a zero-byte backup at the final path. reproduced with bzip2 absent from PATH. switched to Python compression, verified staging and atomic publication. production restore verification pending
 - 🔴 `2026-12-23` `scripts/deploy.py` left the version bump off remote `trunk` and rolled back healthy releases on push failure. both deploy paths now check branch ancestry and publish the tested commit to both branches with its tag after health checks. verified rejection and retry using a local git remote
 - 🔴 `2026-12-24` the starboard and ccboard manifests registered `/stars` and `/cc` again after extension setup. removed both duplicate registrations and verified the pending global command list after both features load
+- 🔴 `2026-12-24` pycord rejected the full channel list when it encountered type 20. the bridge now falls back to available gateway channels, and the admin CLI can skip channel and role lookups with `guild use <slug> --no-cache`
+- 🔴 `2026-12-24` ctrl+c in the admin CLI printed a traceback. interrupts now exit cleanly at the prompt or stop waiting on an active command. a blank line no longer repeats the previous operation
 
 ---
 
@@ -138,7 +140,7 @@ read every entry in full, assign severity + disposition, and surface patterns wh
 
 ```yaml
 last_updated: 2026-12-24
-total_resolved: 11
+total_resolved: 13
 ```
 
 ## open

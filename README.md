@@ -91,6 +91,10 @@ Production Compose publishes the API at `http://127.0.1.6:8080` on the host. Use
 
 `scripts/nova_admin.py` is an interactive REPL over those routes (`guild`, `config`, `feature`, `reload`, `backfill`, `ccboard`, `trigger`, `info`, `inspect`); `scripts/bridge_curl.py` signs raw bridge calls for manual use.
 
+Use `guild list` to find the exact slug. If channel or role lookup fails during selection, use `guild use <slug> --no-cache` to skip both lookups and clear the previous guild's cached lists. You can then run `config list epoch`, `info epoch` and `info year-stats`. Run `guild refresh` to load channels and roles when available. If Pycord encounters an unsupported channel type, the bot falls back to the available guild's cached channels and still requests active threads.
+
+Ctrl+C at the prompt exits. During a command it stops the local wait and returns to the prompt. Check server state before repeating a change because the original request may still finish. Pressing Enter on a blank line does nothing.
+
 ## setup
 
 ### configuration

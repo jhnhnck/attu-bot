@@ -60,6 +60,9 @@ class _AdminSession:
         r = client.request(method, url, headers=headers, **kwargs)
         if r.is_success:
             return r.json()
+        if r.status_code >= 500:
+            print(f'error {r.status_code} on {method} {path}')
+            return None
         try:
             detail = r.json().get('detail', r.text)
         except Exception:
@@ -75,12 +78,17 @@ class _AdminSession:
         """verify the server is reachable and the api key is valid."""
         return self._request(client, 'GET', '/api/admin/ping') is not None
 
-    def select_guild(self, client: httpx.Client, slug: str) -> bool:
+    def select_guild(self, client: httpx.Client, slug: str, *, load_cache: bool = True) -> bool:
         guilds = self.get_guilds(client)
         guild = next((g for g in guilds if g.get('slug') == slug), None)
         if guild is None:
             print(f'guild not found: {slug}')
             return False
+        if not load_cache:
+            self.current_guild = guild
+            self.channels = []
+            self.roles = []
+            return True
         channels = self._request(client, 'GET', f'/api/admin/guilds/{slug}/channels')
         if channels is None:
             return False
@@ -143,13 +151,23 @@ class AdminCmd(cmd.Cmd):
         self.session = session
         self.client = client
 
+    def emptyline(self) -> None:
+        """never repeat an admin operation on an empty line."""
+
+    def onecmd(self, line: str) -> bool | None:
+        try:
+            return super().onecmd(line)
+        except KeyboardInterrupt:
+            print('\ninterrupted locally. check server state before retrying a change')
+            return False
+
     # --- guild ---
 
     def do_guild(self, arg: str) -> None:
-        """guild list | use <slug> | channels | roles | status | refresh."""
+        """guild list | use <slug> [--no-cache] | channels | roles | status | refresh."""
         parts = arg.split(None, 1)
         if not parts:
-            print('usage: guild list | use <slug> | channels | roles | status | refresh')
+            print('usage: guild list | use <slug> [--no-cache] | channels | roles | status | refresh')
             return
         sub = parts[0]
         rest = parts[1].strip() if len(parts) > 1 else ''
@@ -163,18 +181,20 @@ class AdminCmd(cmd.Cmd):
                 print(f'{g["slug"]:<30} {g["name"]}{active}')
 
         elif sub == 'use':
-            if not rest:
-                print('usage: guild use <slug>')
+            args = rest.split()
+            if not args or args[0].startswith('-') or args[1:] not in ([], ['--no-cache']):
+                print('usage: guild use <slug> [--no-cache]')
                 return
-            if self.session.select_guild(self.client, rest):
+            slug = args[0]
+            if self.session.select_guild(self.client, slug, load_cache=len(args) == 1):
                 g = self.session.current_guild
-                print(f'switched to {rest!r} ({g["name"]}, role={g.get("role")})')
+                print(f'switched to {slug!r} ({g["name"]}, role={g.get("role")})')
 
         elif sub == 'channels':
             if not self.session.require_guild():
                 return
             if not self.session.channels:
-                print('(no channels cached - run: guild use <slug>)')
+                print('(no channels cached - run: guild refresh)')
                 return
             for ch in self.session.channels:
                 print(f'{ch["slug"]:<30} {ch["name"]:<30} {ch["type"]}')
@@ -183,7 +203,7 @@ class AdminCmd(cmd.Cmd):
             if not self.session.require_guild():
                 return
             if not self.session.roles:
-                print('(no roles cached - run: guild use <slug>)')
+                print('(no roles cached - run: guild refresh)')
                 return
             for r in self.session.roles:
                 print(f'{r["slug"]:<30} {r["name"]}')
@@ -204,7 +224,7 @@ class AdminCmd(cmd.Cmd):
                 print('channels and roles refreshed')
 
         else:
-            print('usage: guild list | use <slug> | channels | roles | status | refresh')
+            print('usage: guild list | use <slug> [--no-cache] | channels | roles | status | refresh')
 
     # --- config ---
 
@@ -656,12 +676,19 @@ def main() -> int:
     with httpx.Client(timeout=httpx.Timeout(30.0, read=None)) as client:
         try:
             reachable = session.ping(client)
+        except KeyboardInterrupt:
+            print()
+            return 130
         except httpx.TransportError as e:
             print(f'error: cannot reach {args.server} - {e}', file=sys.stderr)
             return 1
         if not reachable:
             return 1
-        AdminCmd(session, client).cmdloop()
+        try:
+            AdminCmd(session, client).cmdloop()
+        except KeyboardInterrupt:
+            print()
+            return 130
     return 0
 
 

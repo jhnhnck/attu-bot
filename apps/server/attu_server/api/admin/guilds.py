@@ -4,10 +4,11 @@
 import asyncio
 from typing import Annotated, Any
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from attu_server.api.admin.slugs import make_slug_map, resolve_guild_id
-from attu_server.bridge_client import BridgeClient
+from attu_server.bridge_client import BridgeClient, BridgeError
 from attu_server.config import ServerConfig
 from attu_server.deps import get_bridge, get_config
 
@@ -41,7 +42,10 @@ async def list_guild_channels(
     guild_id = resolve_guild_id(slug, slug_map)
     if guild_id is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='guild not found')
-    channels = await bridge.get_guild_channels(guild_id)
+    try:
+        channels = await bridge.get_guild_channels(guild_id)
+    except (BridgeError, httpx.HTTPStatusError) as e:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail='could not load guild channels from the bot') from e
     channel_slug_map = make_slug_map(channels)
     return [{'id': item['id'], 'name': item['name'], 'slug': s, 'type': item['type']} for s, item in channel_slug_map.items()]
 
@@ -56,6 +60,9 @@ async def list_guild_roles(
     guild_id = resolve_guild_id(slug, slug_map)
     if guild_id is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='guild not found')
-    roles = await bridge.get_guild_roles(guild_id)
+    try:
+        roles = await bridge.get_guild_roles(guild_id)
+    except (BridgeError, httpx.HTTPStatusError) as e:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail='could not load guild roles from the bot') from e
     role_slug_map = make_slug_map(roles)
     return [{'id': item['id'], 'name': item['name'], 'slug': s} for s, item in role_slug_map.items()]

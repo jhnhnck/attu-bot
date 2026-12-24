@@ -11,6 +11,7 @@ _time.tzset()
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -279,3 +280,16 @@ def test_list_guild_roles_200(client):
 def test_list_guild_roles_404_unknown_slug(client):
     r = client.get('/api/admin/guilds/does-not-exist/roles', headers={'Authorization': 'Bearer valid-key'})
     assert r.status_code == 404
+
+
+@pytest.mark.parametrize('resource', ['channels', 'roles'])
+@pytest.mark.parametrize('unreachable', [True, False])
+def test_lookup_failure_reports_bad_gateway_without_internal_details(client, mock_bridge, resource, unreachable):
+    from attu_server.bridge_client import BridgeError
+
+    request = httpx.Request('GET', f'http://internal/bridge/guilds/111/{resource}')
+    error = BridgeError('private') if unreachable else httpx.HTTPStatusError('private', request=request, response=httpx.Response(502, request=request))
+    getattr(mock_bridge, f'get_guild_{resource}').side_effect = error
+    response = client.get(f'/api/admin/guilds/test-guild/{resource}', headers={'Authorization': 'Bearer valid-key'})
+    assert response.status_code == 502
+    assert response.json() == {'detail': f'could not load guild {resource} from the bot'}
