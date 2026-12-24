@@ -77,3 +77,7 @@ Phase 2 published and verified on feature/playground at 82f00c9, Wiki c33b3a4. P
 - Configuration and admin yes. The existing Attu section supplies a primary-only binding. With no primary, the legacy login is unavailable. Guild settings roundtrip, validation, cache invalidation, reload and redaction passed. No new routes, slash command definitions or migration scripts. Rollback test not applicable. Legacy view rows without an endpoint expire on restore.
 - Documentation yes. Wiki `e2a7325`, README and sample TOML cover installation permissions and reset behavior. Source check used the [public Wikipedia full-text response](https://en.wikipedia.org/w/rest.php/v1/search/page?q=Earth&limit=1). The title-only URL was unavailable through the web tool. Wikipedia ranks exact titles within full-text results, while Attu keeps both requests. No authenticated live requests.
 - Lint and format on changes yes. All 27 touched Python files formatted. No new Ruff findings against phase 2. Repository clean no, 110 existing findings and two unrelated formatting differences. Scope, reference and diff checks yes. No unresolved phase blockers. No phase 3 push, trunk landing, operator rollout, Discord access or deployment.
+
+## 2026-12-24 phase 3 close
+
+Committed locally in `5ba30a5`, Wiki `e2a7325`. The installation path and account scope must travel with every saved search. The URL tests caught double encoding of previously escaped page keys. Keep the live guild menu and two-site pilot checks for rollout. Publish the Wiki first when authorized. Phase 4 remains unopened.
