@@ -77,6 +77,7 @@ class GuildConfigDocument(BaseModel):
     ccboard: dict = {}
     features: dict = {}
     intake: MessageIntake | None = None
+    year_lookup: StrictBool | None = None
 
     @field_validator('ccboard')
     @classmethod

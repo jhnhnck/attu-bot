@@ -107,6 +107,14 @@ async def reload_config(req: ReloadRequest) -> dict[str, Any]:
         success = await config.load_guild(req.guild_id)
         if not success:
             raise HTTPException(status_code=500, detail='guild reload failed validation')
+        if bot._bot_initialized:
+            from nova_core.client.menus import menus
+
+            try:
+                await menus.sync()
+            except Exception as exc:
+                logger.exception('guild command sync failed after reload')
+                raise HTTPException(status_code=503, detail='settings loaded but command sync failed') from exc
 
     elif req.signal_type == 'theme':
         logger.info('reloading theme config (bridge-triggered)')

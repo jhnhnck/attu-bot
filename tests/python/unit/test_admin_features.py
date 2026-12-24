@@ -161,3 +161,14 @@ def test_feature_toggle_401_without_key(client, sample_doc):
     with patch('attu_server.api.admin.features.ConfigRepository', return_value=mock_repo):
         r = client.post('/api/admin/guilds/test-guild/features/starboard/enable')
     assert r.status_code == 401
+
+
+def test_year_lookup_feature_default_and_toggle(client, sample_doc, mock_bridge):
+    repo = _make_repo_mock(sample_doc)
+    path = '/api/admin/guilds/test-guild/features'
+    with patch('attu_server.api.admin.features.ConfigRepository', return_value=repo):
+        assert {'name': 'year_lookup', 'enabled': True} in client.get(path, headers=auth).json()['features']
+        assert client.post(f'{path}/year_lookup/disable', headers=auth).status_code == 200
+    repo.update_guild_field.assert_awaited_once_with(111, 'year_lookup', False)
+    mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)
+    mock_bridge.invalidate_guild_cache.assert_awaited_once_with(111)

@@ -17,7 +17,8 @@ import attu_logging
 from nova_core.client import intake
 from nova_core.client.core import bot, config
 from nova_core.client.embeds import ui_emoji
-from nova_core.client.util import event_log_context, shift_hue
+from nova_core.client.menus import menus
+from nova_core.client.util import event_log_context, is_current_command, shift_hue
 from nova_core.config import UnauthorizedGuild
 
 
@@ -143,8 +144,10 @@ async def _do_ready_init():  # ruff: ignore[too-many-statements] - ready init ha
         if config.test_mode:
             _feature_list = ['nova_core.features._test_feature']
         _loader.load_all(_feature_list)
+        if not config.test_mode:
+            await menus.sync()
     except Exception as err:
-        logger.critical('exception caught loading features; exiting', exc_info=True)
+        logger.critical('exception loading features or registering commands, exiting', exc_info=True)
         await attu_logging.webhook.send_to_webhook(err)
         await _shutdown(exit_code=1)
         return
@@ -189,20 +192,28 @@ async def _do_ready_init():  # ruff: ignore[too-many-statements] - ready init ha
     except Exception as err:
         logger.warning(f'could not write ready sentinel: {err}')
 
-    logger.info('pushing commands to discord')
-    await bot.sync_commands()
-
     bot._bot_initialized = True
 
 
 # --- events ---
 
 
+bot.add_check(is_current_command, call_once=True)
+
+
+@bot.event
+async def on_connect():
+    if not config.test_mode:
+        await menus.connect()
+
+
 @bot.event
 async def on_application_command_error(ctx: ApplicationContext, error: Exception):
     logger.error('error sent to on_application_command_error', exc_info=error, command=ctx.command.name)
 
-    if isinstance(error, CheckFailure | UnauthorizedGuild):
+    if isinstance(error, CheckFailure) and not is_current_command(ctx):
+        await ctx.respond('that command is unavailable here', ephemeral=True)
+    elif isinstance(error, CheckFailure | UnauthorizedGuild):
         if ctx.guild.id in config.authorized_guilds:
             await ctx.respond("You're not my real dad!")
         else:

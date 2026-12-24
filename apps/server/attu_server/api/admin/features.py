@@ -18,12 +18,14 @@ router = APIRouter()
 
 # maps feature names to their actual mongodb field paths in the guild document
 _FEATURE_FIELDS: dict[str, str] = {
+    'year_lookup': 'year_lookup',
     'ccboard': 'ccboard.enabled',
     'starboard': 'starboard.enabled',
 }
 
 # default enabled state when the field is absent from the document
 _FEATURE_DEFAULTS: dict[str, bool] = {
+    'year_lookup': False,
     'ccboard': False,
     'starboard': True,
 }
@@ -82,6 +84,8 @@ async def list_features(
     for name, default in _FEATURE_DEFAULTS.items():
         subdoc = getattr(doc, name, {})
         enabled = subdoc.get('enabled', default) if isinstance(subdoc, dict) else default
+        if name == 'year_lookup':
+            enabled = doc.year_lookup if doc.year_lookup is not None else slug_map[slug]['role'] == 'primary'
         features.append({'name': name, 'enabled': bool(enabled)})
 
     return {'features': features}

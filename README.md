@@ -24,6 +24,8 @@ For edits, switch to `trunk` inside `docs/` and pull with `--ff-only` before mak
 
 ## commands
 
+`/ping` is global. The list below describes the primary guild. Other guilds start with only `/ping`. In nova-admin, `feature on year_lookup` adds `/year check` to the selected secondary guild. Use `feature off year_lookup` to remove it. The lookup uses the guild's configured epoch. Playground's Gregorian calendar is still pending.
+
 ### users
 
 - **/ping**, **/pong**: checks if the bot is online

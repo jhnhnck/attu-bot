@@ -22,3 +22,11 @@ Added a complete intake object, explicit opt-in outside the primary guild, guild
 - Config and DB yes. Two policies survive save, reload and fresh NovaConfig instances on the development database. API validation, reload, invalidation and string exclusion IDs tested. Migration and new routes not applicable.
 - Docs and diff yes. Wiki configuration and feature pages updated. Touched formatting yes. New lint debt no. Repository lint clean no, 113 existing findings and three unrelated formatting differences. Local verification yes. Live verification, landing, push and deployment no.
 - Remaining work includes the command transition and retention. Keep collection off until all rollout checks pass.
+
+## 2026-12-24 guild menus
+
+Intake commit `34c30cb`, Wiki `b54e852`. Captured the command definitions and wording from Pycord 2.8.1 in tests/fixtures/attu-commands.json. The default primary menu retains all 14 local roots plus global /ping. Other guilds get global /ping only until they explicitly enable year_lookup. Calendar wording is still PC. The bot registers /ping synchronously before connection, upserts it on connect, verifies guild responses and only then replaces global registrations. Failed startup sync exits before readiness. A reload failure reports the saved change and retries on the next reload.
+
+- Tests yes. Full offline runner passed 1,439 unit, 203 component and 21 integration tests. All four menu tests passed after adding the reload retry case. The installed Pycord group copy shares children, so tests exercise cloned groups, current IDs, parent pointers, stale callbacks and the real extension list. Transport mocks prevent Discord access. The /w/ fixture preserved both action and REST paths. Live Wikipedia compatibility is unverified.
+- Config, admin and predicate coverage yes. Opposite year_lookup values survived database reload and restart. Feature toggles save and reload through the existing API. No migration or new endpoint.
+- Docs, diff and touched formatting yes. New lint findings no. Repository lint clean no, 113 existing findings and two unrelated formatting differences. Local verification yes. Live verification, landing, push and deployment no. Retention remains pending.

@@ -56,6 +56,7 @@ class ConfigRepository:
             'users': config.users.model_dump(),
             'starboard': config.starboard.model_dump(),
             'ccboard': config.ccboard.model_dump(),
+            'year_lookup': config.year_lookup,
             'intake': config.intake.model_dump() if config.intake is not None else None,
         }
         await self.db[self.GUILD_COLLECTION].update_one(

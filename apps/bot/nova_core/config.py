@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 import anyio
 import structlog
 import tomlkit
-from pydantic import BaseModel, Field, PrivateAttr, ValidationError, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, StrictBool, ValidationError, model_validator
 
 from attu_models.documents import AccountLinks, BoardDisplayNames, BoardExclusions, BoardOverrides, MessageIntake, NegativeThreshold, StandaloneBotPosts
 from nova_core import __config_version__, __schema__
@@ -241,6 +241,7 @@ class GuildConfig(BaseModel):
     starboard: GuildStarboard = GuildStarboard()
     ccboard: GuildCCBoard = GuildCCBoard()
     intake: MessageIntake | None = None
+    year_lookup: StrictBool | None = None
     _display_name: str | None = PrivateAttr(default=None)
 
     async def save(self):
@@ -646,6 +647,7 @@ class NovaConfig:
                     starboard=GuildStarboard(**doc.starboard),
                     ccboard=GuildCCBoard(**doc.ccboard),
                     intake=doc.intake,
+                    year_lookup=doc.year_lookup,
                 )
 
             if guild not in self.valid_guilds:

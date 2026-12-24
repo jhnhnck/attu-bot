@@ -30,6 +30,26 @@ def is_authorized_guild(ctx: Context) -> bool:
     return ctx.guild.id in config.authorized_guilds
 
 
+def is_current_command(ctx: discord.ApplicationContext) -> bool:
+    command = ctx.command
+    if command.name == 'ping' and command.guild_ids is None:
+        return True
+    if ctx.guild is None or ctx.guild.id not in config.valid_guilds or ctx.guild.id not in config.authorized_guilds:
+        return False
+    guild_id = ctx.guild.id
+    if command.guild_ids != [guild_id] or str(command.id) != str(ctx.interaction.data['id']):
+        return False
+    primary = config.get_guild_by_role('primary')
+    full = primary is not None and primary.id == guild_id
+    if command.name != 'year':
+        return full
+    setting = config.guild(guild_id).year_lookup
+    if full:
+        return setting is not False
+    options = ctx.interaction.data.get('options', [])
+    return setting is True and len(options) == 1 and options[0]['name'] == 'check'
+
+
 def has_announcements_role(ctx: Context) -> bool:
     """return True if the invoking member holds the configured announcements role."""
     try:

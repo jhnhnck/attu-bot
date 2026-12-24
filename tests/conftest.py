@@ -554,3 +554,15 @@ def public_channels(monkeypatch):
 
     monkeypatch.setattr(intake.bot, 'get_channel', resolve)
     return resolve
+
+
+@pytest.fixture
+def guild_pair(make_guild, monkeypatch):
+    """isolate the two roles from any guilds already configured in the process."""
+    monkeypatch.setattr(config, 'guild_entries', [])
+    monkeypatch.setattr(config, 'authorized_guilds', set())
+    monkeypatch.setattr(config, 'valid_guilds', [])
+    primary = make_guild(guild_id=111)
+    secondary = make_guild(guild_id=222)
+    config.guild_entries[-1].role = 'secondary'
+    return primary, secondary
