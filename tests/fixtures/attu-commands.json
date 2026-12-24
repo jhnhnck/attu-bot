@@ -1,0 +1,638 @@
+{
+  "color": {
+    "description": "show the current theme color",
+    "name": "color",
+    "nsfw": false,
+    "options": []
+  },
+  "egg": {
+    "description": "collect an egg",
+    "name": "egg",
+    "nsfw": false,
+    "options": []
+  },
+  "eggs": {
+    "description": "egg collection game",
+    "name": "eggs",
+    "nsfw": false,
+    "options": [
+      {
+        "description": "egg collector rankings",
+        "name": "leaderboard",
+        "nsfw": false,
+        "options": [
+          {
+            "description": "top collectors by eggs hatched",
+            "name": "hatched",
+            "nsfw": false,
+            "options": [],
+            "type": 1
+          },
+          {
+            "description": "top collectors by most complete set",
+            "name": "collected",
+            "nsfw": false,
+            "options": [],
+            "type": 1
+          }
+        ],
+        "type": 2
+      },
+      {
+        "description": "hatch your next ready egg",
+        "name": "hatch",
+        "nsfw": false,
+        "options": [],
+        "type": 1
+      },
+      {
+        "description": "open your egg collection thread",
+        "name": "view",
+        "nsfw": false,
+        "options": [],
+        "type": 1
+      },
+      {
+        "description": "give one of your eggs to another user",
+        "name": "give",
+        "nsfw": false,
+        "options": [
+          {
+            "autocomplete": false,
+            "choices": [],
+            "description": "who to give the egg to",
+            "name": "user",
+            "required": true,
+            "type": 6
+          },
+          {
+            "autocomplete": false,
+            "choices": [
+              {
+                "name": "hatched",
+                "value": "hatched"
+              },
+              {
+                "name": "unhatched",
+                "value": "unhatched"
+              }
+            ],
+            "description": "show only hatched or unhatched eggs (omit for all)",
+            "name": "filter",
+            "required": false,
+            "type": 3
+          }
+        ],
+        "type": 1
+      },
+      {
+        "description": "show how much of the set you have collected",
+        "name": "progress",
+        "nsfw": false,
+        "options": [],
+        "type": 1
+      }
+    ]
+  },
+  "link": {
+    "description": "family tree links",
+    "name": "link",
+    "nsfw": false,
+    "options": [
+      {
+        "description": "register and view FamilyEcho family trees",
+        "name": "family",
+        "nsfw": false,
+        "options": [
+          {
+            "description": "list the registered family trees",
+            "name": "list",
+            "nsfw": false,
+            "options": [],
+            "type": 1
+          },
+          {
+            "description": "get a temporary FamilyEcho viewer link for a registered family",
+            "name": "view",
+            "nsfw": false,
+            "options": [
+              {
+                "autocomplete": false,
+                "choices": [],
+                "description": "which family to view (from /link family list)",
+                "name": "name",
+                "required": true,
+                "type": 3
+              }
+            ],
+            "type": 1
+          },
+          {
+            "description": "register a family tree from a file already posted in a message",
+            "name": "set",
+            "nsfw": false,
+            "options": [
+              {
+                "autocomplete": false,
+                "choices": [],
+                "description": "name to register the family under",
+                "name": "name",
+                "required": true,
+                "type": 3
+              },
+              {
+                "autocomplete": false,
+                "choices": [],
+                "description": "the message holding the FamilyScript file (full discord link)",
+                "name": "message_link",
+                "required": true,
+                "type": 3
+              }
+            ],
+            "type": 1
+          },
+          {
+            "description": "register a family tree by uploading the file directly",
+            "name": "upload",
+            "nsfw": false,
+            "options": [
+              {
+                "autocomplete": false,
+                "choices": [],
+                "description": "name to register the family under",
+                "name": "name",
+                "required": true,
+                "type": 3
+              },
+              {
+                "autocomplete": false,
+                "choices": [],
+                "description": "FamilyScript .txt or GEDCOM .ged file downloaded from familyecho.com",
+                "name": "file",
+                "required": true,
+                "type": 11
+              }
+            ],
+            "type": 1
+          }
+        ],
+        "type": 2
+      }
+    ]
+  },
+  "marker": {
+    "default_member_permissions": 9007199254740991,
+    "description": "manage year markers (admin only)",
+    "name": "marker",
+    "nsfw": false,
+    "options": [
+      {
+        "description": "point a year's marker at a different message",
+        "name": "save",
+        "nsfw": false,
+        "options": [
+          {
+            "autocomplete": false,
+            "choices": [],
+            "description": "which year to move the marker to (1 to current)",
+            "min_value": 1,
+            "name": "year",
+            "required": true,
+            "type": 4
+          },
+          {
+            "autocomplete": false,
+            "choices": [],
+            "description": "the message the marker should point at (full discord link)",
+            "name": "link",
+            "required": true,
+            "type": 3
+          },
+          {
+            "autocomplete": false,
+            "choices": [],
+            "description": "accept a link far from the expected time",
+            "name": "force",
+            "required": false,
+            "type": 5
+          }
+        ],
+        "type": 1
+      },
+      {
+        "description": "set when a year starts, from a message id",
+        "name": "set",
+        "nsfw": false,
+        "options": [
+          {
+            "autocomplete": false,
+            "choices": [],
+            "description": "which year to set the start of (1 or later)",
+            "min_value": 1,
+            "name": "year",
+            "required": true,
+            "type": 4
+          },
+          {
+            "autocomplete": false,
+            "choices": [],
+            "description": "the message whose timestamp starts the year",
+            "name": "snowflake",
+            "required": true,
+            "type": 4
+          }
+        ],
+        "type": 1
+      },
+      {
+        "description": "remove a year's marker from a lore channel",
+        "name": "clear",
+        "nsfw": false,
+        "options": [
+          {
+            "autocomplete": false,
+            "choices": [],
+            "description": "which year to clear (1 or later)",
+            "min_value": 1,
+            "name": "year",
+            "required": true,
+            "type": 4
+          },
+          {
+            "autocomplete": false,
+            "channel_types": [
+              0
+            ],
+            "choices": [],
+            "description": "which lore channel to clear it from",
+            "name": "channel",
+            "required": true,
+            "type": 7
+          }
+        ],
+        "type": 1
+      }
+    ]
+  },
+  "ping": {
+    "description": "pings you",
+    "name": "ping",
+    "nsfw": false,
+    "options": []
+  },
+  "pong": {
+    "description": "pongs you",
+    "name": "pong",
+    "nsfw": false,
+    "options": []
+  },
+  "query": {
+    "default_member_permissions": 9007199254740991,
+    "description": "search for specific messages (admin only)",
+    "name": "query",
+    "nsfw": false,
+    "options": [
+      {
+        "description": "find the \"pinned a message\" notices in a channel",
+        "name": "pins",
+        "nsfw": false,
+        "options": [
+          {
+            "autocomplete": false,
+            "channel_types": [
+              0
+            ],
+            "choices": [],
+            "description": "which channel to search",
+            "name": "channel",
+            "required": true,
+            "type": 7
+          }
+        ],
+        "type": 1
+      }
+    ]
+  },
+  "remind": {
+    "description": "reminders for in-universe Haracalnde dates",
+    "name": "remind",
+    "nsfw": false,
+    "options": [
+      {
+        "description": "set a reminder for a Haracalnde date",
+        "name": "add",
+        "nsfw": false,
+        "options": [
+          {
+            "autocomplete": false,
+            "choices": [],
+            "description": "which Haracalnde year to fire in (PC)",
+            "min_value": 1,
+            "name": "year",
+            "required": true,
+            "type": 4
+          },
+          {
+            "autocomplete": false,
+            "choices": [],
+            "description": "which month to fire in (1-12)",
+            "max_value": 12,
+            "min_value": 1,
+            "name": "month",
+            "required": false,
+            "type": 4
+          },
+          {
+            "autocomplete": false,
+            "choices": [],
+            "description": "when in the month to fire (1-30)",
+            "max_value": 30,
+            "min_value": 1,
+            "name": "day",
+            "required": false,
+            "type": 4
+          },
+          {
+            "autocomplete": false,
+            "choices": [],
+            "description": "note to include with the reminder (optional)",
+            "name": "note",
+            "required": false,
+            "type": 3
+          }
+        ],
+        "type": 1
+      },
+      {
+        "description": "show your active reminders",
+        "name": "list",
+        "nsfw": false,
+        "options": [],
+        "type": 1
+      },
+      {
+        "description": "cancel an active reminder",
+        "name": "cancel",
+        "nsfw": false,
+        "options": [
+          {
+            "autocomplete": false,
+            "choices": [],
+            "description": "which reminder to cancel (from /remind list)",
+            "name": "reminder_id",
+            "required": true,
+            "type": 3
+          }
+        ],
+        "type": 1
+      }
+    ]
+  },
+  "stars": {
+    "description": "starboard browsing and leaderboards",
+    "name": "stars",
+    "nsfw": false,
+    "options": [
+      {
+        "description": "starboard rankings",
+        "name": "leaderboard",
+        "nsfw": false,
+        "options": [
+          {
+            "description": "top users by stars received",
+            "name": "most-stars",
+            "nsfw": false,
+            "options": [],
+            "type": 1
+          },
+          {
+            "description": "top users by messages on the starboard",
+            "name": "most-starred",
+            "nsfw": false,
+            "options": [],
+            "type": 1
+          },
+          {
+            "description": "top users by stars given",
+            "name": "most-given",
+            "nsfw": false,
+            "options": [],
+            "type": 1
+          },
+          {
+            "description": "show the top 10 messages by net points",
+            "name": "top-messages",
+            "nsfw": false,
+            "options": [],
+            "type": 1
+          }
+        ],
+        "type": 2
+      },
+      {
+        "description": "show a random message posted to the board",
+        "name": "random",
+        "nsfw": false,
+        "options": [],
+        "type": 1
+      },
+      {
+        "description": "show a random tracked message without a board post",
+        "name": "lost",
+        "nsfw": false,
+        "options": [],
+        "type": 1
+      },
+      {
+        "description": "check a message against its current reactions and update its votes",
+        "name": "recheck",
+        "nsfw": false,
+        "options": [
+          {
+            "autocomplete": false,
+            "choices": [],
+            "description": "the message to recheck (full discord link)",
+            "name": "message_link",
+            "required": true,
+            "type": 3
+          }
+        ],
+        "type": 1
+      }
+    ]
+  },
+  "time": {
+    "default_member_permissions": 9007199254740991,
+    "description": "control the passage of time (admin only)",
+    "name": "time",
+    "nsfw": false,
+    "options": [
+      {
+        "description": "advance to the next year, ignoring all checks",
+        "name": "advance",
+        "nsfw": false,
+        "options": [],
+        "type": 1
+      },
+      {
+        "description": "pause the passage of time",
+        "name": "pause",
+        "nsfw": false,
+        "options": [],
+        "type": 1
+      },
+      {
+        "description": "resume the passage of time",
+        "name": "resume",
+        "nsfw": false,
+        "options": [],
+        "type": 1
+      },
+      {
+        "description": "change how many days a year takes",
+        "name": "dilate",
+        "nsfw": false,
+        "options": [
+          {
+            "autocomplete": false,
+            "choices": [],
+            "description": "how many days a year should take",
+            "name": "days",
+            "required": true,
+            "type": 4
+          }
+        ],
+        "type": 1
+      }
+    ]
+  },
+  "version": {
+    "description": "show the bot version and container build time",
+    "name": "version",
+    "nsfw": false,
+    "options": []
+  },
+  "wiki": {
+    "description": "search and manage the wiki",
+    "name": "wiki",
+    "nsfw": false,
+    "options": [
+      {
+        "description": "get a random page from the wiki",
+        "name": "random",
+        "nsfw": false,
+        "options": [],
+        "type": 1
+      },
+      {
+        "description": "search the wiki for matching pages",
+        "name": "lookup",
+        "nsfw": false,
+        "options": [
+          {
+            "autocomplete": false,
+            "choices": [],
+            "description": "what to search the wiki for",
+            "name": "query",
+            "required": true,
+            "type": 3
+          }
+        ],
+        "type": 1
+      },
+      {
+        "description": "block a user from editing the wiki (admin only)",
+        "name": "block",
+        "nsfw": false,
+        "options": [
+          {
+            "autocomplete": false,
+            "choices": [],
+            "description": "who to block (wiki username, case sensitive)",
+            "name": "user",
+            "required": true,
+            "type": 3
+          },
+          {
+            "autocomplete": false,
+            "choices": [],
+            "description": "why they are being blocked",
+            "name": "reason",
+            "required": true,
+            "type": 3
+          }
+        ],
+        "type": 1
+      }
+    ]
+  },
+  "year": {
+    "description": "look up current, past and future years",
+    "name": "year",
+    "nsfw": false,
+    "options": [
+      {
+        "description": "show what happens in a year (defaults to next year)",
+        "name": "check",
+        "nsfw": false,
+        "options": [
+          {
+            "autocomplete": false,
+            "choices": [],
+            "description": "which year to check (defaults to next)",
+            "min_value": 1,
+            "name": "year",
+            "required": false,
+            "type": 4
+          }
+        ],
+        "type": 1
+      },
+      {
+        "description": "build a discord search query for a year's messages",
+        "name": "search",
+        "nsfw": false,
+        "options": [
+          {
+            "autocomplete": false,
+            "choices": [],
+            "description": "which year to build the query for (1 or later)",
+            "min_value": 1,
+            "name": "year",
+            "required": true,
+            "type": 4
+          }
+        ],
+        "type": 1
+      },
+      {
+        "description": "link to a year's marker in a lore channel (defaults to #lore-news)",
+        "name": "link",
+        "nsfw": false,
+        "options": [
+          {
+            "autocomplete": false,
+            "choices": [],
+            "description": "which year to link to (1 or later)",
+            "min_value": 1,
+            "name": "year",
+            "required": true,
+            "type": 4
+          },
+          {
+            "autocomplete": false,
+            "channel_types": [
+              0
+            ],
+            "choices": [],
+            "description": "which lore channel to link in (defaults to #lore-news)",
+            "name": "channel",
+            "required": false,
+            "type": 7
+          }
+        ],
+        "type": 1
+      }
+    ]
+  }
+}

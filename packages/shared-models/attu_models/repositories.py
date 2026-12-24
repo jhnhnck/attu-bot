@@ -56,6 +56,16 @@ class ConfigRepository:
             'users': config.users.model_dump(),
             'starboard': config.starboard.model_dump(),
             'ccboard': config.ccboard.model_dump(),
+            'gregorian': config.gregorian.model_dump() if config.gregorian else None,
+            'wiki': config.wiki.model_dump() if config.wiki else None,
+            'profile': config.profile,
+            'messages': config.messages,
+            'eggs': config.eggs,
+            'rotate_icon': config.rotate_icon,
+            'rotate_logo_emoji': config.rotate_logo_emoji,
+            'year_lookup': config.year_lookup,
+            'retention': config.retention,
+            'intake': config.intake.model_dump() if config.intake is not None else None,
         }
         await self.db[self.GUILD_COLLECTION].update_one(
             {'guild_id': config.id},
@@ -69,6 +79,9 @@ class ConfigRepository:
             {'guild_id': guild_id},
             {'$set': {field_path: value}},
         )
+
+    async def reset_message(self, guild_id: int, key: str) -> None:
+        await self.db[self.GUILD_COLLECTION].update_one({'guild_id': guild_id}, {'$unset': {f'messages.{key}': ''}})
 
     async def get_theme(self) -> ThemeDocument | None:
         doc = await self.db[self.GLOBAL_COLLECTION].find_one({'config_type': 'theme'})
@@ -244,6 +257,15 @@ class YearRepository:
             doc.pop('_id', None)
             return YearDocument(**doc)
         return None
+
+    async def rollover_state(self, guild: int, year: int) -> dict[str, int]:
+        row = await self.db[self.COLLECTION].find_one({'guild': guild, 'year': year}, {'rollover': 1})
+        return (row or {}).get('rollover', {})
+
+    async def record_rollover(self, guild: int, year: int, key: str, message: int):
+        result = await self.db[self.COLLECTION].update_one({'guild': guild, 'year': year}, {'$set': {f'rollover.{key}': message}})
+        if not result.matched_count:
+            raise RuntimeError('missing rollover year')
 
     async def update(self, guild: int, year: int, **kwargs):
         """update year fields."""

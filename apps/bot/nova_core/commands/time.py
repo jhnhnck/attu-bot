@@ -20,6 +20,9 @@ time_group = SlashCommandGroup('time', default_member_permissions=Permissions.al
 
 @time_group.command(name='advance', description='advance to the next year, ignoring all checks')
 async def time_advance(ctx: ApplicationContext):
+    if config.guild(ctx.guild.id).gregorian:
+        await ctx.respond('the calendar is automatic here', ephemeral=True)
+        return
     latest_year = await Year.get_latest(ctx.guild.id)
     forced_year = (latest_year.year if latest_year else 0) + 1
     _, year = get_year_status(ctx.guild.id)
@@ -32,12 +35,18 @@ async def time_advance(ctx: ApplicationContext):
 
 @time_group.command(name='pause', description='pause the passage of time')
 async def time_pause(ctx: ApplicationContext):
+    if config.guild(ctx.guild.id).gregorian:
+        await ctx.respond('the calendar is automatic here', ephemeral=True)
+        return
     await ctx.respond('the passage of time has been stopped')
     await config.guild(ctx.guild.id).pause_time()
 
 
 @time_group.command(name='resume', description='resume the passage of time')
 async def time_resume(ctx: ApplicationContext):
+    if config.guild(ctx.guild.id).gregorian:
+        await ctx.respond('the calendar is automatic here', ephemeral=True)
+        return
     guild = config.guild(ctx.guild.id)
     await move_epoch(guild.epoch.length, guild=ctx.guild.id)
 
@@ -48,6 +57,9 @@ async def time_resume(ctx: ApplicationContext):
 @time_group.command(name='dilate', description='change how many days a year takes')
 @discord.commands.option(name='days', required=True, description='how many days a year should take', input_type=int)
 async def time_dilate(ctx: ApplicationContext, days):
+    if config.guild(ctx.guild.id).gregorian:
+        await ctx.respond('the calendar is automatic here', ephemeral=True)
+        return
     guild = config.guild(ctx.guild.id)
 
     # catch to keep from trying entering number of weeks

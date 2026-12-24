@@ -43,13 +43,12 @@ class AsyncIterator:
 
 class TestQueryPinsCommand:
     @pytest.mark.asyncio
-    async def test_pins_no_results(self, mock_ctx, guild):
+    async def test_pins_no_results(self, mock_ctx, guild, public_channels):
         """test /query pins with no pin_add messages found"""
         from nova_core.client.calendar import AttuYearSpan
         from nova_core.commands.query import query_pins
 
-        mock_channel = MagicMock()
-        mock_channel.id = 6666666666
+        mock_channel = public_channels(6666666666)
         mock_channel.name = 'test-pins'
         mock_channel.history = MagicMock(return_value=AsyncIterator([]))
 
@@ -66,7 +65,7 @@ class TestQueryPinsCommand:
         mock_ctx.channel.send.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_pins_single_pin_found(self, mock_ctx, guild):
+    async def test_pins_single_pin_found(self, mock_ctx, guild, public_channels):
         """test /query pins with one pin_add message"""
         from nova_core.client.calendar import AttuYearSpan
         from nova_core.commands.query import query_pins
@@ -79,8 +78,7 @@ class TestQueryPinsCommand:
         mock_message.reference.channel_id = 456
         mock_message.reference.message_id = 100
 
-        mock_channel = MagicMock()
-        mock_channel.id = 6666666666
+        mock_channel = public_channels(6666666666)
         mock_channel.name = 'test-pins'
         mock_channel.history = MagicMock(return_value=AsyncIterator([mock_message]))
         mock_ctx.channel.send = AsyncMock()
@@ -108,7 +106,7 @@ class TestQueryPinsCommand:
         assert 'https://discord.com/channels/123/456/100' in send_args
 
     @pytest.mark.asyncio
-    async def test_pins_multiple_pins_found(self, mock_ctx, guild):
+    async def test_pins_multiple_pins_found(self, mock_ctx, guild, public_channels):
         """test /query pins with multiple pin_add messages in one year"""
         from nova_core.client.calendar import AttuYearSpan
         from nova_core.commands.query import query_pins
@@ -124,8 +122,7 @@ class TestQueryPinsCommand:
             msg.reference.message_id = 100 + i
             mock_messages.append(msg)
 
-        mock_channel = MagicMock()
-        mock_channel.id = 6666666666
+        mock_channel = public_channels(6666666666)
         mock_channel.name = 'test-pins'
         mock_channel.history = MagicMock(return_value=AsyncIterator(mock_messages))
         mock_ctx.channel.send = AsyncMock()
@@ -148,7 +145,7 @@ class TestQueryPinsCommand:
             assert f'https://discord.com/channels/123/456/{100 + i}' in send_args
 
     @pytest.mark.asyncio
-    async def test_pins_mixed_message_types(self, mock_ctx, guild):
+    async def test_pins_mixed_message_types(self, mock_ctx, guild, public_channels):
         """test /query pins filters only pin_add messages from mixed history"""
         from nova_core.client.calendar import AttuYearSpan
         from nova_core.commands.query import query_pins
@@ -167,8 +164,7 @@ class TestQueryPinsCommand:
         join_msg = MagicMock()
         join_msg.type = MessageType.new_member
 
-        mock_channel = MagicMock()
-        mock_channel.id = 6666666666
+        mock_channel = public_channels(6666666666)
         mock_channel.name = 'test-pins'
         mock_channel.history = MagicMock(return_value=AsyncIterator([normal_msg, pin_msg, join_msg]))
         mock_ctx.channel.send = AsyncMock()
@@ -189,7 +185,7 @@ class TestQueryPinsCommand:
         assert 'https://discord.com/channels/123/456/789' in send_args
 
     @pytest.mark.asyncio
-    async def test_pins_multiple_years(self, mock_ctx, guild):
+    async def test_pins_multiple_years(self, mock_ctx, guild, public_channels):
         """test /query pins iterates over multiple years"""
         from nova_core.client.calendar import AttuYearSpan
         from nova_core.commands.query import query_pins
@@ -211,8 +207,7 @@ class TestQueryPinsCommand:
                 return AsyncIterator([pin_msg])
             return AsyncIterator([])
 
-        mock_channel = MagicMock()
-        mock_channel.id = 6666666666
+        mock_channel = public_channels(6666666666)
         mock_channel.name = 'test-pins'
         mock_channel.history = MagicMock(side_effect=history_side_effect)
         mock_ctx.channel.send = AsyncMock()
@@ -235,7 +230,7 @@ class TestQueryPinsCommand:
         assert 'Year 1 PC' in send_args
 
     @pytest.mark.asyncio
-    async def test_pins_message_reference_without_id(self, mock_ctx, guild):
+    async def test_pins_message_reference_without_id(self, mock_ctx, guild, public_channels):
         """test /query pins handles message_id being None (falls back to 0)"""
         from nova_core.client.calendar import AttuYearSpan
         from nova_core.commands.query import query_pins
@@ -247,8 +242,7 @@ class TestQueryPinsCommand:
         pin_msg.reference.channel_id = 456
         pin_msg.reference.message_id = None  # no message_id
 
-        mock_channel = MagicMock()
-        mock_channel.id = 6666666666
+        mock_channel = public_channels(6666666666)
         mock_channel.name = 'test-pins'
         mock_channel.history = MagicMock(return_value=AsyncIterator([pin_msg]))
         mock_ctx.channel.send = AsyncMock()
@@ -267,13 +261,12 @@ class TestQueryPinsCommand:
         mock_format.assert_called_once_with(test_guild, 456, 0)
 
     @pytest.mark.asyncio
-    async def test_pins_channel_header_format(self, mock_ctx, guild):
+    async def test_pins_channel_header_format(self, mock_ctx, guild, public_channels):
         """test /query pins initial response includes channel mention"""
         from nova_core.client.calendar import AttuYearSpan
         from nova_core.commands.query import query_pins
 
-        mock_channel = MagicMock()
-        mock_channel.id = 6666666666
+        mock_channel = public_channels(6666666666)
         mock_channel.name = 'test-pins'
         mock_channel.history = MagicMock(return_value=AsyncIterator([]))
 

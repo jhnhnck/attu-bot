@@ -10,6 +10,7 @@ import structlog
 from attu_models import MessageDocument
 from nova_core import ccboard
 from nova_core.ccboard.documents import BoardEntryDocument, ReactionDocument
+from nova_core.client import intake, retention
 from nova_core.client.core import config
 from nova_core.config import GuildCCBoard
 from nova_core.starboard.repositories import StarboardRepository
@@ -55,7 +56,7 @@ async def _fetch_message_from_discord(message_id: int, channel_id: int, guild_id
     except (discord.NotFound, discord.Forbidden, discord.HTTPException) as err:
         logger.debug(f'ccboard: channel {channel_id} unavailable: {err}')
         return None
-    if not isinstance(channel, discord.abc.Messageable):
+    if not isinstance(channel, discord.abc.Messageable) or not intake.allows_channel(guild_id, channel):
         return None
 
     try:
@@ -66,7 +67,7 @@ async def _fetch_message_from_discord(message_id: int, channel_id: int, guild_id
 
     from nova_core.client.messages import build_message_doc
 
-    if msg.guild is None or msg.guild.id != guild_id:
+    if not intake.allows_message(guild_id, msg):
         return None
     return await build_message_doc(msg, archive_files=False)
 
@@ -76,7 +77,7 @@ async def _resolve_snapshot(message_id: int, channel_id: int, guild_id: int) -> 
     msg_repo = _get_message_repo()
     doc = await msg_repo.get(message_id)
     if doc is not None:
-        return doc
+        return doc if doc.channel_id == channel_id and intake.allows_snapshot(guild_id, doc) else None
     return await _fetch_message_from_discord(message_id, channel_id, guild_id)
 
 
@@ -87,7 +88,7 @@ async def _resolve_reply_snapshot(snapshot: MessageDocument, guild_id: int) -> M
     msg_repo = _get_message_repo()
     doc = await msg_repo.get(snapshot.refs.reply_to)
     if doc is not None:
-        return doc
+        return doc if intake.allows_snapshot(guild_id, doc) else None
     return await _fetch_message_from_discord(snapshot.refs.reply_to, snapshot.channel_id, guild_id)
 
 
@@ -301,13 +302,13 @@ async def _ensure_entry(
     on first creation, walks discord's reactions and imports them via _backfill_existing_reactions.
     returns None if the snapshot cannot be resolved (deleted message with no db record).
     """
-    if cfg.is_excluded(real_message_id):
+    if cfg.is_excluded(real_message_id) or not intake.public_source(guild_id, real_channel_id):
         return None
 
     entry_repo = _get_entry_repo()
     existing = await entry_repo.get(real_message_id)
     if existing is not None:
-        return existing
+        return existing if intake.allows_entry(guild_id, existing) else None
 
     snapshot = await _resolve_snapshot(real_message_id, real_channel_id, guild_id)
     if snapshot is None:
@@ -342,6 +343,8 @@ async def _ensure_entry(
         snapshot=snapshot,
         reply_snapshot=None if standalone else await board_reply_context(snapshot, reply_snapshot),
     )
+    if not intake.allows_entry(guild_id, entry) or not await retention.allow_entry(entry):
+        return None
     await entry_repo.upsert(entry)
 
     await _backfill_existing_reactions(

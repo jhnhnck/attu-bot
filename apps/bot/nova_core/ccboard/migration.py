@@ -16,6 +16,7 @@ from nova_core.ccboard import get_lock
 from nova_core.ccboard.documents import BoardEntryDocument, ReactionDocument
 from nova_core.ccboard.overrides import ConversionBlockedError, CorrectedEntry, apply_overrides, legacy_votes
 from nova_core.ccboard.watcher import _fetch_message_from_discord, board_reply_context
+from nova_core.client import intake, retention
 from nova_core.client.core import config
 from nova_core.client.messages import _get_repo as _get_message_repo
 from nova_core.config import GuildCCBoard, GuildConfig
@@ -118,6 +119,7 @@ async def _build_and_upsert_entry(starred, snapshot: MessageDocument, reply_snap
         snapshot=snapshot,
         reply_snapshot=reply_snapshot,
     )
+    await check_sources(starred.guild_id, snapshot, reply_snapshot)
     await entry_repo.upsert(entry)
 
 
@@ -278,9 +280,15 @@ async def job_convert_starboard_to_ccboard(guild_id: int, status_msg: discord.Me
     return stats
 
 
+async def check_sources(guild_id: int, snapshot: MessageDocument, reply: MessageDocument | None) -> None:
+    for doc in (snapshot, reply):
+        if doc is not None and (doc.guild_id != guild_id or not intake.allows_id(guild_id, doc.channel_id) or not await retention.allow_snapshot(guild_id, doc.message_id, doc.created_at)):
+            raise ConversionBlockedError('message source unavailable for conversion')
+
+
 def _check_board_settings(snapshot: GuildConfig) -> None:
     current = config.guild(snapshot.id)
-    if current.starboard != snapshot.starboard or current.ccboard != snapshot.ccboard:
+    if current.starboard != snapshot.starboard or current.ccboard != snapshot.ccboard or current.intake != snapshot.intake:
         raise ConversionBlockedError('board settings changed during maintenance, inspect the partial run')
 
 

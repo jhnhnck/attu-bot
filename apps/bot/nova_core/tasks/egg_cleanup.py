@@ -31,6 +31,8 @@ class EggCleanupTask(BaseTask):
 
     async def run(self) -> None:
         guild_cfg = config.primary()
+        if not config.eggs_enabled(guild_cfg.id):
+            return
         guild = bot.get_guild(guild_cfg.id)
         if guild is None:
             logger.warning('egg cleanup: primary guild not in cache')
@@ -53,6 +55,9 @@ class EggCleanupTask(BaseTask):
                     thread = await guild.fetch_channel(user_doc.thread_id)
                 except discord.NotFound:
                     continue
+
+            if thread.guild.id != guild_cfg.id or not config.eggs_enabled(guild_cfg.id):
+                continue
 
             # build set of known egg message ids for this user
             unhatched = await _egg_repo.list_unhatched(guild_cfg.id, user_doc.user_id)

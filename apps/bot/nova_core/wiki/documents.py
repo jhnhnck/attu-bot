@@ -10,6 +10,8 @@ class WikiViewDocument(BaseModel):
     model_config = ConfigDict(extra='ignore')
 
     message_id: int  # discord message id; primary key; used in button custom_ids
+    endpoint: str | None = None
+    credentials: str | None = None
     guild_id: int
     channel_id: int
     invoker_user_id: int

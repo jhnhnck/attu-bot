@@ -38,7 +38,10 @@ plans/
 
 # samples / config / notes (kept in repo, omitted from image)
 *.sample.*
-config/
+config/*
+!config/personalities/
+config/personalities/*
+!config/personalities/*.toml
 notes/
 
 # bot assets

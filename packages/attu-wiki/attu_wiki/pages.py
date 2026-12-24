@@ -41,17 +41,19 @@ class PagesApi:
         data = {
             'action': 'edit',
             'title': page_name,
-            'token': csrf,
             'format': 'json',
             'text': text,
             'bot': True,
             'minor': True,
             'summary': reason,
+            'formatversion': '2',
+            'token': csrf,
         }
 
         res = await self._client.post(self._endpoint, data=data)
         res.raise_for_status()
-        logger.debug(res.text)
+        if res.json().get('edit', {}).get('result') != 'Success':
+            raise RuntimeError('wiki edit rejected')
 
     async def get_summary(self, page_name: str) -> PageSummary | None:
         """fetch the intro extract and thumbnail for a specific page; returns None if the page doesn't exist."""

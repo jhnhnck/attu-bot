@@ -260,3 +260,11 @@ def test_duplicate_removal_requires_explicit_review(client, mock_bridge):
     mock_bridge.post_op.assert_awaited_once_with('/bridge/ops/ccboard/duplicates', {'guild_id': '111', **body}, timeout=3600.0)
     mock_bridge.post_op.return_value = {'deleted': 18}
     assert client.post(path, json=body, headers=auth).json() == {'deleted': 18}
+
+
+def test_retention_inventory_is_read_only(client, mock_bridge):
+    path = '/api/admin/ops/test-guild/retention'
+    assert client.post(path).status_code == 401
+    assert client.post(path, headers=auth).status_code == 200
+    mock_bridge.post_op.assert_awaited_once_with('/bridge/ops/retention', {'guild_id': '111'})
+    mock_bridge.trigger_reload.assert_not_called()

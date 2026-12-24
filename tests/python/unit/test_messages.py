@@ -93,7 +93,8 @@ def _make_mock_message(
     msg.guild = MagicMock()
     msg.guild.id = guild_id
     msg.guild.default_role = MagicMock()
-    msg.channel = MagicMock()
+    msg.guild.unavailable = False
+    msg.channel = MagicMock(spec=discord.TextChannel, guild=msg.guild)
     msg.channel.id = channel_id
     msg.channel.permissions_for = MagicMock(return_value=MagicMock(read_messages=public))
     msg.author = MagicMock()
@@ -912,9 +913,17 @@ class TestOnMessage:
             mock_store.assert_not_called()
 
 
+@pytest.fixture
+def cached_source(monkeypatch):
+    from nova_core.client.core import bot
+
+    monkeypatch.setattr(bot, 'get_channel', lambda cid: _make_mock_message(channel_id=cid).channel)
+
+
 # --- on_raw_message_edit event ---
 
 
+@pytest.mark.usefixtures('cached_source')
 class TestOnRawMessageEdit:
     async def test_calls_log_edit_for_valid_guild(self, mock_message_repo, guild):
         from nova_core.client.events import on_raw_message_edit
@@ -960,6 +969,7 @@ class TestOnRawMessageEdit:
 # --- on_raw_message_delete event ---
 
 
+@pytest.mark.usefixtures('cached_source')
 class TestOnRawMessageDelete:
     async def test_calls_log_delete_for_valid_guild(self, mock_message_repo, guild):
         from nova_core.client.events import on_raw_message_delete
@@ -1005,6 +1015,7 @@ class TestOnRawMessageDelete:
 # --- on_raw_bulk_message_delete event ---
 
 
+@pytest.mark.usefixtures('cached_source')
 class TestOnRawBulkMessageDelete:
     async def test_calls_log_bulk_delete_for_valid_guild(self, mock_message_repo, guild):
         from nova_core.client.events import on_raw_bulk_message_delete
@@ -1605,7 +1616,8 @@ class TestGetLogsChannel:
 
         gc = MagicMock()
         gc.channels.logs = test_logs
-        mock_channel = MagicMock()
+        mock_channel = MagicMock(spec=discord.TextChannel, guild=MagicMock(id=test_guild))
+        mock_channel.permissions_for.return_value = discord.Permissions.none()
 
         with patch('nova_core.client.messages.config') as mock_config, patch('nova_core.client.messages.bot') as mock_bot:
             mock_config.guild.return_value = gc
@@ -2056,7 +2068,7 @@ class TestUiEmoji:
 
 
 @pytest.mark.parametrize('has_snapshot', [True, False])
-async def test_ccboard_fetch_preserves_forwards_without_reply(has_snapshot, monkeypatch):
+async def test_ccboard_fetch_preserves_forwards_without_reply(has_snapshot, monkeypatch, guild):
     import discord
 
     from nova_core.ccboard import watcher
@@ -2065,7 +2077,7 @@ async def test_ccboard_fetch_preserves_forwards_without_reply(has_snapshot, monk
     msg = _make_mock_message(content='')
     msg.reference = discord.MessageReference(message_id=123, channel_id=test_channel, type=discord.MessageReferenceType.forward)
     msg.snapshots = [MagicMock(message=_make_mock_message(content='forwarded text'))] if has_snapshot else []
-    channel = MagicMock(spec=discord.abc.Messageable)
+    channel = msg.channel
     channel.fetch_message = AsyncMock(return_value=msg)
     monkeypatch.setattr(bot, 'get_channel', lambda _: channel)
     doc = await watcher._fetch_message_from_discord(test_message, test_channel, test_guild)
@@ -2074,7 +2086,7 @@ async def test_ccboard_fetch_preserves_forwards_without_reply(has_snapshot, monk
     assert doc.content.text == ('forwarded text' if has_snapshot else '')
 
 
-async def test_ccboard_fetch_preserves_images_without_archiving(monkeypatch):
+async def test_ccboard_fetch_preserves_images_without_archiving(monkeypatch, guild):
     from nova_core.ccboard import watcher
     from nova_core.client import messages
     from nova_core.client.core import bot
@@ -2083,7 +2095,7 @@ async def test_ccboard_fetch_preserves_images_without_archiving(monkeypatch):
     msg.poll = None
     msg.attachments = [MagicMock(filename='photo.png', content_type='image/png', url='https://example.org/photo.png', size=100)]
     msg.embeds = [discord.Embed().set_image(url='https://example.org/preview.jpg')]
-    channel = MagicMock(spec=discord.abc.Messageable)
+    channel = msg.channel
     channel.fetch_message = AsyncMock(return_value=msg)
     monkeypatch.setattr(bot, 'get_channel', lambda _: channel)
     monkeypatch.setattr(messages, '_is_archive_channel', lambda *_: True)

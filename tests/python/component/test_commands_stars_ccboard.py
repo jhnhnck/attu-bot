@@ -59,7 +59,7 @@ def _entry(msg_id: int, author_id: int = author_a, *, positive_points: int = 3, 
 
 
 @pytest_asyncio.fixture
-async def cc_repos(component_db, make_guild):
+async def cc_repos(component_db, make_guild, public_channels):
     """wire real ccboard repos into module singletons; guild has ccboard.enabled=True."""
     reaction_repo = ReactionRepository(component_db)
     entry_repo = EntryRepository(component_db)

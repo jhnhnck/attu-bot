@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """attu_wiki.client | wiki client."""
 
+from collections.abc import Callable
+from urllib.parse import parse_qs
+
 import httpx
 import structlog
 
@@ -24,14 +27,35 @@ class WikiClient:
         text = await wiki.pages.get('Page Title')
     """
 
-    def __init__(self, endpoint: str, user_agent: str):
+    def __init__(self, endpoint: str, user_agent: str, *, current: Callable[[], bool] | None = None, writable: bool = True):
+        self.endpoint = endpoint.rstrip('/') + '/'
+
+        async def guard(request: httpx.Request) -> None:
+            if current and not current():
+                raise PermissionError('wiki session retired')
+            if request.url.copy_with(query=None) not in allowed:
+                raise PermissionError('unexpected wiki destination')
+            if request.method == 'GET':
+                if request.url.params.get('meta') == 'tokens' and not writable:
+                    raise PermissionError('anonymous wiki is read only')
+                return
+            action = parse_qs(request.content.decode()).get('action')
+            if action != ['query'] and not (writable and (action == ['login'] or self._authenticated)):
+                raise PermissionError('wiki write requires an authenticated session')
+
+        allowed = {httpx.URL(self.endpoint + path) for path in ('api.php', 'rest.php/v1/search/page', 'rest.php/v1/search/title')}
         self._http = httpx.AsyncClient(
-            base_url=endpoint,
+            base_url=self.endpoint,
+            follow_redirects=False,
+            event_hooks={'request': [guard]},
             headers={
                 'User-Agent': user_agent,
             },
         )
 
+        self.credentials: str | None = None
+        self.writable = writable
+        self._authenticated = False
         self._action = '/api.php'
         self._rest = '/rest.php/v1'
 
@@ -42,8 +66,12 @@ class WikiClient:
 
     async def authenticate(self, user: str, key: str) -> None:
         """log in to the wiki; required before any write/admin operations."""
+        if not self.writable:
+            raise PermissionError('anonymous wiki is read only')
         logger.debug('authenticating to wiki', user=user)
+        self._authenticated = False
         await self.auth.login(user, key)
+        self._authenticated = True
         logger.info('wiki authenticated', user=user)
 
     async def close(self) -> None:

@@ -21,6 +21,7 @@ from nova_core.ccboard import get_lock, migration
 from nova_core.ccboard.delivery import edit_post
 from nova_core.ccboard.migration import ConversionBlockedError
 from nova_core.ccboard.repositories import MaintenanceRepository
+from nova_core.client import intake
 from nova_core.client.core import bot, config
 from nova_core.config import GuildConfig
 from nova_core.starboard.documents import StarredMessageDocument
@@ -99,6 +100,7 @@ async def _convert_one(guild: GuildConfig, row: StarredMessageDocument, progress
     if progress.pending is None:
         stats = progress.stats.copy()
         snapshot, reply = await migration._resolve_snapshots(row, cfg, dry_run=False, stats=stats)
+        await migration.check_sources(guild.id, snapshot, reply)
         progress.pending = PendingCopy(snapshot=snapshot, reply=reply, stats=stats)
         await _save(guild.id, progress)
     pending = progress.pending
@@ -147,7 +149,7 @@ async def _edit_one(guild: GuildConfig, original: int, post: int) -> str:
         entry = await migration._get_entry_repo().get(original)
         if not entry or entry.guild_id != guild.id or entry.starboard_message_id != post:
             return 'changed'
-        if cfg.is_excluded(original) or cfg.is_excluded(post):
+        if cfg.is_excluded(original) or cfg.is_excluded(post) or not intake.allows_entry(guild.id, entry):
             return 'excluded'
         channel = bot.get_channel(cfg.channel_id) or await bot.fetch_channel(cfg.channel_id)
         migration._check_board_settings(guild)

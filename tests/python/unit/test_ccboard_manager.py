@@ -27,7 +27,7 @@ author_id = 573360359566737409
 
 
 @pytest.fixture(autouse=True)
-def _stub_bot(monkeypatch):
+def _stub_bot(monkeypatch, guild, public_channels):
     """stub nova_core.client.core.bot for builder + manager"""
 
     class _StubBot:
@@ -108,8 +108,10 @@ def _patched_repo() -> MagicMock:
 def _patched_channel() -> MagicMock:
     """build a mock discord channel returning controllable partial messages"""
     channel = MagicMock()
+    channel.guild.id = guild_id
     channel.send = AsyncMock()
     channel.get_partial_message = MagicMock()
+    channel.fetch_message = AsyncMock(return_value=MagicMock(author=MagicMock(id=9)))
     return channel
 
 
@@ -262,7 +264,7 @@ async def test_above_threshold_post_exists_edits_in_place():
 
 
 @pytest.mark.asyncio
-async def test_missing_post_waits_for_chronological_batch():
+async def test_missing_post_waits_for_chronological_batch(guild, public_channels):
     """a deleted post and an unlinked original must be sorted together before sending."""
     entry = _make_entry(starboard_message_id=post_id)
     older = _make_entry()
@@ -345,6 +347,23 @@ async def test_edit_forbidden_sends_reply():
     channel.send.assert_awaited_once()
     repo.set_starboard_message.assert_any_await(message_id, new_post_id)
     repo.set_reply_created.assert_awaited_once_with(message_id)
+
+
+async def test_forbidden_edit_preserves_own_post():
+    entry = _make_entry(starboard_message_id=post_id, positive_points=4, net_points=4)
+    channel = _patched_channel()
+    bot = _stub_get_channel(channel)
+    bot.user.id = 9
+    repo = _patched_repo()
+    with (
+        patch('nova_core.ccboard.manager._get_entry_repo', return_value=repo),
+        patch('nova_core.client.core.bot', bot),
+        patch('nova_core.ccboard.manager.edit_post', side_effect=discord.Forbidden(MagicMock(status=403), 'no')),
+        pytest.raises(discord.Forbidden),
+    ):
+        await ManagerTask()._sync_post(entry, _make_cfg())
+    channel.send.assert_not_called()
+    repo.set_starboard_message.assert_not_called()
 
 
 # --- sweep tests ---

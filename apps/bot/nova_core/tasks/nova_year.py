@@ -18,6 +18,21 @@ from nova_core.tasks.base import BaseTask
 logger = structlog.stdlib.get_logger(__name__)
 
 
+async def update_wiki_year(guild_id: int, year: int) -> None:
+    from nova_core.wiki import get_wiki, site
+
+    settings = site(guild_id)
+    if config.guild(guild_id).gregorian or not settings or not settings.update_year or not settings.credentials:
+        return
+    profile = config.wiki_profiles[settings.credentials]
+    wiki = get_wiki(guild_id)
+    await wiki.authenticate(profile.user, profile.key)
+    text = await wiki.pages.get(profile.page)
+    updated = re.sub(r'Current Year: [\d]+ PC', f'Current Year: {year} PC', text, flags=re.IGNORECASE)
+    if site(guild_id) == settings:
+        await wiki.pages.edit(profile.page, updated, f'Bumped to {year} PC')
+
+
 async def job_construct_year_links(guild_id: int):
     from typing import cast
 
@@ -29,6 +44,8 @@ async def job_construct_year_links(guild_id: int):
     from nova_core.commands.year import find_marker_link
 
     cfg = config.guild(guild_id)
+    if cfg.gregorian or not cfg.channels.year_links:
+        return
     guild = bot.get_guild(cfg.id)
     lore_channels: list[TextChannel] = []
 
@@ -102,7 +119,7 @@ class NovaYearTask(BaseTask):
         for guild_id, guild in config.guilds.items():
             if guild_id not in config.valid_guilds:
                 continue
-            if guild.epoch.paused:
+            if guild.gregorian or guild.epoch.paused:
                 continue
 
             candidate = get_next_year(guild_id)
@@ -130,6 +147,8 @@ class NovaYearTask(BaseTask):
     @webhook_logging(scope=logger)
     async def _rollover_guild(self, cfg: GuildConfig) -> None:
         """process a single guild's year rollover if the time has come."""
+        if cfg.gregorian:
+            return
         epoch = cfg.epoch
 
         if epoch.paused:
@@ -154,6 +173,8 @@ class NovaYearTask(BaseTask):
     @webhook_logging(scope=logger)
     async def _advance_year(self, cfg: GuildConfig, year: int) -> None:
         """execute the year advance for a guild."""
+        if cfg.gregorian:
+            return
         logger.info(f'[{cfg!s}] advancing to year {year} PC')
         guild = bot.get_guild(cfg.id)
 
@@ -175,22 +196,19 @@ class NovaYearTask(BaseTask):
         year_vc = guild.get_channel_or_thread(cfg.channels.year_vc)
         await year_vc.edit(name=f'Current Year: {year} PC')
 
-        from nova_core.wiki import get_wiki
-
-        wiki = get_wiki()
-        await wiki.authenticate(config.wiki.user, config.wiki.key)
-
-        text = await wiki.pages.get(config.wiki.page)
-        updated_page = re.sub(r'Current Year: [\d]+ PC', f'Current Year: {year} PC', text, flags=re.IGNORECASE)
-
-        await wiki.pages.edit(config.wiki.page, updated_page, f'Bumped to {year} PC')
+        await update_wiki_year(cfg.id, year)
 
         channel = guild.get_channel_or_thread(cfg.channels.announcements)
-        await channel.send(f'<@&{cfg.roles.announcements}> {year} PC. (weap)')
+        from discord import AllowedMentions, Object
+
+        from nova_core.client.personality import render
+
+        await channel.send(render(cfg.id, 'new_year', role=f'<@&{cfg.roles.announcements}>', year=str(year)), allowed_mentions=AllowedMentions(users=False, roles=[Object(id=cfg.roles.announcements)], everyone=False))
 
         from nova_core.tasks import scheduler
 
-        scheduler.add_job(job_construct_year_links(cfg.id), 'NovaYearEvent', cfg)
+        if cfg.channels.year_links:
+            scheduler.add_job(job_construct_year_links(cfg.id), 'NovaYearEvent', cfg)
 
 
 # singleton instance for registration

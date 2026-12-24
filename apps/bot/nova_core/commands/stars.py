@@ -7,6 +7,7 @@ import discord
 import structlog
 from discord import ApplicationCommand, ApplicationContext, Bot, SlashCommandGroup
 
+from nova_core.client import intake
 from nova_core.client.core import config
 from nova_core.client.embeds import ui_emoji
 from nova_core.client.util import format_message_link, theme_color
@@ -60,7 +61,7 @@ async def _show_ccboard_random(ctx: ApplicationContext, guild_id: int, guild_con
 
     cc_cfg = guild_config.ccboard
     entry = await entry_repo.get_random(guild_id, posted=not lost)
-    if entry is None:
+    if entry is None or not intake.allows_entry(guild_id, entry):
         label = 'without a board post' if lost else 'on the board'
         await ctx.respond(f'no messages found {label} {ui_emoji("rockball_player")}', ephemeral=True)
         return
@@ -113,7 +114,7 @@ async def _show_random_message(ctx: ApplicationContext, *, lost: bool = False) -
     msg_repo = _get_msg_repo()
     msg_doc = await msg_repo.get(doc.message_id)
 
-    if msg_doc is None:
+    if msg_doc is None or not intake.allows_snapshot(guild_id, msg_doc):
         await ctx.respond("I don't have a record of that message", ephemeral=True)
         return
 
@@ -131,6 +132,8 @@ async def _show_random_message(ctx: ApplicationContext, *, lost: bool = False) -
         if interaction is None:
             raise RuntimeError('missing interaction for random starboard response')
         response_msg = await interaction.original_response()
+        if not intake.allows_message(guild_id, response_msg):
+            return
         response_doc = await build_message_doc(response_msg)
         response_doc.refs.starboard_post = doc.message_id
         await msg_repo.upsert(response_doc)
@@ -148,6 +151,23 @@ async def stars_lost(ctx: ApplicationContext):
     await _show_random_message(ctx, lost=True)
 
 
+async def _load_original(guild_id: int, channel_id: int, message_id: int) -> discord.Message | None:
+    from nova_core.client.core import bot
+    from nova_core.client.messages import build_message_doc
+
+    channel = bot.get_channel(channel_id) or await bot.fetch_channel(channel_id)
+    if not intake.allows_channel(guild_id, channel):
+        return None
+    message = await channel.fetch_message(message_id)
+    if not intake.allows_message(guild_id, message):
+        return None
+    doc = await build_message_doc(message)
+    if not intake.allows_message(guild_id, message):
+        return None
+    await _get_msg_repo().upsert(doc)
+    return message
+
+
 async def _resolve_recheck_target(
     ctx: ApplicationContext,
     guild_config,
@@ -160,9 +180,6 @@ async def _resolve_recheck_target(
     if the message is a bot post in the starboard channel, redirects to the original.
     returns (channel_id, message_id, discord_msg, force) or None if an error was already sent to ctx.
     """
-    from nova_core.client.core import bot as _bot
-    from nova_core.client.messages import build_message_doc
-
     sb = guild_config.starboard
     if not (sb.channel_id and channel_id == sb.channel_id):
         return (channel_id, message_id, discord_msg, False)
@@ -178,15 +195,15 @@ async def _resolve_recheck_target(
         message_id = sb_doc.message_id
         logger.info(f'recheck: bot message in starboard channel; redirecting to original {message_id} (was {original_id})')
         try:
-            orig_channel = _bot.get_channel(channel_id) or await _bot.fetch_channel(channel_id)
-            discord_msg = await orig_channel.fetch_message(message_id)
-            orig_doc = await build_message_doc(discord_msg)
-            await _get_msg_repo().upsert(orig_doc)
+            original = await _load_original(ctx.guild.id, channel_id, message_id)
         except Exception:
             logger.exception(f'stars: could not fetch original message {message_id}')
             await ctx.respond("I couldn't get at the original message", ephemeral=True)
             return None
-        return (channel_id, message_id, discord_msg, False)
+        if original is None:
+            await ctx.respond('that message is unavailable', ephemeral=True)
+            return None
+        return (channel_id, message_id, original, False)
 
     # non-bot message in the starboard channel; force-bypass the channel guard
     logger.info(f'recheck: non-bot message in starboard channel; force backfilling {message_id}')
@@ -275,6 +292,10 @@ async def stars_recheck(ctx: ApplicationContext, message_link: str):  # noqa: PL
         await ctx.respond("I couldn't load this server's config", ephemeral=True)
         return
 
+    if not intake.allows_id(ctx.guild.id, channel_id):
+        await ctx.respond('that channel is unavailable', ephemeral=True)
+        return
+
     if guild_config.ccboard.enabled:
         from nova_core.ccboard.auditor import auditor_task
 
@@ -309,6 +330,10 @@ async def stars_recheck(ctx: ApplicationContext, message_link: str):  # noqa: PL
     except Exception:
         logger.exception(f'stars: could not fetch message {message_id} in channel {channel_id}')
         await ctx.respond("I couldn't get at that message", ephemeral=True)
+        return
+
+    if not intake.allows_message(ctx.guild.id, discord_msg):
+        await ctx.respond('that message is unavailable', ephemeral=True)
         return
 
     # ensure the message is stored so build_embeds etc. can find it
@@ -467,6 +492,7 @@ async def stars_top_messages(ctx: ApplicationContext):
         return
 
     entries = await entry_repo.leaderboard_top_messages(guild_id, limit=_PAGE_SIZE)
+    entries = [entry for entry in entries if intake.public_source(guild_id, entry.channel_id)]
     await _cc_top_messages_embed(ctx, entries, guild_id, 'Top Messages', points_label=guild_config.ccboard.points_label)
 
 

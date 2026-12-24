@@ -10,7 +10,7 @@ Deliver four independently verifiable changes. Preserve Attu defaults and let Pl
 
 ## Playground launch settings
 
-Planning input for the eventual single paste into nova-admin. Keep IDs as decimal strings. Validate ownership, bot permissions and role mentionability before applying. No channels have been queried.
+The opening batch uses these settings from the repository checkout. Keep IDs as decimal strings. Validate ownership, bot permissions and role mentionability before applying. No channels have been queried.
 
 | Purpose | ID or setting |
 |---|---|
@@ -69,7 +69,7 @@ Use a teacher-at-recess tone. Render only the intended user or role mention. Che
 - Streak `{user} is on a streak!`
 - New Year `{role} The year is now {year} AD :fireworks:`
 
-## 1. Guild boundaries and safe intake (in progress)
+## 1. Guild boundaries and safe intake (closed in ae76f46)
 
 No dependencies. Capture Attu's command tree, wording, feature settings and representative outputs in offline fixtures. Trace the existing Playground guild configuration before selecting defaults, including its emoji hosting role. Preserve legacy Attu behavior without granting new or unidentified guilds Attu privileges.
 
@@ -89,7 +89,7 @@ Add read-only `guild permissions [--json]` to nova-admin for any selected, autho
 
 **Exit** Demonstrate a failed permission preview blocks activation and a corrected preview passes. In two guilds with overlapping users, save, reload and restart with opposite settings. Show the expected command trees, no duplicate globals and rejection of stale callbacks. Feed a unique excluded message through every path above, including a quoted reply from an allowed channel. Assert no new stored copy, attachment fetch, transcript or public output. Existing rows remain unchanged. Confirm a permitted Attu message still works.
 
-## 2. Community features and appearance (not started)
+## 2. Community features and appearance (closed in cd58e04)
 
 Depends on 1. Reuse CCBoard and moderation handlers. Hide Playground egg commands and gate callbacks, listeners and jobs. Defer gameplay and cross-server egg migration to the backlog. Disable Playground legacy Starboard. Configure board channel, weights, threshold, bonus, points label, linked accounts and display names independently. Preserve bot-authored post IDs on edits. Restrict moderation logs and admin-only debug and maintenance actions.
 
@@ -98,7 +98,7 @@ Depends on 1. Reuse CCBoard and moderation handlers. Hide Playground egg command
 
 **Exit** Test the packaged profiles, invalid placeholders and live reset without restart. With the same member in both guilds, verify separate board votes and leaderboards. Prove Playground cannot collect, hatch, gift or open egg threads while Attu retains its existing game. Test all seven voting reactions independently of the game. Show one avatar rotation, two correct role targets, only Attu icon and logo updates and one stable emoji host with features toggled. Prove restricted logs cannot feed a public board.
 
-## 3. Wiki isolation and persistent searches (not started)
+## 3. Wiki isolation and persistent searches (closed in 5ba30a5)
 
 Depends on 1. Can proceed independently of 2. Replace the singleton in `nova_core/wiki/__init__.py` with scoped clients. Bind private TOML credential profiles to authorized guilds and exact installation URLs. Store the public endpoint and optional profile name in guild configuration. Keep secret material in deployment TOML. Preserve Attu's existing installation and authenticated behavior. Validate before login, redirects and writes. Isolate sessions and close retired clients on reload.
 
@@ -106,13 +106,23 @@ Use site information for names and links. Check summary, random and search reque
 
 **Exit** Mock both sites in one process. Alternate lookups, images, random articles and pagination across reload and restart. Assert exact request destinations, no credential or cookie crossover and zero unauthorized mutations, including stale commands and scheduled work. Confirm authorized Attu flows still work. If the target site's search route differs, verify a compatible read adapter before enabling search.
 
-## 4. Gregorian calendar, reminders and opening (not started)
+## 4. Gregorian calendar, reminders and opening (offline work complete in 98d0e72, opening pending)
 
 Depends on 1 and 3 for rollover routing. Opening also requires 2. Compute each Gregorian span from consecutive local January 1 midnights in the chosen IANA zone. Store the true boundary even after a delay. Preserve Attu PC/TT formatting, manual controls and Haracalnde reminders. Hide Gregorian time controls and reject advance, pause, dilation and epoch edits through commands, admin patches and bridge operations.
 
 Render AD throughout lookups, statistics, search, markers and voice channel names. Test `# <<< Year 2026 AD >>>` and `Current Year: 2026 AD` exactly. Skip Playground year-link jobs, including forced rebuilds. Preserve Attu links. Reconcile partial rollover by guild, year and destination before retrying. Send the annual greeting once with the configured role. Validate actual reminder dates and use local noon by default.
 
 **Exit** With controlled time, cover December 31, delayed startup, restart after the first marker, February 29 in 2000 and 2028, rejection in 2100, day 31 and noon on both sides of Eastern daylight saving transitions. Verify seven automatic markers, no manual markers or year-link posts, correct year record, announcement, statistics, voice name, reminders and zero Playground wiki writes. Repeat Attu regressions alongside Playground.
+
+### Operator batch
+
+After deploying matching bot and admin versions, check the live menu, wiki pilot and [storage notice](../../docs/features/playground.md#opening-batch). In the matching nova-admin checkout enter this once.
+
+```text
+playground open
+```
+
+Review names, permissions, the private log audience, board visibility and exclusions before entering the guild ID. Review expiry counts before confirming `30/90`. Each write persists immediately. Inspect saved state before retrying. Verify the final report, initial recorded year, live permissions and menu in both guilds. No live steps have been run here.
 
 ## Decisions and rollout gates
 

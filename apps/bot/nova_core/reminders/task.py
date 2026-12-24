@@ -33,6 +33,9 @@ def _get_repo() -> ReminderRepository:
 
 def format_attu_date(reminder: ReminderDocument) -> str:
     """format a reminder's target date as a human-readable haracalnde date string."""
+    cfg = config.guilds.get(reminder.guild_id)
+    if cfg and cfg.gregorian:
+        return f'{reminder.attu_year:04}-{reminder.attu_month or 1:02}-{reminder.attu_day or 1:02} AD'
     if reminder.attu_month is None:
         return f'{reminder.attu_year} PC'
     if reminder.attu_day is None:
@@ -49,6 +52,15 @@ async def compute_fire_time(reminder: ReminderDocument) -> datetime | None:
         cfg = config.guild(reminder.guild_id)
     except UnauthorizedGuild:
         return None
+
+    if cfg.gregorian:
+        month = 1 if reminder.attu_month is None else reminder.attu_month
+        day = 1 if reminder.attu_day is None else reminder.attu_day
+        try:
+            target = datetime(reminder.attu_year, month, day, cfg.gregorian.reminder_hour, tzinfo=cfg.gregorian.zone)
+        except (ValueError, OverflowError):
+            target = None
+        return target
 
     if cfg.epoch.paused:
         return None

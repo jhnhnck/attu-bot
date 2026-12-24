@@ -103,7 +103,7 @@ def entry_repo(entry_doc):
 
 
 @pytest.fixture(autouse=True)
-def _wire_repos(reaction_repo, entry_repo, monkeypatch):
+def _wire_repos(reaction_repo, entry_repo, monkeypatch, public_channels):
     """install AsyncMock repos onto ccboard module for the duration of a test"""
     monkeypatch.setattr(ccboard, '_reaction_repo', reaction_repo)
     monkeypatch.setattr(ccboard, '_entry_repo', entry_repo)
@@ -492,9 +492,7 @@ def test_starboard_enabled_returns_false_when_config_disabled(monkeypatch):
     assert starboard_mod._starboard_enabled(12345) is False
 
 
-def test_starboard_enabled_returns_true_on_config_exception(monkeypatch):
-    """_starboard_enabled fails open - returns True when config.guild() raises so a
-    config error never silently suppresses starboard reactions"""
+def test_starboard_disabled_without_a_known_primary(monkeypatch):
     import importlib
     from unittest.mock import MagicMock
 
@@ -506,7 +504,7 @@ def test_starboard_enabled_returns_true_on_config_exception(monkeypatch):
     import nova_core.client.core as core_mod
 
     monkeypatch.setattr(core_mod, 'config', mock_config)
-    assert starboard_mod._starboard_enabled(12345) is True
+    assert starboard_mod._starboard_enabled(12345) is False
 
 
 @pytest.mark.parametrize(('channel', 'target'), [(channel_id, message_id), (ccboard_channel_id, message_id + 1)])
@@ -518,7 +516,7 @@ async def test_excluded_reactions_do_not_recreate_entries(make_guild_ccboard, en
 
 
 @pytest.mark.asyncio
-async def test_reviewed_standalone_bot_skips_reply_lookup(cfg, snapshot, entry_repo, monkeypatch):
+async def test_reviewed_standalone_bot_skips_reply_lookup(guild, cfg, snapshot, entry_repo, monkeypatch):
     cfg.standalone_bot_posts = [str(message_id)]
     snapshot.author.bot = True
     snapshot.refs.reply_to = message_id + 1
@@ -552,7 +550,7 @@ async def test_forward_skips_legacy_reply_reference(snapshot, monkeypatch):
 
 
 @pytest.mark.parametrize('display', [True, False])
-async def test_track_reply_quotes_board_original_without_redirecting_credit(cfg, snapshot, entry_doc, entry_repo, monkeypatch, display):
+async def test_track_reply_quotes_board_original_without_redirecting_credit(guild, cfg, snapshot, entry_doc, entry_repo, monkeypatch, display):
     wrapper = snapshot.model_copy(deep=True)
     wrapper.message_id = message_id + 1
     wrapper.author.bot = True

@@ -37,10 +37,12 @@ class AuthApi:
             'action': 'login',
             'lgname': user,
             'lgpassword': key,
-            'lgtoken': login_token,
             'format': 'json',
+            'formatversion': '2',
+            'lgtoken': login_token,
         }
 
         res = await self._client.post(self._endpoint, data=data)
         res.raise_for_status()
-        logger.debug(res.text)
+        if res.json().get('login', {}).get('result') != 'Success':
+            raise PermissionError('wiki login rejected')

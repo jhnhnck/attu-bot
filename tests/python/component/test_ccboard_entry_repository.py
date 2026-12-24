@@ -94,3 +94,16 @@ class TestEntryRepositoryDistinctChannelIds:
         channels = await entry_repo.distinct_channel_ids(test_guild)
         assert set(channels) == {msg_channel, ch1, ch2}
         assert len(channels) == len(set(channels))  # no duplicates
+
+
+async def test_votes_and_leaderboards_are_guild_local(component_db):
+    from nova_core.ccboard.documents import ReactionDocument
+
+    repo = ReactionRepository(component_db)
+    for guild_id, count in ((111, 1), (222, 2)):
+        for index in range(count):
+            mid = guild_id * 100 + index
+            await repo.upsert_active(ReactionDocument(message_id=mid, guild_id=guild_id, user_id=42, author_id=43, emoji_str='⭐', point_value=count, reacted_at=1, source_message_id=mid, source_channel_id=guild_id))
+    for guild_id, count in ((111, 1), (222, 2)):
+        assert await repo.guild_votes(guild_id) == {guild_id * 100 + i: {42: count} for i in range(count)}
+        assert await repo.leaderboard_most_given(guild_id) == [{'_id': 42, 'total_given': count}]

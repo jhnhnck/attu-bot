@@ -1,0 +1,3 @@
+welcome = "Welcome to the Playground! {user}!"
+denied = "let’s leave that one to the teachers"
+failure = "time out, something went wrong on my end"

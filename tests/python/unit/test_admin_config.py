@@ -389,3 +389,150 @@ def test_ccboard_display_name_patch(client, sample_doc, mock_bridge):
     repo.update_guild_field.assert_awaited_once_with(111, key, 'Old Name')
     mock_bridge.invalidate_guild_cache.assert_awaited_once_with(111)
     mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)
+
+
+async def test_intake_activation_requires_current_audit(client, sample_doc, mock_bridge):
+    path = '/api/admin/guilds/test-guild/config/intake'
+    repo = _make_repo_mock(sample_doc)
+    policy = {'enabled': True, 'excluded': ['111001']}
+    with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo):
+        for value in (None, {'enabled': True}, {'enabled': True, 'excluded': [111001]}, {'enabled': True, 'excluded': ['999']}):
+            assert client.patch(path, headers=auth, json={'value': value}).status_code == 422
+        assert client.patch(path + '.enabled', headers=auth, json={'value': True}).status_code == 422
+        mock_bridge.post_op = AsyncMock(return_value={'ok': False, 'guild_id': '111'})
+        assert client.patch(path, headers=auth, json={'value': policy}).status_code == 409
+        repo.update_guild_field.assert_not_awaited()
+        mock_bridge.trigger_reload.assert_not_awaited()
+        mock_bridge.post_op.return_value['ok'] = True
+        response = client.patch(path, headers=auth, json={'value': policy})
+        assert response.json()['value'] == policy
+        mock_bridge.post_op.assert_awaited_with('/bridge/ops/permissions', {'guild_id': '111', 'intake_excluded': ['111001']})
+        repo.update_guild_field.assert_awaited_once_with(111, 'intake', policy)
+        mock_bridge.invalidate_guild_cache.assert_awaited_once_with(111)
+        mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)
+        assert client.patch(path, headers=auth, json={'value': {'enabled': False, 'excluded': []}}).status_code == 200
+        assert mock_bridge.post_op.await_count == 2
+
+
+@pytest.mark.parametrize(('key', 'value'), [('channels.general', '999'), ('roles.bot_color', '111001'), ('channels.lore_channels', ['111001', '999']), ('roles', {'announcements': '999'}), ('ccboard.channel_id', 999)])
+def test_foreign_guild_destinations_rejected(client, sample_doc, mock_bridge, key, value):
+    repo = _make_repo_mock(sample_doc)
+    with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo):
+        result = client.patch(f'/api/admin/guilds/test-guild/config/{key}', headers=auth, json={'value': value})
+    assert result.status_code == 422
+    repo.update_guild_field.assert_not_called()
+    mock_bridge.trigger_reload.assert_not_called()
+
+
+def test_retention_requires_inventory_review(client, sample_doc, mock_bridge):
+    path = '/api/admin/guilds/test-guild/config/retention'
+    mock_bridge.post_op = AsyncMock(return_value={'guild_id': '111', 'reviewed': False})
+    repo = _make_repo_mock(sample_doc)
+    with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo):
+        assert client.patch(path, headers=auth, json={'value': '30/90'}).status_code == 409
+        repo.update_guild_field.assert_not_called()
+        mock_bridge.post_op.return_value['reviewed'] = True
+        assert client.patch(path, headers=auth, json={'value': '30/90'}).status_code == 200
+        repo.update_guild_field.assert_awaited_once_with(111, 'retention', '30/90')
+        mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)
+        mock_bridge.invalidate_guild_cache.assert_awaited_once_with(111)
+        assert client.patch(path, headers=auth, json={'value': 'indefinite'}).status_code == 200
+        assert mock_bridge.post_op.await_count == 2
+
+
+def test_profile_preview_override_and_reset(client, sample_doc, mock_bridge):
+    repo = _make_repo_mock(sample_doc)
+    base = '/api/admin/guilds/test-guild/config'
+    sample_doc.profile = 'playground'
+    with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo):
+        view = client.get(f'{base}/profiles', headers=auth).json()['value']
+        assert view['effective']['welcome'] == 'Welcome to the Playground! {user}!'
+        assert set(view['profiles']) == {'attu', 'playground', 'default'}
+        url = f'{base}/messages.welcome'
+        for bad in ('{user.id}', '{user!r}', '{user:10000}', '{other}', '@everyone {user}', '{user}{user}', '{'):
+            assert client.patch(url, headers=auth, json={'value': bad}).status_code == 422
+        repo.update_guild_field.assert_not_called()
+        assert client.patch(url, headers=auth, json={'value': 'hello {user}'}).status_code == 200
+        repo.update_guild_field.assert_awaited_once_with(111, 'messages.welcome', 'hello {user}')
+        assert client.patch(url, headers=auth, json={'value': None}).status_code == 200
+        repo.reset_message.assert_awaited_once_with(111, 'welcome')
+        assert mock_bridge.invalidate_guild_cache.await_count == mock_bridge.trigger_reload.await_count == 2
+
+
+def test_wiki_patch_validates_installation_without_echoing_secrets(client, sample_doc, mock_bridge):
+    repo = _make_repo_mock(sample_doc)
+    url = '/api/admin/guilds/test-guild/config/wiki'
+    public = {'endpoint': 'https://en.wikipedia.org/w/'}
+    with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo):
+        for bad in (dict(public, credentials='attu'), dict(public, key='private-canary'), dict(public, update_year=True), {'endpoint': 'https://en.wikipedia.org/'}, {'endpoint': 'https://en.wikipedia.org/w/?q=x'}):
+            result = client.patch(url, headers=auth, json={'value': bad})
+            assert result.status_code == 422
+            assert 'private-canary' not in result.text
+        repo.update_guild_field.assert_not_awaited()
+        assert client.patch(url, headers=auth, json={'value': public}).status_code == 200
+        mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)
+        mock_bridge.invalidate_guild_cache.assert_awaited_once_with(111)
+
+
+def test_gregorian_patch(client, sample_doc, mock_bridge):
+    from freezegun import freeze_time
+
+    from attu_models.documents import GregorianCalendar
+
+    repo = _make_repo_mock(sample_doc)
+    url = '/api/admin/guilds/test-guild/config/'
+    value = {'timezone': 'America/New_York', 'initial_year': 2026}
+    with freeze_time('2026-12-31'), patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo), patch('attu_server.api.admin.config_routes._build_guild_slug_map', return_value={'test-guild': {'id': '111', 'role': 'secondary'}}):
+        assert client.patch(url + 'gregorian', headers=auth, json={'value': value}).status_code == 200
+        sample_doc.gregorian = GregorianCalendar(**value)
+        for key in ('epoch', 'epoch.year', 'gregorian', 'gregorian.initial_year', 'channels.year_links', 'users.markers'):
+            assert client.patch(url + key, headers=auth, json={'value': None}).status_code in (409, 422)
+        repo.update_guild_field.assert_awaited_once_with(111, 'gregorian', value)
+        mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)
+
+
+def test_playground_batch_through_admin_routes(client, sample_doc, mock_bridge, monkeypatch, capsys):
+    """exercise real slug resolution, validation and readback behind the offline bridge."""
+    import json
+    from pathlib import Path
+
+    from freezegun import freeze_time
+    from nova_admin import AdminCmd, _AdminSession
+
+    from attu_models.documents import GuildConfigDocument
+
+    client.app.state.config.guilds[0].role = 'secondary'
+    mock_bridge.get_guild_info.return_value = {'id': '111', 'name': "jhn's Playground"}
+    targets = json.loads((Path(__file__).parents[2] / 'fixtures/playground-permissions.json').read_text())
+    ids = {item for value in targets.values() for item in (value if isinstance(value, list) else [value]) if isinstance(item, str) and item.isdecimal()}
+    roles = {targets['announcement_role'], targets['bot_color']}
+    mock_bridge.get_guild_channels.return_value = [{'name': n, 'id': n, 'type': 'text_channel'} for n in ids - roles]
+    mock_bridge.get_guild_roles.return_value = [{'name': n, 'id': n} for n in roles]
+    mock_bridge.post_op = AsyncMock(return_value={'guild_id': '111', 'ok': True, 'reviewed': True, 'log_channel': targets['logs']})
+    mock_bridge.get_op = AsyncMock(return_value={'era': 'AD', 'recorded_year': 2026})
+    repo = _make_repo_mock(sample_doc)
+
+    async def save(guild, key, value):
+        data = repo.get_guild.return_value.model_dump()
+        node = data
+        parts = key.split('.')
+        for part in parts[:-1]:
+            node = node[part]
+        node[parts[-1]] = value
+        repo.get_guild.return_value = GuildConfigDocument.model_validate(data)
+
+    async def reset(guild, key):
+        repo.get_guild.return_value.messages.pop(key, None)
+
+    repo.reset_message.side_effect = reset
+    repo.update_guild_field.side_effect = save
+    answers = iter(['111', '30/90'])
+    monkeypatch.setattr('builtins.input', lambda _: next(answers))
+    with freeze_time('2026-12-31'), patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo):
+        AdminCmd(_AdminSession(api_key='valid-key', server_url='http://testserver'), client).onecmd('playground open')
+    assert 'settings verified' in capsys.readouterr().out
+    doc = repo.get_guild.return_value
+    assert doc.intake.enabled
+    assert doc.channels['lore_channels'] == list(map(int, targets['markers']))
+    assert doc.ccboard['enabled']
+    assert doc.gregorian.initial_year == 2026

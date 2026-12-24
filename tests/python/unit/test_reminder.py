@@ -622,3 +622,23 @@ def test_manifest_tasks_includes_reminder():
     from nova_core.reminders.task import reminder_task as reminders_reminder_task
 
     assert reminders_reminder_task in reminders_mod.manifest.tasks
+
+
+async def test_eastern_dates(guild_pair):
+    from datetime import UTC
+    from types import SimpleNamespace
+
+    from attu_models.documents import GregorianCalendar
+    from nova_core.client.calendar import gregorian_span
+    from nova_core.reminders.task import compute_fire_time
+
+    _, cfg = guild_pair
+    cfg.gregorian = GregorianCalendar(timezone='America/New_York', initial_year=2026)
+    for year, month, day, hour in [(2000, 2, 29, 17), (2028, 2, 29, 17), (2100, 2, 29, None), (2027, 3, 13, 17), (2027, 3, 14, 16), (2027, 10, 31, 16), (2027, 11, 6, 16), (2027, 11, 7, 17), (2027, 4, 31, None)]:
+        when = await compute_fire_time(SimpleNamespace(guild_id=222, attu_year=year, attu_month=month, attu_day=day))
+        if hour is None:
+            assert when is None
+        else:
+            assert when.hour == 12
+            assert when.astimezone(UTC).hour == hour
+    assert gregorian_span(2028, cfg.gregorian.zone).duration == 366

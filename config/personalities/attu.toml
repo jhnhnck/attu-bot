@@ -1,0 +1,8 @@
+welcome = "welcome to the archipelago {user}"
+denied = "Nice try! {rockball}"
+failure = "Something broke on my end! {rockball_player}"
+wave = "{tieteran_wave}"
+streak3 = "**{user} sweaps!**"
+streak5 = "**{user} sweaps more!**"
+streak11 = "**{user} sweaps even more!**"
+new_year = "{role} {year} PC. (weap)"

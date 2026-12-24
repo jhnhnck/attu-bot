@@ -30,7 +30,7 @@ _snowflake_b = 1200000252000000000  # ~60s later via discord snowflake formula
 
 def _guild_config(current_year=10, lore_channels=None):
     """build a mock guild config with lore channels set"""
-    cfg = MagicMock()
+    cfg = MagicMock(gregorian=None)
     cfg.id = test_guild
     cfg.channels = MagicMock()
     cfg.channels.lore_channels = lore_channels if lore_channels is not None else [test_lore_channel]

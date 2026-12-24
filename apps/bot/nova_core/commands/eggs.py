@@ -56,6 +56,9 @@ class EggGiftOfferView(discord.ui.View):
 
     @discord.ui.button(label='Decline', style=discord.ButtonStyle.secondary)
     async def decline(self, button: discord.ui.Button, interaction: discord.Interaction):
+        if interaction.guild_id != self.guild_id or not config.eggs_enabled(self.guild_id):
+            await interaction.response.send_message('eggs are unavailable here', ephemeral=True)
+            return
         if interaction.user.id != self.to_id:
             await interaction.response.send_message(f'not for you! {ui_emoji("crackerpeaty")}', ephemeral=True)
             return
@@ -64,6 +67,9 @@ class EggGiftOfferView(discord.ui.View):
 
     @discord.ui.button(label='Accept', style=discord.ButtonStyle.primary)
     async def accept(self, button: discord.ui.Button, interaction: discord.Interaction):
+        if interaction.guild_id != self.guild_id or not config.eggs_enabled(self.guild_id):
+            await interaction.response.send_message('eggs are unavailable here', ephemeral=True)
+            return
         if interaction.user.id != self.to_id:
             await interaction.response.send_message(f'not for you! {ui_emoji("crackerpeaty")}', ephemeral=True)
             return
@@ -107,6 +113,9 @@ class _EggSelectMenu(discord.ui.Select):
         super().__init__(placeholder='pick an egg to give', options=page, min_values=1, max_values=1)
 
     async def callback(self, interaction: discord.Interaction):
+        if interaction.guild_id != self.guild_id or not config.eggs_enabled(self.guild_id):
+            await interaction.response.send_message('eggs are unavailable here', ephemeral=True)
+            return
         if interaction.user.id != self.from_id:
             await interaction.response.send_message(f'not yours! {ui_emoji("crackerpeaty")}', ephemeral=True)
             return
@@ -160,7 +169,7 @@ class EggSelectView(discord.ui.View):
 async def egg_command(ctx: ApplicationContext):
     await ctx.defer()
 
-    if not ctx.guild_id or ctx.guild_id not in config.authorized_guilds:
+    if not ctx.guild_id or not config.eggs_enabled(ctx.guild_id):
         await ctx.respond("eggs only work in a server I'm set up for", ephemeral=True)
         return
 
@@ -184,7 +193,7 @@ async def egg_command(ctx: ApplicationContext):
 async def eggs_hatch(ctx: ApplicationContext):
     await ctx.defer()
 
-    if not ctx.guild_id or ctx.guild_id not in config.authorized_guilds:
+    if not ctx.guild_id or not config.eggs_enabled(ctx.guild_id):
         await ctx.respond("eggs only work in a server I'm set up for", ephemeral=True)
         return
 
@@ -206,7 +215,7 @@ async def eggs_hatch(ctx: ApplicationContext):
 async def eggs_view(ctx: ApplicationContext):
     await ctx.defer()
 
-    if not ctx.guild_id or ctx.guild_id not in config.authorized_guilds:
+    if not ctx.guild_id or not config.eggs_enabled(ctx.guild_id):
         await ctx.respond("eggs only work in a server I'm set up for", ephemeral=True)
         return
 
@@ -229,7 +238,7 @@ async def eggs_view(ctx: ApplicationContext):
 async def eggs_give(ctx: ApplicationContext, user: discord.Member, filter: str | None = None):  # noqa: A002 - pycord maps slash option name to parameter name; user-facing option must stay `filter`
     await ctx.defer()
 
-    if not ctx.guild_id or ctx.guild_id not in config.authorized_guilds:
+    if not ctx.guild_id or not config.eggs_enabled(ctx.guild_id):
         await ctx.respond("eggs only work in a server I'm set up for", ephemeral=True)
         return
 
@@ -286,7 +295,7 @@ async def eggs_give(ctx: ApplicationContext, user: discord.Member, filter: str |
 async def eggs_progress(ctx: ApplicationContext):
     await ctx.defer()
 
-    if not ctx.guild_id or ctx.guild_id not in config.authorized_guilds:
+    if not ctx.guild_id or not config.eggs_enabled(ctx.guild_id):
         await ctx.respond("eggs only work in a server I'm set up for", ephemeral=True)
         return
 
@@ -325,7 +334,7 @@ def _fmt_leaderboard(rows: list[dict], value_key: str, label: str) -> str:
 async def eggs_leaderboard_hatched(ctx: ApplicationContext):
     await ctx.defer()
 
-    if not ctx.guild_id or ctx.guild_id not in config.authorized_guilds:
+    if not ctx.guild_id or not config.eggs_enabled(ctx.guild_id):
         await ctx.respond("eggs only work in a server I'm set up for", ephemeral=True)
         return
 
@@ -340,7 +349,7 @@ async def eggs_leaderboard_hatched(ctx: ApplicationContext):
 async def eggs_leaderboard_collected(ctx: ApplicationContext):
     await ctx.defer()
 
-    if not ctx.guild_id or ctx.guild_id not in config.authorized_guilds:
+    if not ctx.guild_id or not config.eggs_enabled(ctx.guild_id):
         await ctx.respond("eggs only work in a server I'm set up for", ephemeral=True)
         return
 

@@ -28,13 +28,14 @@ def configured_targets(cfg: GuildConfig, *, primary: bool, emoji_host: bool) -> 
         search=[str(value) for value in [channels.meta_chat, *channels.canon_channels] if value],
         year_links=target(channels.year_links),
         activity=target(channels.activity),
-        eggs=target(channels.eggs),
+        eggs=target(channels.eggs) if primary and cfg.eggs is not False else None,
         ccboard=target(cfg.ccboard.channel_id) if cfg.ccboard.enabled else None,
-        starboard=target(cfg.starboard.channel_id) if cfg.starboard.enabled and not cfg.ccboard.enabled else None,
-        bot_color=target(roles.bot_color) if primary else None,
+        starboard=target(cfg.starboard.channel_id) if primary and cfg.starboard.enabled and not cfg.ccboard.enabled else None,
+        bot_color=target(roles.bot_color),
+        excluded=cfg.intake.excluded if cfg.intake else [],
         emoji_host=emoji_host,
-        rotate_icon=primary,
-        rotate_logo_emoji=primary,
+        rotate_icon=primary if cfg.rotate_icon is None else cfg.rotate_icon,
+        rotate_logo_emoji=primary if cfg.rotate_logo_emoji is None else cfg.rotate_logo_emoji,
     )
 
 
@@ -112,7 +113,7 @@ class GuildAudit:
         t = self.targets
         self.channel('welcome', t.welcome, 'send_messages')
         self.channel('moderation', t.logs, 'send_messages', 'embed_links', 'read_message_history')
-        self.channel('announcement', t.announcements, 'send_messages')
+        self.channel('announcement', t.announcements, 'send_messages', 'read_message_history')
         self.channel('year voice', t.year_vc, 'manage_channels')
         self.channel('year links', t.year_links, 'read_message_history', 'send_messages')
         self.channel('wiki reactions', t.activity, 'read_message_history', 'add_reactions', 'external_emojis')

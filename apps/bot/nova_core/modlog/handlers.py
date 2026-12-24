@@ -8,7 +8,8 @@ import discord
 import structlog
 from discord import Guild, GuildEmoji, Member, Role, User
 
-from nova_core.client.core import bot, config
+from nova_core.client import retention
+from nova_core.client.core import config
 from nova_core.client.embeds import make_embed
 from nova_core.client.util import event_log_context
 
@@ -17,17 +18,9 @@ logger = structlog.stdlib.get_logger(__name__)
 
 
 async def _get_logs_channel(guild_id: int) -> discord.TextChannel | None:
-    try:
-        gc = config.guild(guild_id)
-    except Exception:
-        return None
-    channel_id = gc.channels.logs
-    if channel_id == 0:
-        return None
-    guild = bot.get_guild(guild_id)
-    if guild is None:
-        return None
-    return guild.get_channel(channel_id)  # type: ignore[return-value]
+    from nova_core.client.messages import _get_logs_channel as restricted_logs
+
+    return await restricted_logs(guild_id)
 
 
 async def _send_embed(guild_id: int, embed: discord.Embed) -> None:
@@ -35,7 +28,8 @@ async def _send_embed(guild_id: int, embed: discord.Embed) -> None:
     if channel is None:
         return
     try:
-        await channel.send(embed=embed)
+        sent = await channel.send(embed=embed)
+        await retention.record_log(guild_id, sent)
     except Exception:
         logger.exception(f'failed to send modlog embed for guild {guild_id}')
 

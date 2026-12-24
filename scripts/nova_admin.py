@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 
 
-_CONFIG_SECTIONS = ('channels', 'epoch', 'roles', 'users', 'starboard', 'ccboard')
+_CONFIG_SECTIONS = ('channels', 'epoch', 'roles', 'users', 'starboard', 'ccboard', 'intake', 'retention')
 
 
 def _parse_message_id(arg: str) -> int | None:
@@ -150,6 +150,103 @@ class AdminCmd(cmd.Cmd):
 
     prompt = 'nova-admin> '
 
+    def do_playground(self, arg: str) -> None:
+        """playground open: preview, confirm and apply the Playground opening settings."""
+        if arg.strip() != 'open':
+            print('usage: playground open')
+            return
+        try:
+            self._open_playground()
+        except (RuntimeError, KeyError, ValueError, OSError, EOFError, httpx.HTTPError):
+            print('opening stopped, inspect saved settings before retrying')
+            return
+        print('Playground settings verified')
+
+    def _open_playground(self) -> None:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        root = Path(__file__).resolve().parents[1] / 'tests/fixtures'
+        targets = json.loads((root / 'playground-permissions.json').read_text())
+        board = json.loads((root / 'playground-ccboard.json').read_text())
+        slug = 'jhns-playground'
+        session = self.session
+        session.current_guild = None
+        session.channels = []
+        session.roles = []
+        if targets.pop('guild_slug') != slug or not session.select_guild(self.client, slug):
+            raise RuntimeError
+        if not session.current_guild or session.current_guild['role'] != 'secondary' or session.guild_slug() != slug or board['channel_id'] != targets['ccboard']:
+            raise RuntimeError
+        gid = str(session.guild_id())
+        print(slug, gid)
+        targets['guild_id'] = gid
+        names = {str(row['id']): row['name'] for row in session.channels + session.roles}
+        for key, value in targets.items():
+            if key not in ('guild_id', 'emoji_host'):
+                for item in value if isinstance(value, list) else [value]:
+                    print(key, item, names[item])
+
+        def request(method, path, **kwargs):
+            result = session._request(self.client, method, '/api/admin/' + path, **kwargs)
+            if not isinstance(result, dict) or result.get('guild_id', gid) != gid:
+                raise RuntimeError
+            return result
+
+        def permissions(body):
+            report = request('POST', f'ops/{slug}/permissions', json=body)
+            print(report.get('counts', {}))
+            for check in report.get('checks', []):
+                if check['status'] in {'missing', 'unknown'}:
+                    print(check)
+            if report.get('guild_id') != gid or report.get('ok') is not True:
+                raise RuntimeError
+
+        def setting(key, value):
+            path = f'guilds/{slug}/config/{key}'
+            print('applying', key)
+            saved = request('PATCH', path, json={'value': value})
+            actual = request('GET', path)
+            if saved['key'] != key or actual['key'] != key or actual['value'] != saved['value']:
+                print('readback mismatch', key)
+                raise RuntimeError
+
+        permissions({'preview': targets})
+        if input('Verify guild, names, exclusions, board audience, private logs and published notice. Type the guild ID to apply: ').strip() != gid:
+            raise RuntimeError
+        intake = {'enabled': False, 'excluded': targets['excluded']}
+        setting('intake', intake)
+        for key in ('starboard.enabled', 'eggs', 'rotate_icon', 'rotate_logo_emoji', 'year_lookup'):
+            setting(key, False)
+        setting('ccboard', board)
+        setting('profile', 'playground')
+        for key in ('welcome', 'streak3', 'streak5', 'streak11', 'new_year'):
+            setting('messages.' + key, None)
+        for key in ('year_links', 'activity', 'meta_chat'):
+            setting('channels.' + key, 0)
+        setting('channels.canon_channels', [])
+        setting('users.markers', [])
+        for key, target in [('channels.general', 'welcome'), ('channels.logs', 'logs'), ('channels.announcements', 'announcements'), ('roles.announcements', 'announcement_role'), ('channels.year_vc', 'year_vc'), ('roles.bot_color', 'bot_color'), ('channels.lore_channels', 'markers')]:
+            setting(key, targets[target])
+        setting('wiki', {'endpoint': 'https://en.wikipedia.org/w/'})
+        zone = 'America/New_York'
+        year = datetime.now(ZoneInfo(zone)).year
+        setting('gregorian', {'timezone': zone, 'initial_year': year, 'reminder_hour': 12})
+        setting('year_lookup', True)
+        setting('ccboard.enabled', True)
+        permissions({})
+        report = request('POST', f'ops/{slug}/retention')
+        print(report)
+        if report.get('guild_id') != gid or report.get('log_channel') != targets['logs'] or input('Review counts and confirm 30/90 retention by typing 30/90: ').strip() != '30/90':
+            raise RuntimeError
+        stats = request('GET', f'ops/{slug}/info/year-stats')
+        print(stats)
+        if stats.get('era') != 'AD' or stats.get('recorded_year') != year:
+            raise RuntimeError
+        setting('retention', '30/90')
+        setting('intake', dict(intake, enabled=True))
+        permissions({})
+
     def __init__(self, session: _AdminSession, client: httpx.Client) -> None:
         super().__init__()
         self.session = session
@@ -237,10 +334,10 @@ class AdminCmd(cmd.Cmd):
                 print(f'{check["status"]} {check["feature"]} [{check["target_id"]}] {check["detail"]}')
 
     def do_guild(self, arg: str) -> None:
-        """guild list | use <slug> [--no-cache] | channels | roles | permissions [--preview file] [--json] | status | refresh."""
+        """guild list | use <slug> [--no-cache] | channels | roles | permissions [--preview file] [--json] | retention | status | refresh."""
         parts = arg.split(None, 1)
         if not parts:
-            print('usage: guild list | use <slug> [--no-cache] | channels | roles | permissions [--preview file] [--json] | status | refresh')
+            print('usage: guild list | use <slug> [--no-cache] | channels | roles | permissions [--preview file] [--json] | retention | status | refresh')
             return
         sub = parts[0]
         rest = parts[1].strip() if len(parts) > 1 else ''
@@ -262,6 +359,14 @@ class AdminCmd(cmd.Cmd):
             if self.session.select_guild(self.client, slug, load_cache=len(args) == 1):
                 g = self.session.current_guild
                 print(f'switched to {slug!r} ({g["name"]}, role={g.get("role")})')
+
+        elif sub == 'retention' and not rest:
+            if not self.session.require_guild():
+                return
+            slug = self.session.guild_slug()
+            result = self.session._request(self.client, 'POST', f'/api/admin/ops/{slug}/retention')
+            if result is not None:
+                print(json.dumps(result, indent=2))
 
         elif sub == 'permissions':
             self._guild_permissions(rest)
@@ -300,7 +405,7 @@ class AdminCmd(cmd.Cmd):
                 print('channels and roles refreshed')
 
         else:
-            print('usage: guild list | use <slug> [--no-cache] | channels | roles | permissions [--preview file] [--json] | status | refresh')
+            print('usage: guild list | use <slug> [--no-cache] | channels | roles | permissions [--preview file] [--json] | retention | status | refresh')
 
     # --- config ---
 
@@ -354,6 +459,40 @@ class AdminCmd(cmd.Cmd):
 
         else:
             print('usage: config get <key> | config set <key> <value> | config list [section]')
+
+    def do_profile(self, arg: str) -> None:
+        """profile list | preview [name] | compare [name] | select <name> | set <key> <text> | reset <key>."""
+        parts = arg.split(None, 2)
+        if not parts or not self.session.require_guild():
+            return
+        action, *args = parts
+        base = f'/api/admin/guilds/{self.session.guild_slug()}/config'
+        if (action in {'select', 'reset'} and len(args) == 1) or (action == 'set' and len(args) == 2):
+            key = 'profile' if action == 'select' else f'messages.{args[0]}'
+            value = None if action == 'reset' else args[-1]
+            result = self.session._request(self.client, 'PATCH', f'{base}/{key}', json={'value': value})
+            if result is not None:
+                print(json.dumps(result, ensure_ascii=False))
+            return
+        result = self.session._request(self.client, 'GET', f'{base}/profiles')
+        if result is None:
+            return
+        data = result['value']
+        if action == 'list':
+            print(', '.join(data['profiles']))
+            return
+        name = args[0] if args else data['selected']
+        if name not in data['profiles'] or action not in {'preview', 'compare'}:
+            print(self.do_profile.__doc__)
+            return
+        current = data['effective']
+        target = data['profiles'][name]
+        if action == 'compare':
+            print(json.dumps({k: [current[k], v] for k, v in target.items() if v != current[k]}, ensure_ascii=False, indent=2))
+        else:
+            example = {'user': '@Pat', 'role': '@Announcements', 'year': '2027', 'rockball': ':rockball:', 'rockball_player': ':rockball_player:', 'tieteran_wave': ':tieteran_wave:'}
+            preview = {k: v.format(**example) for k, v in (target if args else current).items()}
+            print(json.dumps(preview, ensure_ascii=False, indent=2))
 
     # --- feature ---
 
@@ -691,9 +830,9 @@ class AdminCmd(cmd.Cmd):
             slug = self.session.guild_slug()
             result = self.session._request(self.client, 'GET', f'/api/admin/ops/{slug}/info/year-stats')
             if result is not None:
-                print(f'current year:  {result["current_year"]} PC')
+                print(f'current year:  {result["current_year"]} {result.get("era", "PC")}')
                 print(f'elapsed days:  {result["elapsed_days"]}')
-                print(f'epoch time:    {result["epoch_time"]} (year {result["epoch_year"]} PC)')
+                print(f'epoch time:    {result["epoch_time"]} (year {result["epoch_year"]} {result.get("era", "PC")})')
                 span_d = result['year_span_duration']
                 print(f'year span:     {result["year_span_start"]} - {result["year_span_end"]} ({span_d} days)')
 
@@ -706,7 +845,7 @@ class AdminCmd(cmd.Cmd):
                 rollover_h = result['rollover_minutes'] // 60
                 rollover_m = result['rollover_minutes'] % 60
                 print(f'time:     {result["time"]}')
-                print(f'year:     {result["year"]} PC')
+                print(f'year:     {result["year"]} {result.get("era", "PC")}')
                 print(f'length:   {result["length"]} days')
                 print(f'paused:   {result["paused"]}')
                 print(f'rollover: {rollover_h:02d}:{rollover_m:02d}')

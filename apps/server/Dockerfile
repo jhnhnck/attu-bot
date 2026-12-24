@@ -47,6 +47,7 @@ RUN --mount=type=cache,target=$SERVER_HOME/.cache/,uid=1100,gid=1100 \
 COPY --chown=attu:attu ./LICENSE ./README.md $SERVER_HOME/
 COPY --chown=attu:attu ./apps/server/attu_server $SERVER_HOME/apps/server/attu_server
 COPY --chown=attu:attu ./packages/shared-models/attu_models $SERVER_HOME/packages/shared-models/attu_models
+COPY --chown=attu:attu ./config/personalities $SERVER_HOME/config/personalities
 
 EXPOSE 5000
 CMD ["uvicorn", "attu_server.main:app", "--host", "0.0.0.0", "--port", "5000"]

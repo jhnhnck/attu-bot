@@ -318,7 +318,7 @@ def mock_sb_and_msg_repos(mock_sb_repo):
 
 
 @pytest.fixture
-def make_starboard_guild(make_guild):
+def make_starboard_guild(make_guild, public_channels):
     """Create a guild with a configured starboard."""
 
     def _make(**kwargs):

@@ -17,7 +17,7 @@ intents.members = True
 intents.emojis_and_stickers = True
 intents.moderation = True
 
-bot = discord.Bot(intents=intents)
+bot = discord.Bot(intents=intents, auto_sync_commands=False)
 bot._bot_initialized = False
 config = NovaConfig()
 db: MongoStorage = MongoStorage()

@@ -100,3 +100,20 @@ def render_progress_bar(filled: int, total: int, segments: int = 10) -> str:
     mids = [_seg('none_full') if units >= i + 2 else _seg('none_empty') for i in range(middles)]
     right = _seg('right_full') if units == segments else _seg('right_empty')
     return left + ''.join(mids) + right
+
+
+async def sync_host(guild: discord.Guild) -> dict[str, list[str]]:
+    import asyncio
+
+    from nova_core.client.core import config
+
+    egg_emojis, progress_emojis = await asyncio.gather(
+        ensure_egg_emojis(guild),
+        ensure_progress_emojis(guild),
+    )
+    config.theme.egg_emojis = {rarity: e.id for rarity, e in egg_emojis.items()}
+    config.theme.progress_emojis = {segment: e.id for segment, e in progress_emojis.items()}
+    await config.theme.save()
+
+    logger.info(f'emoji synchronization complete egg={len(egg_emojis)} progress={len(progress_emojis)}')
+    return {'egg_emojis': list(egg_emojis.keys()), 'progress_emojis': list(progress_emojis.keys())}

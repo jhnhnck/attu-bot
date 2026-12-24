@@ -69,7 +69,7 @@ async def _run_advance_year(cfg, year, year_repo, extra_lore_ids=None):
     with (
         patch('nova_core.tasks.nova_year.bot') as mock_bot,
         patch('nova_core.wiki.get_wiki', return_value=fake_wiki),
-        patch.object(config, 'wiki', MagicMock(user='u', key='k', page='Test Page')),
+        patch.object(config, 'wiki_profiles', {'attu': MagicMock(guild_id=cfg.id, endpoint='https://attuproject.org/', user='u', key='k', page='Test Page')}),
         patch.object(_scheduler, 'add_job', side_effect=lambda coro, name: coro.close()),
         patch('attu_logging.webhook.send_to_webhook', AsyncMock()),
     ):
@@ -167,7 +167,7 @@ class TestAdvanceYear:
         from nova_core.tasks.nova_year import NovaYearTask
         from nova_core.tasks.scheduler import scheduler as _scheduler
 
-        cfg.channels = GuildChannels(lore_channels=[lore_channel_1], year_vc=year_vc, announcements=announce_ch)
+        cfg.channels = GuildChannels(year_links=1000000005, lore_channels=[lore_channel_1], year_vc=year_vc, announcements=announce_ch)
         fake_msg = MagicMock(jump_url='https://discord.com/channels/1/2/3')
         fake_lore = MagicMock(id=lore_channel_1)
         fake_lore.send = AsyncMock(return_value=fake_msg)
@@ -200,7 +200,7 @@ class TestAdvanceYear:
             with (
                 patch('nova_core.tasks.nova_year.bot') as mock_bot,
                 patch('nova_core.wiki.get_wiki', return_value=fake_wiki),
-                patch.object(config, 'wiki', MagicMock(user='u', key='k', page='Test Page')),
+                patch.object(config, 'wiki_profiles', {'attu': MagicMock(guild_id=cfg.id, endpoint='https://attuproject.org/', user='u', key='k', page='Test Page')}),
                 patch.object(_scheduler, 'add_job', side_effect=_capture),
                 patch('attu_logging.webhook.send_to_webhook', AsyncMock()),
             ):

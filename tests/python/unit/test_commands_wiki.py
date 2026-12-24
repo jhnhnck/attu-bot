@@ -17,6 +17,14 @@ import pytest
 from attu_wiki.models import PageSummary, PageThumbnail, SearchResult, SiteInfo
 
 
+@pytest.fixture(autouse=True)
+def _primary_wiki(guild, monkeypatch):
+    from nova_core.client.core import config
+    from nova_core.config import WikiProfile
+
+    monkeypatch.setattr(config, 'wiki_profiles', {'attu': WikiProfile(guild_id=guild.id, endpoint='https://wiki.example.com/', user='u', key='k', page='Home')})
+
+
 def _make_mock_view_repo():
     """build a mock WikiViewRepository"""
     repo = MagicMock()
@@ -51,6 +59,8 @@ def _make_mock_wiki(pages: list[dict], site: dict | None = None, summary: PageSu
     title_results = [SearchResult.model_validate(p) for p in (title_pages or [])]
 
     mock = MagicMock()
+    mock.endpoint = 'https://wiki.example.com/'
+    mock.credentials = 'attu'
     mock.search = MagicMock()
     mock.search.search = AsyncMock(return_value=results)
     mock.search.search_title = AsyncMock(return_value=title_results)

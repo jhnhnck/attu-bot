@@ -83,6 +83,17 @@ async def resolve_marker(guild: int, channel: int, year: int) -> ResolvedMarker:
 
     returns ResolvedMarker with source='none' and message=0 if nothing found.
     """
+    from nova_core.client.years import _get_repo as year_repository
+
+    if (cfg := config.guilds.get(guild)) and cfg.gregorian:
+        state = await year_repository().rollover_state(guild, year)
+        message = state.get(f'marker_{channel}', 0)
+        return ResolvedMarker(guild=guild, channel=channel, year=year, message=message, exact=bool(message), source='bot' if message else 'none')
+
+    return await _resolve_attu_marker(guild, channel, year)
+
+
+async def _resolve_attu_marker(guild: int, channel: int, year: int) -> ResolvedMarker:
     from nova_core.client.calendar import format_year_line
 
     # 1 - admin override

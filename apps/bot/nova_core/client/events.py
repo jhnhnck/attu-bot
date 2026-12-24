@@ -9,14 +9,16 @@ import time
 
 import anyio
 import structlog
-from discord import ApplicationContext, Member, Message, RawBulkMessageDeleteEvent, RawMessageDeleteEvent, RawMessageUpdateEvent
+from discord import AllowedMentions, ApplicationContext, Member, Message, RawBulkMessageDeleteEvent, RawMessageDeleteEvent, RawMessageUpdateEvent
 from discord.errors import CheckFailure
 from discord.ext.commands import MissingPermissions
 
 import attu_logging
+from nova_core.client import intake, retention
 from nova_core.client.core import bot, config
-from nova_core.client.embeds import ui_emoji
-from nova_core.client.util import event_log_context, shift_hue
+from nova_core.client.menus import menus
+from nova_core.client.personality import render
+from nova_core.client.util import event_log_context, is_current_command, shift_hue
 from nova_core.config import UnauthorizedGuild
 
 
@@ -34,8 +36,10 @@ _READY_SENTINEL = '/tmp/bot-ready'  # ruff: ignore[hardcoded-temp-file] - intent
 async def _shutdown(exit_code: int = 1):
     from nova_core.client.core import db
     from nova_core.tasks.scheduler import scheduler
+    from nova_core.wiki import close_all
 
     await scheduler.stop_all()
+    await close_all()
 
     if db.client:
         await db.client.close()
@@ -55,7 +59,10 @@ async def _graceful_shutdown():
     logger.info('SIGTERM received; shutting down gracefully')
     asyncio.get_running_loop().remove_signal_handler(signal.SIGTERM)
 
+    from nova_core.wiki import close_all
+
     await scheduler.stop_all()
+    await close_all()
 
     if db.client:
         await db.client.close()
@@ -73,7 +80,7 @@ async def _restore_wiki_views():
     """restore persistent wiki lookup views from db on startup."""
     try:
         from attu_wiki.models import PageSummary, SearchResult
-        from nova_core.commands.wiki import WikiLookupView, _get_view_repo, build_wiki_embed
+        from nova_core.commands.wiki import WikiLookupView, _get_view_repo, active_view, build_wiki_embed
         from nova_core.wiki import get_wiki
 
         repo = _get_view_repo()
@@ -83,20 +90,45 @@ async def _restore_wiki_views():
 
         active = await repo.all_active()
         if active:
-            wiki = get_wiki()
-            site_info = await wiki.search.site_info()
+            restored = 0
             for doc in active:
+                if not active_view(doc):
+                    await repo.delete(doc.message_id)
+                    continue
+                try:
+                    wiki = get_wiki(doc.guild_id)
+                    site_info = await wiki.search.site_info()
+                    page_title = doc.page_titles[doc.current_index]
+                    summary = await wiki.pages.get_summary(page_title) or PageSummary(title=page_title, extract='')
+                except Exception:
+                    logger.exception('skipping unavailable wiki search')
+                    continue
+                if not active_view(doc):
+                    continue
                 pages = [SearchResult(title=t, key=k) for t, k in zip(doc.page_titles, doc.page_keys)]
-                page = pages[doc.current_index]
-                summary = await wiki.pages.get_summary(page.title) or PageSummary(title=page.title, extract='')
                 embed, url = build_wiki_embed(summary, site_info)
-                view = WikiLookupView(doc.message_id, doc.invoker_user_id, pages, site_info, embed, url, doc.current_index)
+                view = WikiLookupView(doc, pages, site_info, embed, url)
+                restored += 1
                 bot.add_view(view, message_id=doc.message_id)
-            logger.info(f'restored {len(active)} persistent wiki views')
+            logger.info(f'restored {restored} persistent wiki views')
     except RuntimeError:
         pass  # repo not initialized (should not happen here)
     except Exception as err:
         logger.warning(f'wiki view restore failed: {err}')
+
+
+async def _sync_host_emojis() -> None:
+    from nova_core.eggs.emojis import sync_host
+
+    host = config.emoji_host()
+    guild = bot.get_guild(host) if host else None
+    if guild is None:
+        logger.warning('configured emoji host unavailable')
+        return
+    try:
+        await sync_host(guild)
+    except Exception:
+        logger.exception('emoji sync failed at startup')
 
 
 async def _do_ready_init():  # ruff: ignore[too-many-statements] - ready init has inherently many sequential steps
@@ -142,8 +174,10 @@ async def _do_ready_init():  # ruff: ignore[too-many-statements] - ready init ha
         if config.test_mode:
             _feature_list = ['nova_core.features._test_feature']
         _loader.load_all(_feature_list)
+        if not config.test_mode:
+            await menus.sync()
     except Exception as err:
-        logger.critical('exception caught loading features; exiting', exc_info=True)
+        logger.critical('exception loading features or registering commands, exiting', exc_info=True)
         await attu_logging.webhook.send_to_webhook(err)
         await _shutdown(exit_code=1)
         return
@@ -152,6 +186,9 @@ async def _do_ready_init():  # ruff: ignore[too-many-statements] - ready init ha
         logger.critical('reached ready state')
         await _shutdown(exit_code=0)
         return
+
+    if config.bot.emoji_guild_id:
+        await _sync_host_emojis()
 
     await _restore_wiki_views()
 
@@ -188,32 +225,35 @@ async def _do_ready_init():  # ruff: ignore[too-many-statements] - ready init ha
     except Exception as err:
         logger.warning(f'could not write ready sentinel: {err}')
 
-    logger.info('pushing commands to discord')
-    await bot.sync_commands()
-
     bot._bot_initialized = True
 
 
 # --- events ---
 
 
+bot.add_check(is_current_command, call_once=True)
+
+
+@bot.event
+async def on_connect():
+    if not config.test_mode:
+        await menus.connect()
+
+
 @bot.event
 async def on_application_command_error(ctx: ApplicationContext, error: Exception):
     logger.error('error sent to on_application_command_error', exc_info=error, command=ctx.command.name)
 
-    if isinstance(error, CheckFailure | UnauthorizedGuild):
-        if ctx.guild.id in config.authorized_guilds:
-            await ctx.respond("You're not my real dad!")
-        else:
-            # catch all for if bot gets added to another discord guild
-            await ctx.respond(f'This feature requires {config.bot.name} Premium')
-
-    elif isinstance(error, MissingPermissions):
-        await ctx.respond(f'Nice try! {ui_emoji("rockball")}')
-
+    if not ctx.guild or ctx.guild.id not in config.valid_guilds:
+        await ctx.respond('that command is unavailable here', ephemeral=True)
+        return
+    if isinstance(error, CheckFailure) and not is_current_command(ctx):
+        await ctx.respond(render(ctx.guild.id, 'unavailable'), ephemeral=True)
+    elif isinstance(error, CheckFailure | UnauthorizedGuild | MissingPermissions):
+        await ctx.respond(render(ctx.guild.id, 'denied'), ephemeral=True)
     else:
         if ctx.command.name != 'force_error':
-            await ctx.respond(f'Something broke on my end! {ui_emoji("rockball_player")}')
+            await ctx.respond(render(ctx.guild.id, 'failure'), ephemeral=True)
 
         if hasattr(ctx.response, 'jump_url'):
             link = ctx.response.jump_url
@@ -264,19 +304,24 @@ async def on_message(message: Message):
 
         guild_config = config.guild(message.guild.id)
 
-        # store the message unless it's in the logs channel
-        if message.channel.id != guild_config.channels.logs:
+        if intake.allows_message(message.guild.id, message):
             from nova_core.client.messages import store_message
 
             await store_message(message)
 
         activity_channel = guild_config.channels.activity
 
-        if message.channel.id == activity_channel and message.content.startswith(f'[{config.wiki.user.split("@")[0]}]'):
+        from nova_core.wiki import site
+
+        settings = site(message.guild.id)
+        if not settings or not settings.activity_reactions or not settings.credentials:
+            return
+        user = config.wiki_profiles[settings.credentials].user.split('@')[0]
+        if message.channel.id == activity_channel and message.content.startswith(f'[{user}]'):
             if 'blocked' in message.content or 'registered' in message.content:
-                await message.add_reaction(ui_emoji('tieteran_wave'))
+                await message.add_reaction(render(message.guild.id, 'wave'))
             else:
-                await message.add_reaction('💖')
+                await message.add_reaction(render(message.guild.id, 'heart'))
 
 
 @bot.listen()
@@ -295,17 +340,9 @@ async def on_raw_message_edit(payload: RawMessageUpdateEvent):
             logger.debug(f'raw_message_edit: dropping; guild_id={payload.guild_id} not in valid_guilds')
             return
 
-        # skip edits in the logs channel
-        try:
-            logs_channel_id = config.guild(payload.guild_id).channels.logs
-            if payload.channel_id == logs_channel_id:
-                logger.debug('raw_message_edit: dropping; channel is logs channel')
-                return
-        except Exception as err:
-            logger.debug(f'raw_message_edit: dropping; exception resolving logs channel: {err}')
+        if not intake.allows_id(payload.guild_id, payload.channel_id):
             return
 
-        logger.debug('raw_message_edit: passing to log_edit')
         from nova_core.client.messages import log_edit
 
         await log_edit(payload)
@@ -322,18 +359,13 @@ async def on_raw_message_delete(payload: RawMessageDeleteEvent):
         if payload.guild_id is None or payload.guild_id not in config.valid_guilds:
             return
 
-        # skip deletions in the logs channel
-        try:
-            logs_channel_id = config.guild(payload.guild_id).channels.logs
-            if payload.channel_id == logs_channel_id:
-                return
-        except Exception as err:
-            logger.debug(f'on_raw_message_delete: failed to get guild config for {payload.guild_id}: {err}')
+        if not intake.allows_id(payload.guild_id, payload.channel_id):
             return
 
         from nova_core.client.messages import log_delete
 
         await log_delete(payload)
+        await retention.original_deleted(payload.guild_id, [payload.message_id])
 
 
 @bot.listen()
@@ -346,18 +378,13 @@ async def on_raw_bulk_message_delete(payload: RawBulkMessageDeleteEvent):
         if payload.guild_id is None or payload.guild_id not in config.valid_guilds:
             return
 
-        # skip bulk deletions in the logs channel
-        try:
-            logs_channel_id = config.guild(payload.guild_id).channels.logs
-            if payload.channel_id == logs_channel_id:
-                return
-        except Exception as err:
-            logger.debug(f'on_raw_bulk_message_delete: failed to get guild config for {payload.guild_id}: {err}')
+        if not intake.allows_id(payload.guild_id, payload.channel_id):
             return
 
         from nova_core.client.messages import log_bulk_delete
 
         await log_bulk_delete(payload)
+        await retention.original_deleted(payload.guild_id, list(payload.message_ids))
 
 
 @bot.listen()
@@ -377,7 +404,7 @@ async def on_member_join(member: Member):
             if channel is None:
                 logger.warning(f'general channel {channel_id} not found in guild {member.guild.id}')
                 return
-            await channel.send(config.bot.welcome_message.format(mention=member.mention))
+            await channel.send(render(member.guild.id, 'welcome', user=member.mention), allowed_mentions=AllowedMentions(users=[member], roles=False, everyone=False))
 
         await send_welcome()
 

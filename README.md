@@ -24,11 +24,17 @@ For edits, switch to `trunk` inside `docs/` and pull with `--ff-only` before mak
 
 ## commands
 
+`/ping` is global. The list below describes the primary guild. Other guilds start with only `/ping`. In nova-admin, `feature on year_lookup` adds `/year check` to the selected secondary guild. Use `feature off year_lookup` to remove it. Gregorian guilds also get `/year search` with lookup enabled and `/remind` with real calendar dates. Playground uses Eastern time and local noon. Manual time controls and year links stay hidden.
+
+The existing Attu wiki login stays bound to the primary guild. To enable read-only English Wikipedia in a secondary guild, select it in nova-admin and use `config set wiki {"endpoint":"https://en.wikipedia.org/w/"}`. This adds `/wiki lookup` and `/wiki random`. See [wiki access](/jhn/doom-bot/-/wikis/features/playground#wiki-access) for session and reset behavior.
+
+With CCBoard enabled, secondary guilds also get `/stars random`, `/stars lost` and `/stars leaderboard`. The primary guild reserves rechecks, color, pong and version for administrators. Egg gameplay stays in the primary guild. Set `bot.emoji_guild_id` in startup TOML to select the shared host independently.
+
+Use `profile list`, `profile preview playground` and `profile compare playground` in nova-admin to check the [community wording](/jhn/doom-bot/-/wikis/features/playground#commands-and-personality). The existing guild config endpoint exposes `profiles` for inspection and accepts patches to `profile` and `messages.<key>`. A null message resets that key.
+
 ### users
 
-- **/ping**, **/pong**: checks if the bot is online
-- **/version**: current version and container build time
-- **/color**: shows the current bot theme color
+- **/ping** checks if the bot is online
 
 - **/year**: utilities related to current, past, or future years
   - **/year check [year]**: prints year info (start date, end date, duration); defaults to next year if omitted
@@ -56,7 +62,7 @@ For edits, switch to `trunk` inside `docs/` and pull with `--ff-only` before mak
 - **/stars**: starboard browsing and leaderboards
   - **/stars random**: shows a random message with a CCBoard post (legacy Starboard uses 2 or more stars)
   - **/stars lost**: shows a random tracked message without a CCBoard post (legacy Starboard uses exactly 1 star)
-  - **/stars recheck \<message_link\>**: checks the original reactions and reports vote changes
+  - **/stars recheck \<message_link\>** checks the original reactions and reports vote changes (admin only)
   - **/stars leaderboard most-stars**: top users by total stars received
   - **/stars leaderboard most-starred**: top users by number of messages on the starboard
   - **/stars leaderboard most-given**: top users by total stars given
@@ -69,6 +75,10 @@ For edits, switch to `trunk` inside `docs/` and pull with `--ff-only` before mak
   - **/link family upload**: registers a family tree by uploading the file directly
 
 ### admin
+
+- **/pong** checks bot responsiveness and schedules a reply
+- **/version** shows the version and container build time
+- **/color** shows the current bot theme color
 
 - **/time**: controls passage of in-universe time (admin only; see [timekeeping](/jhn/doom-bot/-/wikis/features/timekeeping))
   - **/time advance**: manually advances to the next year, ignoring all checks
@@ -94,11 +104,11 @@ repair and diagnostic operations are no longer slash commands. they live on attu
 |---|---|
 | guilds | list guilds, channels, roles; read and patch per-guild config keys; enable or disable features |
 | reload | guild, theme, or system reload signals |
-| ops | guild permission audit (`POST /api/admin/ops/{slug}/permissions`), message backfill (channel or guild), [ccboard conversion](/jhn/doom-bot/-/wikis/features/ccboard#starboard-cutover) (`POST /api/admin/ops/{slug}/ccboard/convert`, `POST /api/admin/ops/{slug}/ccboard/regen-linked` and `POST /api/admin/ops/{slug}/ccboard/status`), background recovery (`POST /api/admin/ops/{slug}/ccboard/recover`), duplicate preview and confirmed removal (`GET` and `POST /api/admin/ops/{slug}/ccboard/duplicates`), ccboard regen/purge/cleanup/recount, logo and emoji-sync and year-links triggers, version/scheduler/year-stats/epoch info, message inspection |
+| ops | retention inventory (`POST /api/admin/ops/{slug}/retention`), guild permission audit (`POST /api/admin/ops/{slug}/permissions`), message backfill (channel or guild), [ccboard conversion](/jhn/doom-bot/-/wikis/features/ccboard#starboard-cutover) (`POST /api/admin/ops/{slug}/ccboard/convert`, `POST /api/admin/ops/{slug}/ccboard/regen-linked` and `POST /api/admin/ops/{slug}/ccboard/status`), background recovery (`POST /api/admin/ops/{slug}/ccboard/recover`), duplicate preview and confirmed removal (`GET` and `POST /api/admin/ops/{slug}/ccboard/duplicates`), ccboard regen/purge/cleanup/recount, logo and emoji-sync and year-links triggers, version/scheduler/year-stats/epoch info, message inspection |
 
 Production Compose publishes the API at `http://127.0.1.6:8080` on the host. Use that address as the local forwarding target.
 
-`scripts/nova_admin.py` is an interactive REPL over those routes (`guild`, `config`, `feature`, `reload`, `backfill`, `ccboard`, `trigger`, `info`, `inspect`); `scripts/bridge_curl.py` signs raw bridge calls for manual use.
+`scripts/nova_admin.py` is an interactive REPL over those routes (`guild`, `config`, `profile`, `feature`, `reload`, `backfill`, `ccboard`, `trigger`, `info`, `inspect`, `playground`). `scripts/bridge_curl.py` signs raw bridge calls for manual use.
 
 Use `guild list` to find the exact slug. If channel or role lookup fails during selection, use `guild use <slug> --no-cache` to skip both lookups and clear the previous guild's cached lists. You can then run `config list epoch`, `info epoch` and `info year-stats`. Run `guild refresh` to load channels and roles when available. If Pycord encounters an unsupported channel type, the bot falls back to the available guild's cached channels and still requests active threads.
 
@@ -108,10 +118,14 @@ From the repository root, use this batch in nova-admin to preview Playground.
 
 ```text
 guild use jhns-playground --no-cache
-guild permissions --preview plans/playground/permissions.json
+guild permissions --preview tests/fixtures/playground-permissions.json
 ```
 
-Preview files require a matching `guild_slug` or string `guild_id`. See [the example](plans/playground/permissions.json) and [permission checks](/jhn/doom-bot/-/wikis/features/playground#permission-checks) for coverage and limits.
+Preview files require a matching `guild_slug` or string `guild_id`. See [the example](tests/fixtures/playground-permissions.json) and [permission checks](/jhn/doom-bot/-/wikis/features/playground#permission-checks) for coverage and limits.
+
+For the initial Playground setup, read the [opening checklist](/jhn/doom-bot/-/wikis/features/playground#opening-batch) before entering `playground open` in nova-admin. This command changes the selected community after confirmation. Use the same release for the CLI, server and bot.
+
+Use `guild retention` to preview the secondary guild's 30/90-day policy. It returns counts without deleting anything. Expiry defaults to `indefinite`. Review [retention and safeguards](/jhn/doom-bot/-/wikis/features/playground#retention-and-safeguards) before enabling it. The primary guild always keeps indefinite retention.
 
 Use `inspect message <discord-message-link>` for a summary. Append `--json` to print the full inspection API response, including untruncated message text, embed data, attachment URLs and reaction counts.
 

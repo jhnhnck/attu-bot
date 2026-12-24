@@ -200,6 +200,50 @@ class TestConfigRepositoryGuild:
         doc = await repo.get_guild(cfg.id)
         assert doc.epoch['year'] == 7
 
+    async def test_intake_reload_and_restart(self, db, monkeypatch):
+        import nova_core.config as settings
+        from attu_models.documents import MessageIntake
+
+        monkeypatch.setattr(settings, '_config', settings._config)
+        repo = ConfigRepository(db)
+        first = _make_guild_config(111)
+        second = _make_guild_config(222)
+        first.year_lookup = True
+        from attu_models.documents import GregorianCalendar
+
+        second.gregorian = GregorianCalendar(timezone='America/New_York', initial_year=2026, reminder_hour=11)
+        second.year_lookup = False
+        second.retention = '30/90'
+        from attu_models.wiki import WikiSettings
+
+        second.wiki = WikiSettings(endpoint='https://en.wikipedia.org/w/')
+        first.wiki = WikiSettings(endpoint='https://attuproject.org/', credentials='attu', activity_reactions=True, update_year=True)
+        second.profile = 'playground'
+        second.messages = {'welcome': 'hi {user}', 'heart': '🎉'}
+        second.eggs = second.rotate_icon = second.rotate_logo_emoji = False
+        first.intake = MessageIntake(enabled=True, excluded=['1585706794154467541'])
+        second.intake = MessageIntake(enabled=False, excluded=[])
+        for cfg in (first, second):
+            await repo.save_guild(cfg)
+        for _ in range(2):
+            runtime = settings.NovaConfig()
+            runtime.config_repo = repo
+            runtime.authorized_guilds = {111, 222}
+            for cfg in (first, second):
+                assert await runtime.load_guild(cfg.id)
+                assert runtime.guild(cfg.id).intake == cfg.intake
+                assert runtime.guild(cfg.id).year_lookup == cfg.year_lookup
+                assert runtime.guild(cfg.id).retention == cfg.retention
+                for key in ('gregorian', 'wiki', 'eggs', 'profile', 'messages', 'rotate_icon', 'rotate_logo_emoji'):
+                    assert getattr(runtime.guild(cfg.id), key) == getattr(cfg, key)
+            await repo.reset_message(222, 'welcome')
+            assert await runtime.load_guild(222)
+            assert runtime.guild(222).messages == {'heart': '🎉'}
+            await repo.update_guild_field(222, 'intake', first.intake.model_dump())
+            assert await runtime.load_guild(222)
+            assert runtime.guild(222).intake == first.intake
+            await repo.save_guild(second)
+
     async def test_ccboard_roundtrip_through_load_guild(self, db):
         """save a guild with non-default ccboard, reconstruct via the same code path
         load_guild() uses, and assert every ccboard field survives. catches the
@@ -948,3 +992,99 @@ async def test_board_settings_survive_guild_reload(db, monkeypatch):
     assert config.guilds[guild.id].ccboard.primary_account(9007199254740993) == 9007199254740995
     assert config.guilds[guild.id].ccboard.standalone_bot_posts == ['9007199254740999']
     assert config.guilds[guild.id].ccboard.shared_credit_bots == ['9007199254740995']
+
+
+async def test_presence_count_scopes_hatched_eggs(component_db):
+    from nova_core.eggs.documents import EggDocument
+    from nova_core.eggs.repositories import EggRepository
+
+    repo = EggRepository(component_db)
+    for guild_id in (111, 222):
+        await repo.insert(EggDocument(egg_id=str(guild_id), guild_id=guild_id, user_id=42, rarity='common', collected_at=1, hatches_at=2, hatched=True))
+    assert await repo.count_hatched(111) == 1
+    assert await repo.count_hatched() == 2
+
+
+async def test_wiki_view_moves_only_with_original_identity(component_db):
+    from nova_core.wiki.documents import WikiViewDocument
+    from nova_core.wiki.repositories import WikiViewRepository
+
+    repo = WikiViewRepository(component_db)
+    doc = WikiViewDocument(message_id=55, guild_id=222, channel_id=33, invoker_user_id=44, query='test', endpoint='https://en.wikipedia.org/w/', page_titles=['One', 'Two'], page_keys=['One', 'Two'], expires_at=int(time.time()) + 300)
+    await repo.upsert(doc)
+    for changes in ({'guild_id': 111}, {'endpoint': 'https://attuproject.org/'}, {'invoker_user_id': 88}, {'credentials': 'attu'}):
+        assert not await repo.move(doc.model_copy(update=changes), 1)
+    assert await repo.move(doc, 1)
+    assert (await repo.get(55)).current_index == 1
+    await repo.delete(55)
+    assert not await repo.move(doc, 1)
+    assert await repo.get(55) is None
+
+
+async def test_gregorian_restart(db, guild_pair, monkeypatch):
+    from unittest.mock import AsyncMock, MagicMock
+
+    from freezegun import freeze_time
+
+    from attu_models.documents import GregorianCalendar
+    from nova_core.bridge.router import ops_info_year_stats
+    from nova_core.client import years
+    from nova_core.tasks import gregorian
+
+    _, cfg = guild_pair
+    cfg.gregorian = GregorianCalendar(timezone='America/New_York', initial_year=2026)
+    cfg.profile = 'playground'
+    cfg.roles.announcements = 12
+    cfg.channels.announcements = 10
+    cfg.channels.year_vc = 11
+    cfg.channels.lore_channels = list(range(1, 8))
+    repo = YearRepository(db)
+    monkeypatch.setattr(years, '_year_repo', repo)
+    channels = {n: MagicMock(send=AsyncMock(return_value=MagicMock(id=n + 100)), edit=AsyncMock()) for n in range(1, 12)}
+    bot = MagicMock()
+    bot.get_guild.return_value.get_channel_or_thread.side_effect = channels.get
+    monkeypatch.setattr(gregorian, 'bot', bot)
+    with freeze_time('2027-01-01 04:59:59', real_asyncio=True):
+        await gregorian.reconcile(cfg)
+        assert await repo.get(222, 2026)
+        channels[1].send.assert_not_awaited()
+        channels[11].edit.assert_awaited_once_with(name='Current Year: 2026 AD')
+    with freeze_time('2027-01-03 00:00:00', real_asyncio=True):
+        original = repo.record_rollover
+
+        async def interrupt(guild, year, key, message):
+            if message:
+                raise SystemExit
+            await original(guild, year, key, message)
+
+        monkeypatch.setattr(repo, 'record_rollover', interrupt)
+        with pytest.raises(SystemExit):
+            await gregorian.reconcile(cfg)
+        monkeypatch.setattr(years, '_year_repo', YearRepository(db))
+
+        async def history(**kwargs):
+            yield MagicMock(id=101, author=bot.user, webhook_id=None, content='# <<< Year 2027 AD >>>')
+
+        channels[1].history = history
+        await gregorian.reconcile(cfg)
+        await gregorian.reconcile(cfg)
+        _assert_annual_posts(channels)
+        assert len(await repo.rollover_state(222, 2027)) == 8
+        assert (await repo.get(222, 2027)).start_time == 1798779600
+        from nova_core.client.markers import resolve_marker
+
+        stats = await ops_info_year_stats(222)
+        assert stats['era'] == 'AD'
+        assert stats['recorded_year'] == 2027
+        assert (await resolve_marker(222, 1, 2027)).message == 101
+        assert (await resolve_marker(222, 8, 2027)).message == 0
+        assert channels[11].edit.await_args.kwargs['name'] == 'Current Year: 2027 AD'
+        assert not await repo.get(111, 2027)
+
+
+def _assert_annual_posts(channels):
+    for n in range(1, 8):
+        assert channels[n].send.await_count == 1
+        assert channels[n].send.await_args.args == ('# <<< Year 2027 AD >>>',)
+    assert channels[10].send.await_count == 1
+    assert channels[10].send.await_args.args == ('<@&12> The year is now 2027 AD :fireworks:',)

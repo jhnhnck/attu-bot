@@ -2,6 +2,7 @@
 """nova_core.ccboard | reaction-board feature manifest."""
 
 import asyncio
+from weakref import WeakValueDictionary
 
 import structlog
 
@@ -27,7 +28,8 @@ _entry_repo: EntryRepository | None = None
 # the manager's _sync_post, and migration / fix commands serialize on the same key.
 # the lock dict is keyed on the *resolved* message_id (after redirect from a board post
 # or /stars display message), so all routes converge on one lock per original message.
-_locks: dict[int, asyncio.Lock] = {}
+# expiry can visit every message, so keep locks only while callers hold references
+_locks: WeakValueDictionary[int, asyncio.Lock] = WeakValueDictionary()
 
 
 def get_lock(message_id: int) -> asyncio.Lock:

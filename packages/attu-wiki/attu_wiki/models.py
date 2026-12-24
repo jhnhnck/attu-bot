@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """attu_wiki.models | wiki data models."""
 
+from urllib.parse import quote
+
 from pydantic import BaseModel, Field, model_validator
 
 
@@ -24,7 +26,8 @@ class SiteInfo(BaseModel):
 
     def page_url(self, key: str) -> str:
         """build a full URL to a page by its key."""
-        return f'{self.server}{self.article_path}'.replace('$1', key)
+        server = 'https:' + self.server if self.server.startswith('//') else self.server
+        return f'{server}{self.article_path}'.replace('$1', quote(key, safe='/:%'))
 
     model_config = {'populate_by_name': True}
 

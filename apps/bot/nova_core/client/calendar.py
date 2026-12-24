@@ -27,7 +27,15 @@ class AttuYearSpan(BaseModel):
 # --- utilities ---
 
 
-def format_year_line(year: int, level: int = 1) -> str:
+def gregorian_span(year: int, zone) -> AttuYearSpan:
+    start = datetime(year, 1, 1, tzinfo=zone)
+    end = datetime(year + 1, 1, 1, tzinfo=zone)
+    return AttuYearSpan(start_time=int(start.timestamp()), end_time=int(end.timestamp()), duration=(end.date() - start.date()).days)
+
+
+def format_year_line(year: int, level: int = 1, *, gregorian: bool = False) -> str:
+    if gregorian:
+        return f'{"#" * level} <<< Year {year} AD >>>'
     separators = ['<', '=', '+', r'\>', '/', '&', ':', '$', r'\*', '%', '@', '⁂', 'xXx', '\\\\', '?', '^', r'\|', r'\~', '-']
     flipped_separators = {'<': '>', r'\>': '<', '/': '\\\\', '\\\\': '/'}
     sep = separators[year % len(separators)]
@@ -41,6 +49,9 @@ def format_year_line(year: int, level: int = 1) -> str:
 
 
 def get_year_status(guild: int | None = None) -> tuple[int, int]:
+    if guild is not None and (calendar := config.guild(guild).gregorian):
+        now = datetime.now(calendar.zone)
+        return now.timetuple().tm_yday - 1, now.year
     epoch: GuildEpoch = (config.primary() if guild is None else config.guild(guild)).epoch
 
     today = datetime.combine(date.today(), epoch.get_rollover_time())
@@ -57,6 +68,8 @@ def get_year_status(guild: int | None = None) -> tuple[int, int]:
 
 
 def get_next_year(guild: int | None = None) -> datetime:
+    if guild is not None and (calendar := config.guild(guild).gregorian):
+        return datetime(datetime.now(calendar.zone).year + 1, 1, 1, tzinfo=calendar.zone)
     epoch: GuildEpoch = (config.primary() if guild is None else config.guild(guild)).epoch
 
     if epoch.paused:
@@ -77,6 +90,8 @@ async def get_year_span(year: int, guild: int | None = None) -> AttuYearSpan:
 
     _primary = config.get_guild_by_role('primary')
     guild_id = (_primary.id if _primary is not None else 0) if guild is None else guild
+    if guild is not None and (calendar := config.guild(guild).gregorian):
+        return gregorian_span(year, calendar.zone)
     epoch: GuildEpoch = (config.primary() if guild is None else config.guild(guild)).epoch
     result = AttuYearSpan(start_time=0, end_time=0, duration=0)
 
@@ -128,6 +143,8 @@ async def haracalnde_date(timestamp: int, guild: int | None = None) -> str:
     from the database to handle historically variable year lengths. returns
     'Paused at N PC' when the calendar is paused.
     """
+    if guild is not None and (calendar := config.guild(guild).gregorian):
+        return datetime.fromtimestamp(timestamp, calendar.zone).strftime('%Y-%m-%d AD')
     epoch: GuildEpoch = (config.primary() if guild is None else config.guild(guild)).epoch
 
     if epoch.paused:
@@ -172,6 +189,8 @@ async def haracalnde_date(timestamp: int, guild: int | None = None) -> str:
 async def move_epoch(length: int, guild: int | None = None):
     from nova_core.client.years import Year
 
+    if guild is not None and config.guild(guild).gregorian:
+        raise ValueError('Gregorian calendar boundaries are fixed')
     elapsed_days, current_year = get_year_status(guild)
     year_span = await get_year_span(current_year, guild)
     cfg = config.primary() if guild is None else config.guild(guild)

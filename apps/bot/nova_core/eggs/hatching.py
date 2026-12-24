@@ -41,12 +41,16 @@ async def get_or_create_user_thread(guild_id: int, user_id: int, username: str, 
 
     returns None if the eggs channel is not configured (channels.eggs == 0 or channel not in cache).
     """
+    if not config.eggs_enabled(guild_id):
+        return None
     if user_doc is None:
         user_doc = await _egg_user_repo.get(guild_id, user_id)
 
     if user_doc and user_doc.thread_id:
         thread = bot.get_channel(user_doc.thread_id)
         if thread is not None:
+            if thread.guild.id != guild_id:
+                return None
             return thread  # type: ignore[return-value]
         guild = bot.get_guild(guild_id)
         if guild:
@@ -60,7 +64,7 @@ async def get_or_create_user_thread(guild_id: int, user_id: int, username: str, 
     # create a new thread
     guild_cfg = config.guild(guild_id)
     eggs_channel = bot.get_channel(guild_cfg.channels.eggs)
-    if eggs_channel is None:
+    if eggs_channel is None or eggs_channel.guild.id != guild_id:
         logger.warning(f'eggs channel not configured or not in cache for guild {guild_id}')
         return None
 
@@ -86,6 +90,8 @@ async def collect_egg(guild_id: int, user_id: int, username: str) -> tuple[str, 
     returns ('cooldown', ready_at) when the user is still on cooldown (ready_at is a unix timestamp).
     returns ('no_channel', None) when the eggs channel is not configured.
     """
+    if not config.eggs_enabled(guild_id):
+        return ('disabled', None)
     cooldown = config.hatch.tuning.collect_cooldown_seconds
     now = int(time.time())
 
@@ -157,6 +163,8 @@ async def hatch_egg(guild_id: int, user_id: int) -> tuple[str, float | None]:
     returns ('', next_hatches_at) when no egg is ready yet.
     returns ('no_eggs', None) when the user has no eggs at all.
     """
+    if not config.eggs_enabled(guild_id):
+        return ('disabled', None)
     cooldown = config.hatch.tuning.hatch_cooldown_seconds
     if cooldown > 0:
         now_mono = time.monotonic()
@@ -183,6 +191,8 @@ async def hatch_egg(guild_id: int, user_id: int) -> tuple[str, float | None]:
             raise RuntimeError(f'guild {guild_id} not in cache')
         thread = await guild.fetch_channel(user_doc.thread_id)
 
+    if thread.guild.id != guild_id:
+        raise RuntimeError('egg thread belongs to another guild')
     if egg.message_id is None:
         raise RuntimeError(f'egg {egg.egg_id} has no message_id stored')
     msg = thread.get_partial_message(egg.message_id)  # type: ignore[union-attr]
@@ -209,6 +219,8 @@ async def transfer_egg(guild_id: int, egg_id: str, from_user_id: int, to_user_id
     deletes the original thread message and reposts the egg in the recipient's thread.
     raises ValueError if the egg is not found or not owned by from_user_id.
     """
+    if not config.eggs_enabled(guild_id):
+        raise ValueError('eggs disabled')
     egg = await _egg_repo.get(egg_id)
     if egg is None or egg.user_id != from_user_id or egg.guild_id != guild_id:
         raise ValueError('egg not found')
@@ -224,6 +236,8 @@ async def transfer_egg(guild_id: int, egg_id: str, from_user_id: int, to_user_id
                 except discord.NotFound:
                     thread = None
         if thread is not None:
+            if thread.guild.id != guild_id:
+                raise ValueError('egg thread belongs to another guild')
             try:
                 old_msg = thread.get_partial_message(egg.message_id)  # type: ignore[union-attr]
                 await old_msg.delete()

@@ -106,7 +106,7 @@ class TestAuthApiLogin:
     @respx.mock
     async def test_post_body_contains_credentials(self, auth):
         respx.get(action).mock(return_value=httpx.Response(200, json={'query': {'tokens': {'logintoken': 'mytoken'}}}))
-        post_route = respx.post(action).mock(return_value=httpx.Response(200, json={}))
+        post_route = respx.post(action).mock(return_value=httpx.Response(200, json={'login': {'result': 'Success'}}))
         await auth.login('MyUser@Bot', 'my-secret')
         content = post_route.calls[0].request.content.decode()
         assert 'lgname=MyUser%40Bot' in content or 'lgname=MyUser' in content

@@ -12,6 +12,7 @@ from attu_models.permissions import PermissionTargets, Snowflake
 from nova_core import __config_version__, __schema__
 from nova_core.bridge import discord_integration as di
 from nova_core.bridge.hmac import verify
+from nova_core.client import retention
 from nova_core.client.core import bot, config
 
 
@@ -107,6 +108,16 @@ async def reload_config(req: ReloadRequest) -> dict[str, Any]:
         success = await config.load_guild(req.guild_id)
         if not success:
             raise HTTPException(status_code=500, detail='guild reload failed validation')
+        if bot._bot_initialized:
+            from nova_core.client.menus import menus
+            from nova_core.tasks.gregorian import gregorian_task
+
+            gregorian_task.request_wake()
+            try:
+                await menus.sync()
+            except Exception as exc:
+                logger.exception('guild command sync failed after reload')
+                raise HTTPException(status_code=503, detail='settings loaded but command sync failed') from exc
 
     elif req.signal_type == 'theme':
         logger.info('reloading theme config (bridge-triggered)')
@@ -228,8 +239,8 @@ async def ops_ccboard_purge(req: CcboardPurgeRequest) -> dict[str, Any]:
         entry = await ccboard._entry_repo.get_by_starboard_message(req.message_id)
     if entry is None:
         entry = await ccboard._entry_repo.get_by_display_message(req.message_id)
-    if entry is None:
-        raise HTTPException(status_code=404, detail=f'no ccboard entry for {req.message_id}')
+    if entry is None or entry.guild_id != req.guild_id or req.guild_id not in config.authorized_guilds:
+        raise HTTPException(status_code=404, detail='no ccboard entry for this guild')
 
     deleted_post = False
     if entry.starboard_message_id:
@@ -244,7 +255,10 @@ async def ops_ccboard_purge(req: CcboardPurgeRequest) -> dict[str, Any]:
 
     now = int(time.time())
     await ccboard._reaction_repo.soft_delete_all_for_message(entry.message_id, now=now)
-    await ccboard._entry_repo.delete(entry.message_id)
+    if retention.active(req.guild_id):
+        await retention.original_deleted(req.guild_id, [entry.message_id])
+    else:
+        await ccboard._entry_repo.delete(entry.message_id)
 
     logger.info(f'ops: ccboard_purge msg={entry.message_id} guild={req.guild_id} deleted_post={deleted_post}')
     return {'purged': True, 'message_id': entry.message_id, 'deleted_post': deleted_post}
@@ -402,6 +416,8 @@ async def ops_trigger_year_links(req: TriggerYearLinksRequest) -> dict[str, Any]
     from nova_core.tasks import scheduler
     from nova_core.tasks.nova_year import job_construct_year_links
 
+    if (cfg := config.guilds.get(req.guild_id)) and cfg.gregorian:
+        raise HTTPException(status_code=409, detail='year links are disabled')
     scheduler.add_job(job_construct_year_links(req.guild_id), 'Job', 'construct_year_links')
     logger.info(f'ops: scheduled year_links guild={req.guild_id}')
     return {'scheduled': True}
@@ -409,25 +425,13 @@ async def ops_trigger_year_links(req: TriggerYearLinksRequest) -> dict[str, Any]
 
 @signed.post('/ops/trigger/emoji-sync')
 async def ops_trigger_emoji_sync() -> dict[str, Any]:
-    import asyncio
+    from nova_core.eggs.emojis import sync_host
 
-    from nova_core.eggs.emojis import ensure_egg_emojis, ensure_progress_emojis
-
-    secondary = config.get_guild_by_role('secondary')
-    guild = bot.get_guild(secondary.id) if secondary is not None else None
+    host = config.emoji_host()
+    guild = bot.get_guild(host) if host else None
     if guild is None:
-        raise HTTPException(status_code=404, detail='secondary guild not in cache')
-
-    egg_emojis, progress_emojis = await asyncio.gather(
-        ensure_egg_emojis(guild),
-        ensure_progress_emojis(guild),
-    )
-    config.theme.egg_emojis = {rarity: e.id for rarity, e in egg_emojis.items()}
-    config.theme.progress_emojis = {segment: e.id for segment, e in progress_emojis.items()}
-    await config.theme.save()
-
-    logger.info(f'ops: emoji_sync done egg={len(egg_emojis)} progress={len(progress_emojis)}')
-    return {'egg_emojis': list(egg_emojis.keys()), 'progress_emojis': list(progress_emojis.keys())}
+        raise HTTPException(status_code=404, detail='emoji host not in cache')
+    return await sync_host(guild)
 
 
 # --- ops: info ---
@@ -451,9 +455,25 @@ async def ops_info_version() -> dict[str, Any]:
     }
 
 
+class RetentionRequest(BaseModel):
+    guild_id: Snowflake
+    check_review: StrictBool = False
+
+
+@signed.post('/ops/retention')
+async def ops_retention(req: RetentionRequest) -> dict[str, Any]:
+    guild_id = int(req.guild_id)
+    if not bot._bot_initialized or not retention.eligible(guild_id):
+        raise HTTPException(status_code=403, detail='retention requires the initialized secondary guild')
+    if req.check_review:
+        return {'guild_id': req.guild_id, 'reviewed': retention.reviewed(guild_id)}
+    return await retention.inventory(guild_id)
+
+
 class GuildPermissionRequest(BaseModel):
     guild_id: Snowflake
     preview: PermissionTargets | None = None
+    intake_excluded: list[Snowflake] | None = None
 
 
 @signed.post('/ops/permissions')
@@ -472,8 +492,10 @@ async def ops_permissions(req: GuildPermissionRequest) -> dict[str, Any]:
         raise HTTPException(status_code=503, detail='guild unavailable')
     cfg = config.guild(guild_id)
     primary = config.get_guild_by_role('primary')
-    secondary = config.get_guild_by_role('secondary')
-    targets = req.preview or configured_targets(cfg, primary=primary is not None and primary.id == guild_id, emoji_host=secondary is not None and secondary.id == guild_id)
+    host = config.emoji_host()
+    targets = req.preview or configured_targets(cfg, primary=primary is not None and primary.id == guild_id, emoji_host=host == guild_id)
+    if req.intake_excluded is not None:
+        targets.excluded = req.intake_excluded
     report = await audit_permissions(guild, targets, current_config=None if req.preview else cfg)
     report['preview'] = req.preview is not None
     return report
@@ -486,11 +508,18 @@ async def ops_info_year_stats(guild_id: int) -> dict[str, Any]:
     elapsed_days, current_year = get_year_status(guild=guild_id)
     year_span = await get_year_span(current_year, guild=guild_id)
     guild_cfg = config.guild(guild_id)
+    recorded = None
+    if guild_cfg.gregorian:
+        from nova_core.client.years import Year
+
+        recorded = await Year.get(guild_id, current_year)
     return {
+        'recorded_year': recorded.year if recorded and recorded.start_time == year_span.start_time else None,
         'current_year': current_year,
         'elapsed_days': elapsed_days,
-        'epoch_time': guild_cfg.epoch.time,
-        'epoch_year': guild_cfg.epoch.year,
+        'era': 'AD' if guild_cfg.gregorian else 'PC',
+        'epoch_time': year_span.start_time if guild_cfg.gregorian else guild_cfg.epoch.time,
+        'epoch_year': current_year if guild_cfg.gregorian else guild_cfg.epoch.year,
         'year_span_start': year_span.start_time,
         'year_span_end': year_span.end_time,
         'year_span_duration': year_span.duration,
@@ -500,6 +529,8 @@ async def ops_info_year_stats(guild_id: int) -> dict[str, Any]:
 @signed.get('/ops/info/epoch')
 async def ops_info_epoch(guild_id: int) -> dict[str, Any]:
     guild_cfg = config.guild(guild_id)
+    if guild_cfg.gregorian:
+        raise HTTPException(status_code=409, detail='calendar is automatic')
     epoch = guild_cfg.epoch
     return {
         'time': epoch.time,
@@ -524,13 +555,20 @@ async def ops_info_scheduler() -> dict[str, Any]:
 async def ops_inspect_message(guild_id: int, channel_id: int, message_id: int) -> dict[str, Any]:
     from discord.utils import snowflake_time
 
+    from nova_core.client import intake
+
+    if not intake.enabled(guild_id):
+        raise HTTPException(status_code=403, detail='message intake disabled')
+
     channel = bot.get_channel(channel_id)
     if channel is None:
         try:
             channel = await bot.fetch_channel(channel_id)
         except Exception as err:
-            raise HTTPException(status_code=404, detail=f'channel {channel_id} not found: {err}') from err
+            raise HTTPException(status_code=404, detail='channel unavailable') from err
 
+    if not intake.allows_channel(guild_id, channel):
+        raise HTTPException(status_code=403, detail='channel unavailable for inspection')
     message = None
     try:
         async for msg in channel.history(around=snowflake_time(message_id), limit=15):
@@ -538,10 +576,10 @@ async def ops_inspect_message(guild_id: int, channel_id: int, message_id: int) -
                 message = msg
                 break
     except Exception as err:
-        raise HTTPException(status_code=404, detail=f'could not read message history: {err}') from err
+        raise HTTPException(status_code=404, detail='could not read message history') from err
 
-    if message is None:
-        raise HTTPException(status_code=404, detail=f'message {message_id} not found in channel history')
+    if message is None or not intake.allows_message(guild_id, message):
+        raise HTTPException(status_code=404, detail='message unavailable for inspection')
 
     return {
         'id': str(message.id),

@@ -52,7 +52,7 @@ def _msg_doc(message_id: int, author_id: int = author_a) -> MessageDocument:
 
 
 @pytest_asyncio.fixture
-async def stars_repos(component_db, make_guild):
+async def stars_repos(component_db, make_guild, public_channels):
     """set up real sb + msg repos and wire them into the module singletons for each test"""
     sb_repo = StarboardRepository(component_db)
     await sb_repo.init_indexes()
@@ -239,7 +239,7 @@ class TestStarsRandom:
 
 
 class TestStarsRecheck:
-    async def test_recheck_stores_message_and_calls_backfill(self, stars_repos, mock_ctx_factory):
+    async def test_recheck_stores_message_and_calls_backfill(self, stars_repos, mock_ctx_factory, public_channels):
         """recheck fetches the message, stores it in the repo, and calls backfill_message_reactions"""
         msg_repo = stars_repos['msg']
         ctx = mock_ctx_factory(guild_id=test_guild)
@@ -247,9 +247,8 @@ class TestStarsRecheck:
         message_id = 8001
         message_link = f'https://discord.com/channels/{test_guild}/{msg_channel}/{message_id}'
 
-        fake_discord_msg = MagicMock()
-        fake_discord_msg.id = message_id
-        fake_channel = MagicMock()
+        fake_channel = public_channels(msg_channel)
+        fake_discord_msg = MagicMock(id=message_id, guild=fake_channel.guild, channel=fake_channel, reference=None, snapshots=[])
         fake_channel.fetch_message = AsyncMock(return_value=fake_discord_msg)
 
         stored_doc = _msg_doc(message_id)

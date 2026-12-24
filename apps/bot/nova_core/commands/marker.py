@@ -36,6 +36,9 @@ async def marker_save(ctx: ApplicationContext, year: int, link: str, force: bool
 
     try:
         guild_config = config.guild(guild)
+        if guild_config.gregorian or config.guild(ctx.guild.id).gregorian:
+            await ctx.respond('the calendar is automatic here', ephemeral=True)
+            return
         _, current_year = get_year_status(guild=guild_config.id)
 
     except UnauthorizedGuild:
@@ -69,6 +72,9 @@ async def marker_save(ctx: ApplicationContext, year: int, link: str, force: bool
 @discord.commands.option(name='snowflake', required=True, description='the message whose timestamp starts the year', input_type=int)
 @commands.check(is_authorized_guild)
 async def marker_set(ctx: ApplicationContext, year: int, snowflake: int):
+    if config.guild(ctx.guild.id).gregorian:
+        await ctx.respond('the calendar is automatic here', ephemeral=True)
+        return
     guild_config = config.guild(ctx.guild.id)
     _, current_year = get_year_status(guild=guild_config.id)
     snowflake = int(snowflake)
@@ -92,6 +98,9 @@ async def marker_set(ctx: ApplicationContext, year: int, snowflake: int):
 @discord.commands.option(name='channel', required=True, description='which lore channel to clear it from', input_type=discord.TextChannel)
 @commands.check(is_authorized_guild)
 async def marker_clear(ctx: ApplicationContext, year: int, channel: discord.TextChannel):
+    if config.guild(ctx.guild.id).gregorian:
+        await ctx.respond('the calendar is automatic here', ephemeral=True)
+        return
     guild_config = config.guild(ctx.guild.id)
     _, current_year = get_year_status(guild=guild_config.id)
 

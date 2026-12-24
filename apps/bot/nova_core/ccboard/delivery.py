@@ -15,6 +15,7 @@ from aiohttp import ClientError
 
 from nova_core.ccboard.builder import build_content, build_embeds, video_preview
 from nova_core.ccboard.documents import BoardEntryDocument
+from nova_core.client import intake
 from nova_core.config import GuildCCBoard
 
 
@@ -134,6 +135,11 @@ async def _attachment_files(entry: BoardEntryDocument, guild: discord.Guild, exi
     return await _download(entry, guild, missing, stack) if missing else []
 
 
+def _check_source(entry: BoardEntryDocument, guild: discord.Guild) -> None:
+    if not intake.allows_entry(guild.id, entry):
+        raise discord.ClientException('board source unavailable for publication')
+
+
 async def deliver(
     entry: BoardEntryDocument,
     cfg: GuildCCBoard,
@@ -144,6 +150,7 @@ async def deliver(
     **kwargs,
 ) -> discord.Message | None:
     """send or edit one message, retaining uploads across retries and score changes."""
+    _check_source(entry, guild)
     kwargs.update(content=build_content(entry, cfg), allowed_mentions=discord.AllowedMentions.none())
     preview = video_preview(entry)
     filename = f'ccboard-{entry.message_id}.mp4'
@@ -157,6 +164,7 @@ async def deliver(
                 files = await _preview_file(entry, guild, preview, filename, stack)
             else:
                 files = await _attachment_files(entry, guild, existing, stack)
+        _check_source(entry, guild)
         if files:
             try:
                 embeds = build_embeds(entry, cfg, has_files=True, gif_uploaded=preview is not None)
@@ -165,6 +173,7 @@ async def deliver(
                 if err.status != 413 and err.code != 40005:
                     raise
                 logger.warning(f'ccboard: upload too large for message {entry.message_id}', exc_info=True)
+        _check_source(entry, guild)
         return await send(**kwargs, embeds=build_embeds(entry, cfg, has_files=bool(existing), gif_uploaded=uploaded))
 
 

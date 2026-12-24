@@ -30,6 +30,41 @@ def is_authorized_guild(ctx: Context) -> bool:
     return ctx.guild.id in config.authorized_guilds
 
 
+def is_current_command(ctx: discord.ApplicationContext) -> bool:
+    command = ctx.command
+    if command.name == 'ping' and command.guild_ids is None:
+        return True
+    if ctx.guild is None or ctx.guild.id not in config.valid_guilds or ctx.guild.id not in config.authorized_guilds:
+        return False
+    guild_id = ctx.guild.id
+    if command.guild_ids != [guild_id] or str(command.id) != str(ctx.interaction.data['id']):
+        return False
+    return _command_enabled(ctx, guild_id, command.name)
+
+
+def _command_enabled(ctx: discord.ApplicationContext, guild_id: int, name: str) -> bool:
+    primary = config.get_guild_by_role('primary')
+    full = primary is not None and primary.id == guild_id
+    options = ctx.interaction.data.get('options', [])
+    child = options[0]['name'] if len(options) == 1 else None
+    if name == 'wiki':
+        from nova_core.wiki import site
+
+        settings = site(guild_id)
+        return bool(settings and (child in {'lookup', 'random'} or (child == 'block' and settings.credentials and ctx.author.guild_permissions.administrator)))
+    if name in {'egg', 'eggs'}:
+        return config.eggs_enabled(guild_id)
+    if name in {'color', 'pong', 'version', 'fix'} or (name == 'stars' and child == 'recheck'):
+        return full and ctx.author.guild_permissions.administrator
+    if not full and name == 'stars':
+        return child in {'random', 'lost', 'leaderboard'} and config.guild(guild_id).ccboard.enabled
+    if name == 'year':
+        guild = config.guild(guild_id)
+        allowed = {'check', 'search'} if guild.gregorian else {'check'}
+        return guild.year_lookup is not False if full else guild.year_lookup is True and child in allowed
+    return full or (name == 'remind' and bool(config.guild(guild_id).gregorian))
+
+
 def has_announcements_role(ctx: Context) -> bool:
     """return True if the invoking member holds the configured announcements role."""
     try:
