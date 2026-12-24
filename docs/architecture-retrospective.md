@@ -62,6 +62,29 @@ the admin API can save a guild setting before the bot reloads it. if reload fail
 
 exercise calendar rules with controlled time and a small repository substitute. use database component tests for persistence and concurrency. keep focused offline tests for real extension registration, predicates, startup ordering, and view restoration. direct callback tests bypass checks that Discord normally invokes.
 
+### 11. share outbound Discord delivery in the Rust rewrite
+
+give feature services a shared outbound queue backed by PostgreSQL. choose the sender according to who needs to edit the message later.
+
+| traffic | sender | reason |
+|---|---|---|
+| CCBoard posts and score edits | bot | preserve existing links, edit posts in place, reply to earlier posts and add reactions |
+| year announcements and egg hatching | bot | keep the bot identity and support follow-up interactions |
+| moderation events | DoomBot Moderation webhook | deliver bans, kicks, role changes and member events independently of board updates |
+| message edits and deletions | DoomBot Archive webhook | batch bursts in the guild's restricted logs channel |
+| operational errors | DoomBot System webhook | keep diagnostics separate from community moderation |
+
+the Attu conversion preserved 5,122 linked posts. Discord reserves [content and embed edits](https://docs.discord.com/developers/resources/message#edit-message) for the original author. a [webhook](https://docs.discord.com/developers/resources/webhook#edit-webhook-message) can only edit messages sent with its token. moving new posts to webhooks would require tracking their owners and maintaining both edit paths. keep the same bot identity through the rewrite.
+
+webhooks can isolate traffic across [Discord rate limits](https://docs.discord.com/developers/topics/rate-limits), but Discord guarantees no throughput advantage. track route buckets and shared or global limits, honor `retry_after` on 429 responses and let unrelated destinations continue when only one bucket is blocked. the Python linked regeneration job sleeps 500 ms before each edit. that adds about 43 minutes across 5,122 posts before network and database time. measure queue delays and throttling before tuning the pace.
+
+- persist delivery jobs alongside the originating change, record returned message IDs and reconcile uncertain sends before retrying. request `wait=true` for webhook confirmation
+- preserve ordering per destination, combine pending score updates for the same post and keep bulk regeneration from delaying interactive work
+- retry transient failures with bounded backoff. surface permanent failures for operator review and keep webhook tokens out of job records and logs
+- summarize a bulk deletion in one log entry. attach a transcript only when the guild's archival policy permits it and respect channel exclusions
+
+verify offline that a throttled webhook leaves unrelated queues moving, a restart preserves pending work, and a delayed score edit cannot overwrite a newer score.
+
 ## first pilot
 
 extract the calendar service behind the existing manual and scheduled entry points. keep the current commands and responses. the pilot succeeds when these scenarios pass offline.
