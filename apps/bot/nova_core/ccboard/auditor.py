@@ -44,6 +44,7 @@ class PassResult:
     mutated: bool = False
     summary: str = 'stub'
     details: dict = field(default_factory=dict)
+    user_error: str | None = None
 
 
 # --- internal helpers ---
@@ -159,6 +160,10 @@ class _ReconcileDiff:
     # users in both with matching emoji+super - no change needed (counted, not enumerated)
     matching_count: int = 0
 
+    @property
+    def has_changes(self) -> bool:
+        return any((self.to_add, self.to_replace, self.to_remove, self.to_recount, self.to_strip_from_discord, self.to_strip_extras))
+
 
 def _is_stale(db_row: ReactionDocument, weights_updated_at: int) -> bool:
     """staleness predicate.
@@ -250,7 +255,7 @@ def _compute_diff(
 
 
 def _summarize_diff(diff: _ReconcileDiff, *, partial: bool, dry_run: bool, message_id: int) -> str:
-    """compact one-line summary for the slash-command response."""
+    """compact one-line summary for admin commands and logs."""
     parts = [
         f'msg={message_id}',
         f'add={len(diff.to_add)}',
@@ -263,7 +268,7 @@ def _summarize_diff(diff: _ReconcileDiff, *, partial: bool, dry_run: bool, messa
     ]
     if partial:
         parts.append('PARTIAL(removes suppressed)')
-    parts.append('dry_run' if dry_run else 'APPLIED')
+    parts.append('dry_run' if dry_run else 'APPLIED' if diff.has_changes else 'unchanged')
     return ' '.join(parts)
 
 
@@ -413,21 +418,21 @@ class AuditorTask(BaseTask):
         wipeouts are impossible from incomplete data.
         """
         if ccboard._entry_repo is None or ccboard._reaction_repo is None:
-            return PassResult(kind='reconcile_entry', dry_run=dry_run, summary='Failed: ccboard repos not initialized')
+            return PassResult(kind='reconcile_entry', dry_run=dry_run, summary='Failed: ccboard repos not initialized', user_error='ccboard is still starting up')
 
         try:
             guild_cfg = config.guild(guild_id)
         except UnauthorizedGuild:
-            return PassResult(kind='reconcile_entry', dry_run=dry_run, summary=f'Failed: guild {guild_id} unauthorized')
+            return PassResult(kind='reconcile_entry', dry_run=dry_run, summary=f'Failed: guild {guild_id} unauthorized', user_error='ccboard is unavailable on this server')
         cfg = guild_cfg.ccboard
         if not cfg.enabled:
-            return PassResult(kind='reconcile_entry', dry_run=dry_run, summary='Failed: ccboard disabled for this guild')
+            return PassResult(kind='reconcile_entry', dry_run=dry_run, summary='Failed: ccboard disabled for this guild', user_error='ccboard is disabled on this server')
         if not cfg.emojis:
-            return PassResult(kind='reconcile_entry', dry_run=dry_run, summary='Failed: ccboard.emojis is empty; configure weights first')
+            return PassResult(kind='reconcile_entry', dry_run=dry_run, summary='Failed: ccboard.emojis is empty; configure weights first', user_error='ccboard has no voting emojis configured')
 
         entry = await ccboard._entry_repo.get(message_id)
         if entry is None or entry.guild_id != guild_id:
-            return PassResult(kind='reconcile_entry', dry_run=dry_run, summary=f'Failed: no ccboard entry for message {message_id}')
+            return PassResult(kind='reconcile_entry', dry_run=dry_run, summary=f'Failed: no ccboard entry for message {message_id}', user_error="ccboard isn't tracking that message")
 
         lock = ccboard.get_lock(message_id)
         async with lock:
@@ -436,7 +441,8 @@ class AuditorTask(BaseTask):
                 return PassResult(
                     kind='reconcile_entry',
                     dry_run=dry_run,
-                    summary=f'Failed: discord message {message_id} unavailable; consider /fix ccboard purge if it is gone for good',
+                    summary=f'Failed: discord message {message_id} unavailable',
+                    user_error="I couldn't read the original message",
                 )
 
             configured = set(cfg.emojis)
@@ -455,12 +461,10 @@ class AuditorTask(BaseTask):
             )
             details = _diff_details(diff, partial=partial)
 
-            no_change = not diff.to_add and not diff.to_replace and not diff.to_remove and not diff.to_recount and not diff.to_strip_from_discord and not diff.to_strip_extras
-
-            if dry_run or no_change:
-                summary = _summarize_diff(diff, partial=partial, dry_run=True, message_id=message_id)
-                logger.info(f'ccboard auditor: reconcile_entry dry_run guild={guild_id} {summary}')
-                return PassResult(kind='reconcile_entry', dry_run=True, mutated=False, summary=summary, details=details)
+            if dry_run or not diff.has_changes:
+                summary = _summarize_diff(diff, partial=partial, dry_run=dry_run, message_id=message_id)
+                logger.info(f'ccboard auditor: reconcile_entry guild={guild_id} {summary}')
+                return PassResult(kind='reconcile_entry', dry_run=dry_run, mutated=False, summary=summary, details=details)
 
             now = int(time.time())
             await _apply_diff(diff=diff, entry=entry, cfg=cfg, now=now)

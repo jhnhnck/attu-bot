@@ -471,13 +471,15 @@ class TestReconcileEntry:
         reaction_repo.soft_delete.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_dry_run_collapses_to_no_change_when_diff_empty(self, task, make_guild_ccboard, fake_discord_msg, patch_fetch_message, reaction_repo):
+    async def test_confirmed_check_preserves_mode_when_diff_empty(self, task, make_guild_ccboard, fake_discord_msg, patch_fetch_message, reaction_repo):
         """live and db match: dry_run False with no diff still returns mutated=False"""
         patch_fetch_message(fake_discord_msg([(emoji_star, [_user(reactor_a)], False)]))
         reaction_repo.list_for_message = AsyncMock(return_value=[_db_reaction(reactor_a, emoji_star)])
 
         result = await task.reconcile_entry(guild_id, message_id, dry_run=False)
-        assert result.dry_run is True  # no_change collapses to dry_run path
+        assert result.dry_run is False
+        assert 'unchanged' in result.summary
+        assert 'dry_run' not in result.summary
         assert result.mutated is False
         reaction_repo.upsert_active.assert_not_called()
 

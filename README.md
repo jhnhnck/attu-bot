@@ -54,9 +54,9 @@ For edits, switch to `trunk` inside `docs/` and pull with `--ff-only` before mak
   - **/eggs leaderboard collected**: top collectors by most complete set
 
 - **/stars**: starboard browsing and leaderboards
-  - **/stars random**: shows a random message with 2 or more stars
-  - **/stars lost**: shows a random message with exactly 1 star
-  - **/stars recheck \<message_link\>**: force-updates the starboard post for a specific message
+  - **/stars random**: shows a random message with a CCBoard post (legacy Starboard uses 2 or more stars)
+  - **/stars lost**: shows a random tracked message without a CCBoard post (legacy Starboard uses exactly 1 star)
+  - **/stars recheck \<message_link\>**: checks the original reactions and reports vote changes
   - **/stars leaderboard most-stars**: top users by total stars received
   - **/stars leaderboard most-starred**: top users by number of messages on the starboard
   - **/stars leaderboard most-given**: top users by total stars given

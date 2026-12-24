@@ -142,6 +142,27 @@ class TestCCBoardStarsRandom:
 
         assert 'no messages found' in ctx._responses[0]['args'][0]
 
+    @pytest.mark.parametrize(('positive', 'net'), [(0, -6), (0, 0), (5, 5), (6, 0), (10, 10)])
+    @pytest.mark.parametrize('posted', [True, False])
+    async def test_board_link_alone_selects_random_or_lost(self, cc_repos, mock_ctx_factory, positive, net, posted):
+        from nova_core.commands.stars import stars_lost, stars_random
+
+        cfg = cc_repos['cfg'].ccboard
+        cfg.threshold = 6
+        cfg.negative_threshold = -6
+        entry = _entry(msg_id_a, positive_points=positive, net_points=net, starboard_message_id=board_post_a if posted else None)
+        await cc_repos['entry'].upsert(entry)
+        for command, eligible in ((stars_random, posted), (stars_lost, not posted)):
+            ctx = mock_ctx_factory(guild_id=test_guild)
+            await command(ctx)
+            response = ctx._responses[0]
+            if eligible:
+                assert str(msg_id_a) in response['kwargs']['content']
+            else:
+                assert response['kwargs']['ephemeral']
+                assert 'no messages found' in response['args'][0]
+                assert 'star' not in response['args'][0]
+
     async def test_random_appends_display_message_id(self, cc_repos, mock_ctx_factory):
         """ccboard random: response message id is appended to entry.display_message_ids."""
         await cc_repos['entry'].upsert(_entry(msg_id_a, positive_points=3, starboard_message_id=board_post_a))
@@ -175,7 +196,7 @@ class TestCCBoardStarsRandom:
         assert str(msg_id_a) not in content
 
     async def test_lost_no_match_responds_ephemeral(self, cc_repos, mock_ctx_factory):
-        """ccboard lost: no entries with positive_points=1 -> 'no messages found'."""
+        """ccboard lost: no unposted entries -> 'no messages found'."""
         ctx = mock_ctx_factory(guild_id=test_guild)
 
         from nova_core.commands.stars import stars_lost
@@ -316,7 +337,7 @@ class TestCCBoardLeaderboards:
 
 class TestCCBoardStarsRecheck:
     async def test_recheck_no_entry_returns_failed(self, cc_repos, mock_ctx_factory):
-        """no db entry -> auditor returns 'Failed: no ccboard entry' in response."""
+        """missing entries receive a private explanation."""
         ctx = mock_ctx_factory(guild_id=test_guild)
 
         from nova_core.commands.stars import stars_recheck
@@ -325,7 +346,8 @@ class TestCCBoardStarsRecheck:
         await stars_recheck(ctx, link)
 
         assert len(ctx._responses) == 1
-        assert 'no ccboard entry' in ctx._responses[0]['args'][0]
+        assert ctx._responses[0]['args'][0] == "ccboard isn't tracking that message"
+        assert ctx._responses[0]['kwargs']['ephemeral'] is True
 
     async def test_recheck_with_entry_applies_reconcile(self, cc_repos, mock_ctx_factory):
         """seeded entry -> auditor runs reconcile and responds with the diff summary."""
@@ -344,7 +366,7 @@ class TestCCBoardStarsRecheck:
             await stars_recheck(ctx, link)
 
         assert len(ctx._responses) == 1
-        assert f'msg={msg_id_a}' in ctx._responses[0]['args'][0]
+        assert ctx._responses[0]['args'][0] == 'no votes found. no changes needed'
 
     async def test_recheck_disabled_uses_legacy_path(self, cc_repos, mock_ctx_factory):
         """when ccboard disabled, legacy _get_sb_repo path taken instead of auditor."""

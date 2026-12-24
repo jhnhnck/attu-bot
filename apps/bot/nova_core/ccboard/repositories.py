@@ -295,24 +295,12 @@ class EntryRepository:
         self,
         guild_id: int,
         *,
-        min_positive: int = 1,
-        max_positive: int | None = None,
+        posted: bool = True,
         author_id: int | None = None,
         message_ids: list[int] | None = None,
-        require_board_post: bool = True,
     ) -> BoardEntryDocument | None:
-        """return a random entry matching the filters using $sample.
-
-        `message_ids`, when provided, restricts to entries with one of these ids -- used by
-        emoji-filtered random by first calling ReactionRepository.message_ids_with_emoji.
-        `author_id` matches the credited user, excluding standalone bot posts.
-        `require_board_post=False` allows lost-message queries (entries below threshold with no board post).
-        """
-        match: dict = {'guild_id': guild_id, 'positive_points': {'$gte': min_positive}}
-        if require_board_post:
-            match['starboard_message_id'] = {'$ne': None}
-        if max_positive is not None:
-            match['positive_points']['$lte'] = max_positive
+        """sample by board link, optionally restricting to credited author or matching message IDs."""
+        match: dict = {'guild_id': guild_id, 'starboard_message_id': {'$ne': None} if posted else None}
         if message_ids is not None:
             match['message_id'] = {'$in': message_ids}
         if author_id is not None:
