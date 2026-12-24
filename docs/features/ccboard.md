@@ -98,7 +98,7 @@ the bot reloads guild settings after a save. new reactions use the current map. 
 
 human posts credit their author. bot replies with an available target credit its author through `effective_author_id`, unless the original ID is listed in `standalone_bot_posts`.
 
-the main embed keeps the bot’s name and avatar. credit goes to the person whose message triggered the reply. conversion removes that person’s own vote after combining duplicate reactions and before computing scores and threshold eligibility. the entry and its existing post stay linked, even at zero points. the converter leaves legacy votes and Discord reactions untouched.
+main and quoted reply headers link author names to their messages without profile pictures. a bot reply keeps the bot’s name in the main header. credit goes to the person whose message triggered the reply. conversion removes that person’s own vote after combining duplicate reactions and before computing scores and threshold eligibility. the entry and its existing post stay linked, even at zero points. the converter leaves legacy votes and Discord reactions untouched.
 
 standalone bot posts keep their votes, points, author, board link and eligibility for top messages. they award no personal credit, are absent from user leaderboards and author-filtered browsing, and break sweep streaks. votes given still count for the voters.
 
@@ -110,7 +110,7 @@ if a bot reply target is unavailable, the post also remains uncredited. reviewed
 
 content string: `f'{net_points} {points_label} | {jump_url}'`
 
-embed color: `positive_color` if `net_points > 0`, else `negative_color`.
+positive scores use `positive_color`. zero and negative scores use `negative_color`. to keep the legacy star yellow, copy the star hex value from `config list starboard` into `ccboard.positive_color` before regenerating linked posts. this color applies to all positive scores, regardless of the dominant emoji.
 
 forwards show the forwarding author and a `forwarded message` footer. the embedded text and media come from the forwarded snapshot when available. new records leave `refs.reply_to` empty for forwards. conversion and live tracking ignore historical reply IDs on forwarded messages, so they never look up or credit the source as a reply target. the builder also suppresses any stale reply quote during regeneration.
 

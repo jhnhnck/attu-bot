@@ -89,21 +89,8 @@ def rule_base(entry: BoardEntryDocument, config: GuildCCBoard, state: _State) ->
     color_hex = config.positive_color if entry.net_points > 0 else config.negative_color
     state.color = _parse_color(color_hex)
 
-    # avatar resolution mirrors the legacy starboard: prefer a live discord lookup
-    # so the displayed avatar is current, fall back to None when the bot can't see the user
-    avatar_url: str | None = None
-    try:
-        from nova_core.client.core import bot
-
-        user = bot.get_user(snapshot.author.id)
-        if user is not None:
-            avatar_url = str(user.display_avatar)
-    except Exception:
-        # tests and pure-builder callers don't run inside a bot loop; degrade silently
-        avatar_url = None
-
     main = discord.Embed(color=state.color)
-    main.set_author(name=snapshot.author.name, url=state.jump_url, icon_url=avatar_url)
+    main.set_author(name=snapshot.author.name, url=state.jump_url)
     main.timestamp = datetime.fromtimestamp(snapshot.created_at, tz=UTC)
     state.main_embed = main
     return state
@@ -115,23 +102,8 @@ def rule_reply_context(entry: BoardEntryDocument, config: GuildCCBoard, state: _
     if entry.snapshot.content.forwarded or ref_doc is None:
         return state
 
-    ref_jump = _jump_url(ref_doc)
-    avatar_url: str | None = None
-    try:
-        from nova_core.client.core import bot
-
-        ref_user = bot.get_user(ref_doc.author.id)
-        if ref_user is not None:
-            avatar_url = str(ref_user.display_avatar)
-    except Exception:
-        avatar_url = None
-
     reply = discord.Embed(color=_REPLY_COLOR)
-    reply.set_author(
-        name=f'replying to {ref_doc.author.name}',
-        url=ref_jump,
-        icon_url=avatar_url,
-    )
+    reply.set_author(name=f'replying to {ref_doc.author.name}', url=_jump_url(ref_doc))
     if ref_doc.content.text:
         reply.description = ref_doc.content.text
     elif ref_doc.content.poll_text:

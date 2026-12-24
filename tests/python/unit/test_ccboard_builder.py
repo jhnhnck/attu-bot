@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """tests.python.unit.test_ccboard_builder | unit tests for the ccboard rule pipeline."""
 
-import pytest
+from unittest.mock import patch
 
 from attu_models import MessageAuthor, MessageContent, MessageDocument, MessageRefs
 from nova_core.ccboard.builder import build_embeds
@@ -27,24 +27,6 @@ reply_color_int = 0x2B2D31
 
 
 # --- fixtures ---
-
-
-@pytest.fixture(autouse=True)
-def _stub_bot(monkeypatch):
-    """stub nova_core.client.core.bot so rule_base / rule_reply_context don't hit a live bot.
-
-    the builder calls bot.get_user(...) for avatar resolution; under unit tests the bot
-    singleton may be a real bot that hasn't connected. returning None makes the avatar
-    fall back to None deterministically.
-    """
-
-    class _StubBot:
-        def get_user(self, _user_id):
-            return None
-
-    import nova_core.client.core as core_module
-
-    monkeypatch.setattr(core_module, 'bot', _StubBot(), raising=False)
 
 
 def make_msg(
@@ -329,9 +311,11 @@ def test_bot_reply_shows_bot_even_when_user_receives_credit():
     entry = make_entry(snapshot=snapshot, reply_snapshot=target)
     entry.effective_author_id = reply_author_id
 
-    context, main = build_embeds(entry, make_config())
-    assert main.author.name == 'BoardBot'
-    assert context.author.name == 'replying to Caller'
+    with patch('nova_core.client.core.bot.get_user') as get_user:
+        context, main = build_embeds(entry, make_config())
+    get_user.assert_not_called()
+    assert main.to_dict()['author'] == {'name': 'BoardBot', 'url': jump_url}
+    assert context.to_dict()['author'] == {'name': 'replying to Caller', 'url': reply_jump_url}
 
 
 def test_forwarded_legacy_reference_never_displays_a_reply():
