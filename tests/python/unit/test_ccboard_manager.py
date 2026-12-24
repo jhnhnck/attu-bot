@@ -262,34 +262,37 @@ async def test_above_threshold_post_exists_edits_in_place():
 
 
 @pytest.mark.asyncio
-async def test_edit_not_found_clears_and_recreates():
-    """discord.NotFound on edit -> clear starboard_message_id and create a new post"""
-    entry = _make_entry(starboard_message_id=post_id, positive_points=4, net_points=4)
-    cfg = _make_cfg(threshold=2)
-
+async def test_missing_post_waits_for_chronological_batch():
+    """a deleted post and an unlinked original must be sorted together before sending."""
+    entry = _make_entry(starboard_message_id=post_id)
+    older = _make_entry()
+    older.message_id = older.snapshot.message_id = message_id - 1
     repo = _patched_repo()
+    repo.find_settled.side_effect = [[entry, older], [older, entry]]
     channel = _patched_channel()
-    partial = MagicMock()
-    partial.edit = AsyncMock(side_effect=discord.NotFound(MagicMock(status=404), 'gone'))
-    channel.get_partial_message.return_value = partial
-
-    new_msg = MagicMock()
-    new_msg.id = new_post_id
-    new_msg.add_reaction = AsyncMock()
-    new_msg.delete = AsyncMock()
-    channel.send.return_value = new_msg
-
-    bot = _stub_get_channel(channel)
+    channel.get_partial_message.return_value.edit = AsyncMock(side_effect=discord.NotFound(MagicMock(status=404), 'gone'))
+    channel.send.side_effect = [AsyncMock(id=new_post_id), AsyncMock(id=new_post_id + 1)]
     task = ManagerTask()
+    task._applied_links[guild_id] = {}
 
-    with patch('nova_core.ccboard.manager._get_entry_repo', return_value=repo), patch('nova_core.client.core.bot', bot):
-        await task._sync_post(entry, cfg)
+    with (
+        patch('nova_core.ccboard.manager._get_entry_repo', return_value=repo),
+        patch('nova_core.client.core.bot', _stub_get_channel(channel)),
+        patch('nova_core.ccboard.manager.config', authorized_guilds=[guild_id]) as config,
+    ):
+        config.guild.return_value.ccboard = _make_cfg()
+        await task.run()
+        repo.set_starboard_message.assert_awaited_once_with(message_id, None)
+        repo.mark_synced.assert_not_awaited()
+        channel.send.assert_not_awaited()
+        await task.run()
 
-    # cleared once for the not-found, set again on create
-    set_calls = [call.args for call in repo.set_starboard_message.await_args_list]
-    assert (message_id, None) in set_calls
-    assert (message_id, new_post_id) in set_calls
-    channel.send.assert_awaited_once()
+    assert [call.args for call in repo.set_starboard_message.await_args_list] == [
+        (message_id, None),
+        (older.message_id, new_post_id),
+        (message_id, new_post_id + 1),
+    ]
+    assert [call.args[0] for call in repo.mark_synced.await_args_list] == [older.message_id, message_id]
 
 
 @pytest.mark.asyncio

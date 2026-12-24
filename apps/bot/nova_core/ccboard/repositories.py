@@ -11,7 +11,7 @@ from nova_core.config import GuildCCBoard
 
 
 # a recent board post can reference a much older original
-_BOARD_ORDER = [('starboard_message_id', DESCENDING), ('message_id', DESCENDING)]
+_BOARD_ORDER = [('starboard_message_id', DESCENDING), ('message_id', ASCENDING)]
 
 
 class ReactionRepository:
@@ -276,7 +276,7 @@ class EntryRepository:
         return result.modified_count
 
     async def find_settled(self, guild_id: int, *, now: int, debounce_seconds: int = 60, limit: int = 50) -> list[BoardEntryDocument]:
-        """pick settled edits newest first, then unlinked entries by original message ID."""
+        """pick settled edits newest first, then unlinked entries oldest first by original message ID."""
         cursor = (
             self
             .db[self.COLLECTION]

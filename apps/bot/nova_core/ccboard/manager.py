@@ -3,6 +3,7 @@
 
 import time
 from datetime import timedelta
+from typing import Literal
 
 import discord
 import structlog
@@ -143,11 +144,17 @@ class ManagerTask(BaseTask):
                 logger.exception(f'ccboard manager: score refresh or find_settled failed for guild {guild_id}')
                 continue
 
+            requeued = False
             for entry in settled:
+                # a fresh query must sort newly cleared links among the unlinked originals
+                if requeued and entry.starboard_message_id is None:
+                    break
                 lock = ccboard.get_lock(entry.message_id)
                 async with lock:
                     try:
-                        await self._sync_post(entry, cc_cfg)
+                        if await self._sync_post(entry, cc_cfg) == 'requeue':
+                            requeued = True
+                            continue
                     except Exception:
                         # leave is_dirty=True so the next tick retries; log and move on
                         logger.exception(f'ccboard manager: sync failed for message {entry.message_id}')
@@ -157,15 +164,15 @@ class ManagerTask(BaseTask):
                     except Exception:
                         logger.exception(f'ccboard manager: mark_synced failed for message {entry.message_id}')
 
-    async def _sync_post(self, entry: BoardEntryDocument, cfg: GuildCCBoard) -> None:  # noqa: PLR0911, PLR0912 - branchy create/update/replace logic with multiple discord error cases
-        """create or edit the discord post for one settled entry."""
+    async def _sync_post(self, entry: BoardEntryDocument, cfg: GuildCCBoard) -> Literal['requeue'] | None:  # noqa: PLR0911, PLR0912 - branchy create/update/replace logic with multiple discord error cases
+        """return requeue to keep a missing post dirty for chronological publication."""
         from nova_core.client.core import bot
 
         entry_repo = _get_entry_repo()
 
         qualifies = cfg.qualifies_for_post(positive_points=entry.positive_points, net_points=entry.net_points)
         if entry.starboard_message_id is None and not qualifies:
-            return
+            return None
 
         channel = bot.get_channel(cfg.channel_id)
         if channel is None:
@@ -173,33 +180,30 @@ class ManagerTask(BaseTask):
                 channel = await bot.fetch_channel(cfg.channel_id)
             except Exception as err:
                 logger.warning(f'ccboard manager: channel {cfg.channel_id} unavailable: {err}')
-                return
+                return None
 
         # no post yet: create one and announce sweeps on success
         if entry.starboard_message_id is None:
             await self._create_post(entry, cfg, channel)
-            return
+            return None
 
         # post exists: edit in place, falling back to recreate / reply on errors
         try:
             await edit_post(entry, cfg, channel, entry.starboard_message_id)
             logger.debug(f'ccboard manager: updated post {entry.starboard_message_id} for message {entry.message_id}')
-            return
         except discord.NotFound:
             # an externally deleted post must qualify again before replacement
             logger.warning(f'ccboard manager: post {entry.starboard_message_id} not found, clearing reference')
             await entry_repo.set_starboard_message(entry.message_id, None)
             entry.starboard_message_id = None
-            if qualifies:
-                await self._create_post(entry, cfg, channel)
-            return
+            return 'requeue' if qualifies else None
         except discord.Forbidden:
             if not qualifies:
-                return
+                return None
             # uneditable post (legacy bot's message); reply once to keep a jump path
             if entry.reply_created:
                 logger.debug(f'ccboard manager: skipping repeat reply for uneditable post {entry.starboard_message_id}')
-                return
+                return None
             logger.warning(f'ccboard manager: cannot edit post {entry.starboard_message_id}, sending reply')
             try:
                 try:
@@ -220,6 +224,7 @@ class ManagerTask(BaseTask):
                 logger.exception(f'ccboard manager: failed to send replacement for post {entry.starboard_message_id}')
         except Exception:
             logger.exception(f'ccboard manager: failed to update post {entry.starboard_message_id}')
+        return None
 
     async def _create_post(
         self,

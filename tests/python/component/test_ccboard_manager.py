@@ -78,20 +78,24 @@ class TestFindSettled:
     async def test_respects_limit(self, entry_repo):
         """find_settled honors the limit parameter"""
         now = _now()
-        for mid in range(2001, 2011):
+        for mid in range(2010, 2000, -1):
             await entry_repo.upsert(_entry(mid, is_dirty=True, last_reaction_at=now - 120))
 
         results = await entry_repo.find_settled(test_guild, now=now, debounce_seconds=60, limit=3)
-        assert [entry.message_id for entry in results] == [2010, 2009, 2008]
+        assert [entry.message_id for entry in results] == [2001, 2002, 2003]
 
     async def test_regen_orders_by_board_post_before_limiting_batch(self, entry_repo):
-        for original, post in [(1001, 2002), (1002, 2003), (1003, 2001), (1004, None)]:
+        for original, post in [(1001, 2002), (1002, 2003), (1003, 2001), (1004, None), (1000, None)]:
             entry = _entry(original, is_dirty=False)
             entry.starboard_message_id = post
             await entry_repo.upsert(entry)
         await entry_repo.mark_all_dirty(test_guild)
         batch = await entry_repo.find_settled(test_guild, now=_now(), limit=2)
         assert [entry.message_id for entry in batch] == [1002, 1001]
+        for entry in batch:
+            await entry_repo.mark_synced(entry.message_id, now=_now())
+        remaining = await entry_repo.find_settled(test_guild, now=_now())
+        assert [entry.message_id for entry in remaining] == [1003, 1000, 1004]
         assert await entry_repo.linked_posts(test_guild) == [(1002, 2003), (1001, 2002), (1003, 2001)]
 
     async def test_empty_when_nothing_dirty(self, entry_repo):
