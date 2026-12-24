@@ -67,7 +67,7 @@ def _message(message_id: int, *, author_id: int = author_a, bot: bool = False, r
 
 
 @pytest_asyncio.fixture
-async def convert_repos(component_db, make_guild):
+async def convert_repos(component_db, make_guild, public_channels):
     """wire real repositories into module singletons and configure ccboard emoji weights"""
     sb_repo = StarboardRepository(component_db)
     msg_repo = MessageRepository(component_db)
@@ -195,8 +195,8 @@ class TestConvertMigration:
         assert entry.reply_snapshot is not None
         assert entry.reply_snapshot.author.id == reply_target_user
 
-    async def test_missing_message_uses_placeholder(self, convert_repos):
-        """no MessageDocument and no discord fallback (channel not in cache) -> placeholder snapshot"""
+    async def test_missing_message_uses_placeholder(self, convert_repos, public_channels):
+        """a missing message in a verified channel uses a placeholder"""
         from unittest.mock import MagicMock, patch
 
         import discord
@@ -205,7 +205,9 @@ class TestConvertMigration:
 
         await convert_repos['sb'].upsert(_starred(msg_id, reactions={'⭐': [user_1]}))
 
-        with patch('nova_core.client.core.bot.get_channel', return_value=None), patch('nova_core.client.core.bot.fetch_channel', side_effect=discord.NotFound(MagicMock(), 'not found')):
+        channel = public_channels(msg_channel)
+        channel.fetch_message.side_effect = discord.NotFound(MagicMock(), 'not found')
+        with patch('nova_core.client.core.bot.get_channel', return_value=channel):
             stats = await job_convert_starboard_to_ccboard(test_guild)
 
         assert stats['placeholder'] == 1
@@ -603,7 +605,7 @@ async def test_resume_interrupted_vote_copy(convert_repos, monkeypatch):
 
 
 @pytest.mark.parametrize('legacy_order', [False, True])
-async def test_linked_only_resumes_without_publishing(convert_repos, monkeypatch, legacy_order):
+async def test_linked_only_resumes_without_publishing(convert_repos, monkeypatch, legacy_order, public_channels):
     from unittest.mock import AsyncMock, MagicMock
 
     import discord
@@ -617,8 +619,8 @@ async def test_linked_only_resumes_without_publishing(convert_repos, monkeypatch
         await convert_repos['sb'].upsert(_starred(msg_id + offset, starboard_message_id=post, reactions={'⭐': [user_1, user_2] if offset else [user_1]}))
         await convert_repos['msg'].upsert(_message(msg_id + offset))
     await migration.convert_guild(test_guild, dry_run=False)
-    channel = MagicMock()
-    monkeypatch.setattr(maintenance.bot, 'get_channel', lambda _: channel)
+    channel = public_channels(cfg.ccboard.channel_id)
+    monkeypatch.setattr(maintenance.bot, 'get_channel', lambda cid: channel if cid == channel.id else public_channels(cid))
     response = MagicMock()
     edit = AsyncMock(side_effect=[None, TimeoutError, discord.NotFound(response, 'missing'), discord.Forbidden(response, 'forbidden')])
     channel.get_partial_message.return_value.edit = edit
@@ -754,6 +756,7 @@ async def test_conversion_recovers_image_only_original(convert_repos, monkeypatc
     await convert_repos['sb'].upsert(_starred(msg_id, starboard_message_id=None))
     channel = MagicMock(spec=discord.TextChannel)
     channel.id = msg_channel
+    channel.guild = MagicMock(id=test_guild, unavailable=False)
     channel.permissions_for.return_value.read_messages = True
     image = SimpleNamespace(filename='photo.png', content_type='image/png', url='https://example.org/photo.png', size=100)
     message = SimpleNamespace(

@@ -167,7 +167,7 @@ class TestAdvanceYear:
         from nova_core.tasks.nova_year import NovaYearTask
         from nova_core.tasks.scheduler import scheduler as _scheduler
 
-        cfg.channels = GuildChannels(lore_channels=[lore_channel_1], year_vc=year_vc, announcements=announce_ch)
+        cfg.channels = GuildChannels(year_links=1000000005, lore_channels=[lore_channel_1], year_vc=year_vc, announcements=announce_ch)
         fake_msg = MagicMock(jump_url='https://discord.com/channels/1/2/3')
         fake_lore = MagicMock(id=lore_channel_1)
         fake_lore.send = AsyncMock(return_value=fake_msg)

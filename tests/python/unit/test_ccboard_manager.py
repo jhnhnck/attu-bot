@@ -27,7 +27,7 @@ author_id = 573360359566737409
 
 
 @pytest.fixture(autouse=True)
-def _stub_bot(monkeypatch):
+def _stub_bot(monkeypatch, guild, public_channels):
     """stub nova_core.client.core.bot for builder + manager"""
 
     class _StubBot:
@@ -108,6 +108,7 @@ def _patched_repo() -> MagicMock:
 def _patched_channel() -> MagicMock:
     """build a mock discord channel returning controllable partial messages"""
     channel = MagicMock()
+    channel.guild.id = guild_id
     channel.send = AsyncMock()
     channel.get_partial_message = MagicMock()
     return channel
@@ -262,7 +263,7 @@ async def test_above_threshold_post_exists_edits_in_place():
 
 
 @pytest.mark.asyncio
-async def test_missing_post_waits_for_chronological_batch():
+async def test_missing_post_waits_for_chronological_batch(guild, public_channels):
     """a deleted post and an unlinked original must be sorted together before sending."""
     entry = _make_entry(starboard_message_id=post_id)
     older = _make_entry()

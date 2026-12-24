@@ -13,3 +13,12 @@ Implemented the first phase 1 task on the worktree branch. The [preview](permiss
 - Admin API yes. Read-only route, string IDs, authorization, scope checks and validation covered. Mutation reload and invalidation, config persistence, migrations and new DB operations are not applicable.
 - Documentation yes. README, Wiki architecture, feature page and plan updated. Diff and formatting checks on touched files passed. No new lint findings. Repository lint clean no. Baseline remains 116 findings including cmd.Cmd's do_EOF method, plus three unrelated files needing formatting.
 - Local verification yes. Live guild checks, landing, push and deployment no. Phase 1 remains open for feature boundaries, safe intake, baseline fixtures and compatibility probes. No retention policy has been applied.
+
+## 2026-12-24 guild intake and source visibility
+
+Added a complete intake object, explicit opt-in outside the primary guild, guild-owned destination validation and an activation check using currently loaded targets plus the proposed exclusions. Reused one policy for incoming messages, attachments, history, inspection, board sources, queued posts and moderation events. Added a guild-scoped pin lookup and skipped year-link construction for an unset channel. Publication is conservative about private channels and stored forwards without verifiable origins. No historical cleanup or activation.
+
+- Tests yes. Full offline runner passed 1,434 unit, 203 component and 21 integration tests. Existing fixtures now provide channel ownership and visibility. New cases cover exclusions, thread parents, missing access, blocked activation, replay after reload and a queued quote. No new command module or decorator.
+- Config and DB yes. Two policies survive save, reload and fresh NovaConfig instances on the development database. API validation, reload, invalidation and string exclusion IDs tested. Migration and new routes not applicable.
+- Docs and diff yes. Wiki configuration and feature pages updated. Touched formatting yes. New lint debt no. Repository lint clean no, 113 existing findings and three unrelated formatting differences. Local verification yes. Live verification, landing, push and deployment no.
+- Remaining work includes the command transition and retention. Keep collection off until all rollout checks pass.

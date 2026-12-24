@@ -12,6 +12,7 @@ from nova_core.ccboard.builder import format_board_user
 from nova_core.ccboard.delivery import deliver, edit_post
 from nova_core.ccboard.documents import BoardEntryDocument, credited_author
 from nova_core.ccboard.repositories import EntryRepository
+from nova_core.client import intake
 from nova_core.client.core import config
 from nova_core.client.util import theme_color
 from nova_core.config import GuildCCBoard, UnauthorizedGuild
@@ -134,7 +135,7 @@ class ManagerTask(BaseTask):
             except UnauthorizedGuild:
                 continue
             cc_cfg = guild_cfg.ccboard
-            if not cc_cfg.enabled:
+            if not cc_cfg.enabled or not intake.enabled(guild_id):
                 continue
 
             try:
@@ -151,6 +152,8 @@ class ManagerTask(BaseTask):
                     break
                 lock = ccboard.get_lock(entry.message_id)
                 async with lock:
+                    if not intake.allows_entry(guild_id, entry) or config.guild(guild_id).ccboard is not cc_cfg:
+                        continue
                     try:
                         if await self._sync_post(entry, cc_cfg) == 'requeue':
                             requeued = True

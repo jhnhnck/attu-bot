@@ -29,6 +29,8 @@ async def job_construct_year_links(guild_id: int):
     from nova_core.commands.year import find_marker_link
 
     cfg = config.guild(guild_id)
+    if not cfg.channels.year_links:
+        return
     guild = bot.get_guild(cfg.id)
     lore_channels: list[TextChannel] = []
 
@@ -190,7 +192,8 @@ class NovaYearTask(BaseTask):
 
         from nova_core.tasks import scheduler
 
-        scheduler.add_job(job_construct_year_links(cfg.id), 'NovaYearEvent', cfg)
+        if cfg.channels.year_links:
+            scheduler.add_job(job_construct_year_links(cfg.id), 'NovaYearEvent', cfg)
 
 
 # singleton instance for registration

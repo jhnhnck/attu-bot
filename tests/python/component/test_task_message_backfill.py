@@ -3,6 +3,7 @@
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import discord
 import pytest
 
 from nova_core.client.core import config
@@ -21,13 +22,16 @@ ch_logs = 2000000003
 def _fake_msg(message_id: int, channel_id: int, guild_id: int = test_guild) -> MagicMock:
     msg = MagicMock()
     msg.id = message_id
-    msg.channel = MagicMock()
-    msg.channel.id = channel_id
+    msg.channel = _fake_channel(channel_id)
+    msg.guild = msg.channel.guild
+    msg.guild.id = guild_id
+    msg.reference = None
+    msg.snapshots = []
     return msg
 
 
 def _fake_channel(channel_id: int, readable: bool = True) -> MagicMock:
-    ch = MagicMock()
+    ch = MagicMock(spec=discord.TextChannel, guild=MagicMock(id=test_guild, unavailable=False))
     ch.id = channel_id
     ch.name = f'channel-{channel_id}'
     perms = MagicMock()

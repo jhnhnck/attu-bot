@@ -14,6 +14,7 @@ from discord.errors import CheckFailure
 from discord.ext.commands import MissingPermissions
 
 import attu_logging
+from nova_core.client import intake
 from nova_core.client.core import bot, config
 from nova_core.client.embeds import ui_emoji
 from nova_core.client.util import event_log_context, shift_hue
@@ -264,8 +265,7 @@ async def on_message(message: Message):
 
         guild_config = config.guild(message.guild.id)
 
-        # store the message unless it's in the logs channel
-        if message.channel.id != guild_config.channels.logs:
+        if intake.allows_message(message.guild.id, message):
             from nova_core.client.messages import store_message
 
             await store_message(message)
@@ -295,17 +295,9 @@ async def on_raw_message_edit(payload: RawMessageUpdateEvent):
             logger.debug(f'raw_message_edit: dropping; guild_id={payload.guild_id} not in valid_guilds')
             return
 
-        # skip edits in the logs channel
-        try:
-            logs_channel_id = config.guild(payload.guild_id).channels.logs
-            if payload.channel_id == logs_channel_id:
-                logger.debug('raw_message_edit: dropping; channel is logs channel')
-                return
-        except Exception as err:
-            logger.debug(f'raw_message_edit: dropping; exception resolving logs channel: {err}')
+        if not intake.allows_id(payload.guild_id, payload.channel_id):
             return
 
-        logger.debug('raw_message_edit: passing to log_edit')
         from nova_core.client.messages import log_edit
 
         await log_edit(payload)
@@ -322,13 +314,7 @@ async def on_raw_message_delete(payload: RawMessageDeleteEvent):
         if payload.guild_id is None or payload.guild_id not in config.valid_guilds:
             return
 
-        # skip deletions in the logs channel
-        try:
-            logs_channel_id = config.guild(payload.guild_id).channels.logs
-            if payload.channel_id == logs_channel_id:
-                return
-        except Exception as err:
-            logger.debug(f'on_raw_message_delete: failed to get guild config for {payload.guild_id}: {err}')
+        if not intake.allows_id(payload.guild_id, payload.channel_id):
             return
 
         from nova_core.client.messages import log_delete
@@ -346,13 +332,7 @@ async def on_raw_bulk_message_delete(payload: RawBulkMessageDeleteEvent):
         if payload.guild_id is None or payload.guild_id not in config.valid_guilds:
             return
 
-        # skip bulk deletions in the logs channel
-        try:
-            logs_channel_id = config.guild(payload.guild_id).channels.logs
-            if payload.channel_id == logs_channel_id:
-                return
-        except Exception as err:
-            logger.debug(f'on_raw_bulk_message_delete: failed to get guild config for {payload.guild_id}: {err}')
+        if not intake.allows_id(payload.guild_id, payload.channel_id):
             return
 
         from nova_core.client.messages import log_bulk_delete

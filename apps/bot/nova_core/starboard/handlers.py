@@ -10,6 +10,7 @@ from pathlib import Path
 import discord
 import structlog
 
+from nova_core.client import intake
 from nova_core.database.models import MessageDocument
 from nova_core.starboard.documents import StarredMessageDocument
 from nova_core.starboard.repositories import StarboardRepository
@@ -373,6 +374,15 @@ async def _remove_reaction_from_discord(channel_id: int, message_id: int, user_i
         logger.debug(f'starboard: could not remove reaction {emoji_str} from user {user_id} on message {message_id}: {err}')
 
 
+async def _snapshot(guild_id: int, message: discord.Message) -> MessageDocument | None:
+    from nova_core.client.messages import build_message_doc
+
+    if not intake.allows_message(guild_id, message):
+        return None
+    doc = await build_message_doc(message)
+    return doc if intake.allows_message(guild_id, message) else None
+
+
 async def _fetch_store_and_backfill(
     guild_id: int,
     channel_id: int,
@@ -388,19 +398,22 @@ async def _fetch_store_and_backfill(
     """
     from nova_core.client.core import bot
     from nova_core.client.messages import _get_repo as _get_msg_repo
-    from nova_core.client.messages import build_message_doc
 
     try:
         channel = bot.get_channel(channel_id)
         if channel is None:
             channel = await bot.fetch_channel(channel_id)
+        if not intake.allows_channel(guild_id, channel):
+            return None
         discord_msg = await channel.fetch_message(message_id)
     except Exception as err:
         logger.warning(f'starboard: could not fetch message {message_id} from channel {channel_id}: {err}')
         return None
 
     try:
-        doc = await build_message_doc(discord_msg)
+        doc = await _snapshot(guild_id, discord_msg)
+        if doc is None:
+            return None
         await _get_msg_repo().upsert(doc)
         logger.info(f'starboard: stored missing message {message_id}')
     except Exception as err:
@@ -806,6 +819,8 @@ async def _sync_starboard_post(guild_id: int, doc: StarredMessageDocument, guild
             return
 
     msg_doc = await _get_msg_repo().get(doc.message_id)
+    if msg_doc is not None and not intake.allows_snapshot(guild_id, msg_doc):
+        return
     if msg_doc is None:
         logger.warning(f'starboard: original message {doc.message_id} not found in db')
         return

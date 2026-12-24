@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 
 
-_CONFIG_SECTIONS = ('channels', 'epoch', 'roles', 'users', 'starboard', 'ccboard')
+_CONFIG_SECTIONS = ('channels', 'epoch', 'roles', 'users', 'starboard', 'ccboard', 'intake')
 
 
 def _parse_message_id(arg: str) -> int | None:

@@ -11,6 +11,7 @@ import structlog
 from discord import Message, RawBulkMessageDeleteEvent, RawMessageDeleteEvent, RawMessageUpdateEvent, Thread
 from pymongo.errors import AutoReconnect
 
+from nova_core.client import intake
 from nova_core.client.core import bot, config
 from nova_core.client.embeds import make_embed
 from nova_core.database.models import MessageAuthor, MessageContent, MessageDocument, MessageRefs
@@ -74,8 +75,12 @@ async def _save_attachment(attachment: discord.Attachment, message_id: int, guil
     await dest_dir.mkdir(parents=True, exist_ok=True)
     dest_file = dest_dir / f'{message_id}_{attachment.filename}'
 
+    if not intake.allows_id(guild_id, channel_id):
+        return meta
     try:
         data = await attachment.read()
+        if not intake.allows_id(guild_id, channel_id):
+            return meta
         await dest_file.write_bytes(data)
         # store relative to backup root so the path stays portable
         meta['saved_path'] = str(dest_file.relative_to(base))
@@ -250,13 +255,18 @@ async def build_message_doc(message: Message, *, archive_files: bool = True) -> 
 
 async def store_message(message: Message) -> None:
     """persist a message to MongoDB. called from on_message."""
+    if message.guild is None or not intake.allows_message(message.guild.id, message):
+        return
     try:
         doc = await build_message_doc(message)
+        if not intake.allows_message(message.guild.id, message):
+            return
         try:
             await _get_repo().upsert(doc)
         except AutoReconnect:
             logger.debug(f'store_message: retrying {message.id} after connection reset')
-            await _get_repo().upsert(doc)
+            if intake.allows_message(message.guild.id, message):
+                await _get_repo().upsert(doc)
     except Exception:
         logger.exception(f'failed to store message {message.id}')
 
@@ -282,7 +292,10 @@ async def _get_logs_channel(guild_id: int) -> discord.TextChannel | None:
     guild = bot.get_guild(guild_id)
     if guild is None:
         return None
-    return guild.get_channel(channel_id)  # type: ignore[return-value]
+    channel = guild.get_channel(channel_id)
+    if not isinstance(channel, discord.TextChannel) or channel.guild.id != guild_id or channel.permissions_for(guild.default_role).view_channel:
+        return None
+    return channel
 
 
 class _EditContext(NamedTuple):
@@ -363,7 +376,6 @@ async def log_edit(payload: RawMessageUpdateEvent) -> None:
     now = int(datetime.now(tz=UTC).timestamp())
 
     logger.debug(f'log_edit: message_id={payload.message_id} guild_id={payload.guild_id} channel_id={payload.channel_id}')
-    logger.debug(f'log_edit: full payload.data={payload.data!r}')
 
     # ignore events that aren't content changes (embed unfurls, pin toggles, etc.)
     if 'content' not in payload.data:
@@ -376,7 +388,6 @@ async def log_edit(payload: RawMessageUpdateEvent) -> None:
         return
 
     new_content = payload.data['content']
-    logger.debug(f'log_edit: new_content={new_content!r}')
 
     ctx = await _fetch_edit_context(payload)
 

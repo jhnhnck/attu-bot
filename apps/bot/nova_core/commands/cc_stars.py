@@ -10,6 +10,7 @@ import discord
 import structlog
 from discord import ApplicationCommand, ApplicationContext, Bot, SlashCommandGroup
 
+from nova_core.client import intake
 from nova_core.client.core import config
 from nova_core.client.embeds import ui_emoji
 from nova_core.client.util import theme_color
@@ -65,6 +66,7 @@ async def cc_top_messages(ctx: ApplicationContext):
         return
 
     entries = await entry_repo.leaderboard_top_messages(guild_id, limit=_PAGE_SIZE)
+    entries = [entry for entry in entries if intake.public_source(guild_id, entry.channel_id)]
     await _cc_top_messages_embed(ctx, entries, guild_id, 'Top Messages', points_label=guild_config.ccboard.points_label)
 
 

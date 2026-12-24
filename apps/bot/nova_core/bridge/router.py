@@ -422,6 +422,7 @@ async def ops_info_version() -> dict[str, Any]:
 class GuildPermissionRequest(BaseModel):
     guild_id: Snowflake
     preview: PermissionTargets | None = None
+    intake_excluded: list[Snowflake] | None = None
 
 
 @signed.post('/ops/permissions')
@@ -442,6 +443,8 @@ async def ops_permissions(req: GuildPermissionRequest) -> dict[str, Any]:
     primary = config.get_guild_by_role('primary')
     secondary = config.get_guild_by_role('secondary')
     targets = req.preview or configured_targets(cfg, primary=primary is not None and primary.id == guild_id, emoji_host=secondary is not None and secondary.id == guild_id)
+    if req.intake_excluded is not None:
+        targets.excluded = req.intake_excluded
     report = await audit_permissions(guild, targets, current_config=None if req.preview else cfg)
     report['preview'] = req.preview is not None
     return report
@@ -492,13 +495,20 @@ async def ops_info_scheduler() -> dict[str, Any]:
 async def ops_inspect_message(guild_id: int, channel_id: int, message_id: int) -> dict[str, Any]:
     from discord.utils import snowflake_time
 
+    from nova_core.client import intake
+
+    if not intake.enabled(guild_id):
+        raise HTTPException(status_code=403, detail='message intake disabled')
+
     channel = bot.get_channel(channel_id)
     if channel is None:
         try:
             channel = await bot.fetch_channel(channel_id)
         except Exception as err:
-            raise HTTPException(status_code=404, detail=f'channel {channel_id} not found: {err}') from err
+            raise HTTPException(status_code=404, detail='channel unavailable') from err
 
+    if not intake.allows_channel(guild_id, channel):
+        raise HTTPException(status_code=403, detail='channel unavailable for inspection')
     message = None
     try:
         async for msg in channel.history(around=snowflake_time(message_id), limit=15):
@@ -506,10 +516,10 @@ async def ops_inspect_message(guild_id: int, channel_id: int, message_id: int) -
                 message = msg
                 break
     except Exception as err:
-        raise HTTPException(status_code=404, detail=f'could not read message history: {err}') from err
+        raise HTTPException(status_code=404, detail='could not read message history') from err
 
-    if message is None:
-        raise HTTPException(status_code=404, detail=f'message {message_id} not found in channel history')
+    if message is None or not intake.allows_message(guild_id, message):
+        raise HTTPException(status_code=404, detail='message unavailable for inspection')
 
     return {
         'id': str(message.id),

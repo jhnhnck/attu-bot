@@ -387,3 +387,36 @@ def test_ccboard_display_name_patch(client, sample_doc, mock_bridge):
     repo.update_guild_field.assert_awaited_once_with(111, key, 'Old Name')
     mock_bridge.invalidate_guild_cache.assert_awaited_once_with(111)
     mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)
+
+
+async def test_intake_activation_requires_current_audit(client, sample_doc, mock_bridge):
+    path = '/api/admin/guilds/test-guild/config/intake'
+    repo = _make_repo_mock(sample_doc)
+    policy = {'enabled': True, 'excluded': ['111001']}
+    with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo):
+        for value in (None, {'enabled': True}, {'enabled': True, 'excluded': [111001]}, {'enabled': True, 'excluded': ['999']}):
+            assert client.patch(path, headers=auth, json={'value': value}).status_code == 422
+        assert client.patch(path + '.enabled', headers=auth, json={'value': True}).status_code == 422
+        mock_bridge.post_op = AsyncMock(return_value={'ok': False, 'guild_id': '111'})
+        assert client.patch(path, headers=auth, json={'value': policy}).status_code == 409
+        repo.update_guild_field.assert_not_awaited()
+        mock_bridge.trigger_reload.assert_not_awaited()
+        mock_bridge.post_op.return_value['ok'] = True
+        response = client.patch(path, headers=auth, json={'value': policy})
+        assert response.json()['value'] == policy
+        mock_bridge.post_op.assert_awaited_with('/bridge/ops/permissions', {'guild_id': '111', 'intake_excluded': ['111001']})
+        repo.update_guild_field.assert_awaited_once_with(111, 'intake', policy)
+        mock_bridge.invalidate_guild_cache.assert_awaited_once_with(111)
+        mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)
+        assert client.patch(path, headers=auth, json={'value': {'enabled': False, 'excluded': []}}).status_code == 200
+        assert mock_bridge.post_op.await_count == 2
+
+
+@pytest.mark.parametrize(('key', 'value'), [('channels.general', '999'), ('roles.bot_color', '111001'), ('channels.lore_channels', ['111001', '999']), ('roles', {'announcements': '999'}), ('ccboard.channel_id', 999)])
+def test_foreign_guild_destinations_rejected(client, sample_doc, mock_bridge, key, value):
+    repo = _make_repo_mock(sample_doc)
+    with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo):
+        result = client.patch(f'/api/admin/guilds/test-guild/config/{key}', headers=auth, json={'value': value})
+    assert result.status_code == 422
+    repo.update_guild_field.assert_not_called()
+    mock_bridge.trigger_reload.assert_not_called()

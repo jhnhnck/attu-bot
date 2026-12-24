@@ -4,6 +4,7 @@
 from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import discord
 import pytest
 
 from nova_core.commands.fix import job_reconcile_guild
@@ -12,7 +13,7 @@ from tests.conftest import test_guild
 
 class TestReconcileComponents:
     @pytest.mark.asyncio
-    async def test_reconcile_recent_channel_deletes_missing_and_replays_messages(self):
+    async def test_reconcile_recent_channel_deletes_missing_and_replays_messages(self, guild):
         from nova_core.tasks.message_backfill import MessageBackfillTask
 
         task = MessageBackfillTask()
@@ -28,7 +29,7 @@ class TestReconcileComponents:
 
         fake_msgs = [FakeMessage(1), FakeMessage(2)]
 
-        fake_channel = MagicMock()
+        fake_channel = MagicMock(spec=discord.TextChannel, id=123, guild=MagicMock(id=guild.id, unavailable=False))
 
         async def history(**kwargs):
             for msg in fake_msgs:

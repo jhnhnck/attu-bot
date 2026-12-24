@@ -703,11 +703,21 @@ def _make_board_msg(msg_id: int, author_id_val: int) -> MagicMock:
     return msg
 
 
-class _FakeChannel(discord.abc.Messageable):
+class _FakeChannel(discord.TextChannel):
     """minimal discord.abc.Messageable subclass for discover_guild tests."""
 
     def __init__(self, messages: list):
+        self.id = channel_id
+        self.guild = MagicMock(id=guild_id, unavailable=False)
         self._messages = messages
+        for message in messages:
+            message.channel = self
+            message.guild = self.guild
+            message.reference = None
+            message.snapshots = []
+
+    def permissions_for(self, member):
+        return discord.Permissions(view_channel=True, read_message_history=True)
 
     async def _get_channel(self):  # required by Messageable ABC
         return self

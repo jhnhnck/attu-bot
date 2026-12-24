@@ -536,3 +536,21 @@ def capture_structlog():
 
     with structlog.testing.capture_logs() as captured:
         yield captured
+
+
+@pytest.fixture
+def public_channels(monkeypatch):
+    """supply cached public text channels for tests which exercise board access checks."""
+    import discord
+
+    from nova_core.client import intake
+
+    guild = MagicMock(id=test_guild, unavailable=False)
+
+    def resolve(channel_id):
+        channel = MagicMock(spec=discord.TextChannel, id=channel_id, guild=guild)
+        channel.permissions_for.return_value = discord.Permissions(view_channel=True, read_message_history=True)
+        return channel
+
+    monkeypatch.setattr(intake.bot, 'get_channel', resolve)
+    return resolve

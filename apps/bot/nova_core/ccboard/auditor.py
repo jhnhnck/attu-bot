@@ -19,6 +19,7 @@ import structlog
 
 from nova_core import ccboard
 from nova_core.ccboard.documents import ReactionDocument
+from nova_core.client import intake
 from nova_core.client.core import config
 from nova_core.config import GuildCCBoard, UnauthorizedGuild
 from nova_core.tasks.base import BaseTask
@@ -71,10 +72,11 @@ async def _fetch_discord_message(guild_id: int, channel_id: int, message_id: int
     except (discord.NotFound, discord.Forbidden, discord.HTTPException) as err:
         logger.debug(f'ccboard auditor: channel {channel_id} unavailable for guild {guild_id}: {err}')
         return None
-    if not isinstance(channel, discord.abc.Messageable):
+    if not isinstance(channel, discord.abc.Messageable) or not intake.allows_channel(guild_id, channel):
         return None
     try:
-        return await channel.fetch_message(message_id)
+        message = await channel.fetch_message(message_id)
+        return message if intake.allows_message(guild_id, message) else None
     except (discord.NotFound, discord.Forbidden, discord.HTTPException) as err:
         logger.debug(f'ccboard auditor: discord fetch failed for {message_id} in guild {guild_id}: {err}')
         return None
@@ -605,12 +607,14 @@ class AuditorTask(BaseTask):
                     else:
                         logger.warning(f'ccboard auditor: discovery fetch channel {channel_id} failed guild={guild_id}: {err}')
                     continue
-            if not isinstance(channel, discord.abc.Messageable):
+            if not isinstance(channel, discord.abc.Messageable) or not intake.allows_channel(guild_id, channel):
                 continue
 
             channels_scanned += 1
             try:
                 async for message in channel.history(limit=None, after=cutoff, oldest_first=True):
+                    if not intake.allows_message(guild_id, message):
+                        continue
                     if time.monotonic() - start >= _BUDGET_SECONDS:
                         budget_exhausted = True
                         break

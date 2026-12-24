@@ -200,6 +200,30 @@ class TestConfigRepositoryGuild:
         doc = await repo.get_guild(cfg.id)
         assert doc.epoch['year'] == 7
 
+    async def test_intake_reload_and_restart(self, db, monkeypatch):
+        import nova_core.config as settings
+        from attu_models.documents import MessageIntake
+
+        monkeypatch.setattr(settings, '_config', settings._config)
+        repo = ConfigRepository(db)
+        first = _make_guild_config(111)
+        second = _make_guild_config(222)
+        first.intake = MessageIntake(enabled=True, excluded=['1585706794154467541'])
+        second.intake = MessageIntake(enabled=False, excluded=[])
+        for cfg in (first, second):
+            await repo.save_guild(cfg)
+        for _ in range(2):
+            runtime = settings.NovaConfig()
+            runtime.config_repo = repo
+            runtime.authorized_guilds = {111, 222}
+            for cfg in (first, second):
+                assert await runtime.load_guild(cfg.id)
+                assert runtime.guild(cfg.id).intake == cfg.intake
+            await repo.update_guild_field(222, 'intake', first.intake.model_dump())
+            assert await runtime.load_guild(222)
+            assert runtime.guild(222).intake == first.intake
+            await repo.save_guild(second)
+
     async def test_ccboard_roundtrip_through_load_guild(self, db):
         """save a guild with non-default ccboard, reconstruct via the same code path
         load_guild() uses, and assert every ccboard field survives. catches the

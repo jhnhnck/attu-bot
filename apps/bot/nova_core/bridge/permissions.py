@@ -32,6 +32,7 @@ def configured_targets(cfg: GuildConfig, *, primary: bool, emoji_host: bool) -> 
         ccboard=target(cfg.ccboard.channel_id) if cfg.ccboard.enabled else None,
         starboard=target(cfg.starboard.channel_id) if cfg.starboard.enabled and not cfg.ccboard.enabled else None,
         bot_color=target(roles.bot_color) if primary else None,
+        excluded=cfg.intake.excluded if cfg.intake else [],
         emoji_host=emoji_host,
         rotate_icon=primary,
         rotate_logo_emoji=primary,

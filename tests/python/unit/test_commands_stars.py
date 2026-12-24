@@ -196,7 +196,7 @@ class TestBuildRecheckResponse:
 
 
 class TestShowRandomMessage:
-    async def test_found_message(self, mock_ctx_factory, guild):
+    async def test_found_message(self, mock_ctx_factory, public_channels, guild):
         """responds with content and embeds when a random starred message is found."""
         ctx = mock_ctx_factory(guild_id=test_guild)
         doc = _sb_doc(reactions={'⭐': [1, 2]}, total_reactions=2)
@@ -368,7 +368,7 @@ class TestResolveRecheckTarget:
         assert msg is discord_msg
         assert force is False
 
-    async def test_starboard_channel_bot_message_redirects(self, mock_ctx_factory, guild):
+    async def test_starboard_channel_bot_message_redirects(self, mock_ctx_factory, public_channels, guild):
         """bot message in starboard channel redirects to the original message."""
         ctx = mock_ctx_factory(guild_id=test_guild)
         guild_config = _make_guild_config()
@@ -383,8 +383,8 @@ class TestResolveRecheckTarget:
         mock_sb_repo = AsyncMock()
         mock_sb_repo.get_by_starboard_message = AsyncMock(return_value=sb_doc)
 
-        orig_discord_msg = MagicMock()
-        orig_channel = MagicMock()
+        orig_channel = public_channels(msg_channel)
+        orig_discord_msg = MagicMock(guild=orig_channel.guild, channel=orig_channel, reference=None, snapshots=[])
         orig_channel.fetch_message = AsyncMock(return_value=orig_discord_msg)
 
         mock_msg_repo = AsyncMock()
@@ -653,7 +653,7 @@ class TestLeaderboardCCBoardRouting:
 
 
 class TestRecheckCCBoardRouting:
-    async def test_recheck_routes_to_auditor_when_ccboard_enabled(self, mock_ctx_factory, make_guild):
+    async def test_recheck_routes_to_auditor_when_ccboard_enabled(self, mock_ctx_factory, public_channels, make_guild):
         """when ccboard.enabled=True, reconcile_entry is called and its summary responded."""
         from nova_core.ccboard.auditor import auditor_task
         from nova_core.config import GuildCCBoard
@@ -675,7 +675,7 @@ class TestRecheckCCBoardRouting:
         mock_reconcile.assert_called_once_with(test_guild, 5001, dry_run=False)
         assert ctx._responses[0]['args'][0] == mock_result.summary
 
-    async def test_recheck_routes_to_legacy_when_ccboard_disabled(self, mock_ctx_factory, make_guild):
+    async def test_recheck_routes_to_legacy_when_ccboard_disabled(self, mock_ctx_factory, public_channels, make_guild):
         """when ccboard.enabled=False, legacy _get_sb_repo path is taken."""
         make_guild(guild_id=test_guild)
 
@@ -708,7 +708,7 @@ class TestRecheckCCBoardRouting:
         assert ctx._responses[0]['kwargs'].get('ephemeral') is True
 
 
-async def test_paused_starboard_recheck(mock_ctx_factory, make_guild):
+async def test_paused_starboard_recheck(mock_ctx_factory, public_channels, make_guild):
     from nova_core.commands.stars import stars_recheck
 
     make_guild().starboard.enabled = False

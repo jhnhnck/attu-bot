@@ -3,15 +3,16 @@
 
 from typing import Annotated, Any
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ValidationError
 
 from attu_models.connection import MongoStorage
-from attu_models.documents import GuildConfigDocument
+from attu_models.documents import GuildConfigDocument, MessageIntake
 from attu_models.repositories import ConfigRepository
 from attu_server.api.admin.guilds import _build_guild_slug_map
 from attu_server.api.admin.slugs import make_slug_map, resolve_guild_id
-from attu_server.bridge_client import BridgeClient
+from attu_server.bridge_client import BridgeClient, BridgeError
 from attu_server.config import ServerConfig
 from attu_server.deps import get_bridge, get_config, get_storage
 
@@ -23,31 +24,37 @@ _CHANNEL_SUFFIXES = ('_channel', '_id')
 _ROLE_SUFFIXES = ('_role',)
 
 
-async def _resolve_snowflake(terminal: str, raw_value: Any, guild_id: int, bridge: BridgeClient) -> Any:
-    """resolve a channel/role slug to an integer snowflake when the terminal key suggests one.
+def _owned_id(raw: Any, items: dict[str, dict[str, Any]], *, allow_zero: bool = True) -> int:
+    if isinstance(raw, bool) or not isinstance(raw, (str, int)):
+        raise HTTPException(status_code=422, detail='expected a channel or role slug or ID')
+    if allow_zero and str(raw) == '0':
+        return 0
+    if str(raw) in items:
+        return int(items[str(raw)]['id'])
+    if any(str(item['id']) == str(raw) for item in items.values()):
+        return int(raw)
+    raise HTTPException(status_code=422, detail='channel or role must belong to the selected guild')
 
-    if the terminal field name doesn't end with a known suffix, returns raw_value unchanged.
-    if it does, attempts slug lookup first, then int coercion, raising 422 on failure.
-    """
-    is_role = any(terminal.endswith(suf) for suf in _ROLE_SUFFIXES)
-    is_channel = not is_role and any(terminal.endswith(suf) for suf in _CHANNEL_SUFFIXES)
-    if not (is_role or is_channel):
+
+async def _resolve_snowflake(key: str, raw_value: Any, guild_id: int, bridge: BridgeClient) -> Any:
+    section, _, terminal = key.partition('.')
+    if key == section and section in {'channels', 'roles', 'ccboard', 'starboard'}:
+        if not isinstance(raw_value, dict):
+            raise HTTPException(status_code=422, detail='expected a configuration object')
+        return {field: await _resolve_snowflake(f'{section}.{field}', value, guild_id, bridge) for field, value in raw_value.items()}
+    is_role = section == 'roles' or terminal.endswith(_ROLE_SUFFIXES)
+    if not (is_role or section == 'channels' or terminal.endswith(_CHANNEL_SUFFIXES)):
         return raw_value
-
-    items = await (bridge.get_guild_roles(guild_id) if is_role else bridge.get_guild_channels(guild_id))
-    item_map = make_slug_map(items)
-
-    if isinstance(raw_value, int):
-        return raw_value
-    if not isinstance(raw_value, str):
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f'expected string slug or integer for {terminal!r}')
-    match = item_map.get(raw_value)
-    if match is not None:
-        return int(match['id'])
     try:
-        return int(raw_value)
-    except (ValueError, TypeError):
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f'{raw_value!r} is not a valid slug or integer snowflake')
+        items = await (bridge.get_guild_roles(guild_id) if is_role else bridge.get_guild_channels(guild_id))
+    except (BridgeError, httpx.HTTPError) as exc:
+        raise HTTPException(status_code=503, detail='could not verify guild destinations') from exc
+    item_map = make_slug_map(items)
+    if key in {'channels.lore_channels', 'channels.canon_channels'}:
+        if not isinstance(raw_value, list):
+            raise HTTPException(status_code=422, detail='expected a list of guild channels')
+        return [_owned_id(value, item_map, allow_zero=False) for value in raw_value]
+    return _owned_id(raw_value, item_map)
 
 
 def _traverse(doc: GuildConfigDocument, segments: list[str]) -> Any:
@@ -98,6 +105,32 @@ async def get_guild_config(
     return {'key': key, 'value': value}
 
 
+async def _check_intake(key: str, value: Any, guild_id: int, bridge: BridgeClient) -> None:
+    if key.split('.', 1)[0] != 'intake':
+        return
+    if key != 'intake':
+        raise HTTPException(status_code=422, detail='set intake.enabled and intake.excluded together using config set intake')
+    try:
+        policy = MessageIntake.model_validate(value)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail='intake requires enabled (boolean) and excluded (list of channel ID strings)') from exc
+    try:
+        await _verify_intake_access(policy, guild_id, bridge)
+    except (BridgeError, httpx.HTTPError) as exc:
+        raise HTTPException(status_code=503, detail='could not verify guild access') from exc
+
+
+async def _verify_intake_access(policy: MessageIntake, guild_id: int, bridge: BridgeClient) -> None:
+    if policy.excluded:
+        channels = await bridge.get_guild_channels(guild_id)
+        if set(policy.excluded) - {str(channel['id']) for channel in channels}:
+            raise HTTPException(status_code=422, detail='excluded channels must belong to this guild')
+    if policy.enabled:
+        report = await bridge.post_op('/bridge/ops/permissions', {'guild_id': str(guild_id), 'intake_excluded': policy.excluded})
+        if report.get('guild_id') != str(guild_id) or report.get('ok') is not True:
+            raise HTTPException(status_code=409, detail='intake blocked, check guild permissions and exclusions')
+
+
 @router.patch('/guilds/{slug}/config/{key}')
 async def patch_guild_config(
     slug: str,
@@ -118,7 +151,7 @@ async def patch_guild_config(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='guild config not found')
 
     segments = key.split('.')
-    terminal = segments[-1]
+    await _check_intake(key, body.value, guild_id, bridge)
 
     # the first per-user edit can precede the display_names map in stored guilds
     if len(segments) == 3 and segments[:2] == ['ccboard', 'display_names']:
@@ -126,7 +159,7 @@ async def patch_guild_config(
     else:
         _traverse(doc, segments)
 
-    resolved: Any = await _resolve_snowflake(terminal, body.value, guild_id, bridge)
+    resolved: Any = await _resolve_snowflake(key, body.value, guild_id, bridge)
 
     # reconstruct doc data without mutating the existing doc
     doc_data = doc.model_dump()

@@ -14,7 +14,7 @@ import structlog
 import tomlkit
 from pydantic import BaseModel, Field, PrivateAttr, ValidationError, model_validator
 
-from attu_models.documents import AccountLinks, BoardDisplayNames, BoardExclusions, BoardOverrides, NegativeThreshold, StandaloneBotPosts
+from attu_models.documents import AccountLinks, BoardDisplayNames, BoardExclusions, BoardOverrides, MessageIntake, NegativeThreshold, StandaloneBotPosts
 from nova_core import __config_version__, __schema__
 from nova_core.database.repositories import ConfigRepository
 
@@ -240,6 +240,7 @@ class GuildConfig(BaseModel):
     users: GuildUsers
     starboard: GuildStarboard = GuildStarboard()
     ccboard: GuildCCBoard = GuildCCBoard()
+    intake: MessageIntake | None = None
     _display_name: str | None = PrivateAttr(default=None)
 
     async def save(self):
@@ -644,6 +645,7 @@ class NovaConfig:
                     users=GuildUsers(**doc.users),
                     starboard=GuildStarboard(**doc.starboard),
                     ccboard=GuildCCBoard(**doc.ccboard),
+                    intake=doc.intake,
                 )
 
             if guild not in self.valid_guilds:

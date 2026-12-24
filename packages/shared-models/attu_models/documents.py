@@ -56,6 +56,13 @@ _board_exclusions = TypeAdapter(BoardExclusions)
 _standalone_bot_posts = TypeAdapter(StandaloneBotPosts)
 
 
+class MessageIntake(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+
+    enabled: StrictBool
+    excluded: list[_SnowflakeString]
+
+
 class GuildConfigDocument(BaseModel):
     """MongoDB document for guild configuration."""
 
@@ -69,6 +76,7 @@ class GuildConfigDocument(BaseModel):
     starboard: dict = {}
     ccboard: dict = {}
     features: dict = {}
+    intake: MessageIntake | None = None
 
     @field_validator('ccboard')
     @classmethod
