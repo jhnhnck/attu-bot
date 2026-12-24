@@ -447,6 +447,57 @@ def test_guild_use_rejects_invalid_options(args, capsys):
     assert 'usage: guild use' in capsys.readouterr().out
 
 
+@pytest.mark.skipif(os.name != 'posix', reason='requires a Unix pseudo-terminal')
+def test_prompt_word_and_character_erase():
+    """exercise cmdloop in a real terminal because onecmd bypasses readline editing."""
+    import select
+    import subprocess
+    import sys
+    import termios
+    from pathlib import Path
+
+    import nova_admin
+
+    program = """
+from nova_admin import AdminCmd
+class Capture(AdminCmd):
+    def onecmd(self, line):
+        print('received', repr(line), flush=True)
+        return line == 'exit'
+Capture(None, None).cmdloop()
+"""
+    master, slave = os.openpty()
+
+    def read_prompt():
+        data = b''
+        while not data.endswith(b'nova-admin> '):
+            assert select.select([master], [], [], 2)[0], data
+            data += os.read(master, 4096)
+        return data
+
+    try:
+        attrs = termios.tcgetattr(slave)
+        attrs[6][termios.VERASE] = b'\x7f'
+        termios.tcsetattr(slave, termios.TCSANOW, attrs)
+        env = dict(os.environ, TERM='xterm', INPUTRC=os.devnull, HOME='/nonexistent')
+        with subprocess.Popen([sys.executable, '-c', program], cwd=Path(nova_admin.__file__).parent, env=env, stdin=slave, stdout=slave, stderr=slave) as process:  # noqa: S603 - fixed local interpreter and test program
+            try:
+                read_prompt()
+                for key in (b'\x08', b'\x1b[127;5u', b'\x1b[8;5u', b'\x1b[27;5;127~', b'\x1b[27;5;8~', b'\x17'):
+                    os.write(master, b'guild wrong' + key + b'list\n')
+                    assert b"received 'guild list'" in read_prompt()
+                os.write(master, b'guild listt\x7f\n')
+                assert b"received 'guild list'" in read_prompt()
+                os.write(master, b'exit\n')
+                assert process.wait(timeout=2) == 0
+            finally:
+                if process.poll() is None:
+                    process.kill()
+    finally:
+        os.close(master)
+        os.close(slave)
+
+
 def test_interrupt_during_command_keeps_prompt_and_never_replays(capsys):
     client = MagicMock()
     client.request.side_effect = KeyboardInterrupt()

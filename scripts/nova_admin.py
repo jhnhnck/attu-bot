@@ -151,6 +151,33 @@ class AdminCmd(cmd.Cmd):
         self.session = session
         self.client = client
 
+    def preloop(self) -> None:
+        """bind ctrl+backspace without taking over the terminal's ordinary erase key."""
+        if not self.use_rawinput or not sys.stdin.isatty():
+            return
+        try:
+            import readline
+            import termios
+        except ImportError:
+            return
+
+        try:
+            erase = termios.tcgetattr(sys.stdin)[6][termios.VERASE]
+        except termios.error:
+            return
+        # terminals send either a control byte, CSI u or xterm modifyOtherKeys
+        sequences = ['[127;5u', '[8;5u', '[27;5;127~', '[27;5;8~']
+        if readline.backend == 'editline':
+            key = '^?' if erase == b'\x08' else '^H'
+            readline.parse_and_bind(f'bind {key} ed-delete-prev-word')
+            for sequence in sequences:
+                readline.parse_and_bind(f'bind ^[{sequence} ed-delete-prev-word')
+        else:
+            key = r'\C-?' if erase == b'\x08' else r'\C-h'
+            readline.parse_and_bind(f'"{key}": backward-kill-word')
+            for sequence in sequences:
+                readline.parse_and_bind(rf'"\e{sequence}": backward-kill-word')
+
     def emptyline(self) -> None:
         """never repeat an admin operation on an empty line."""
 

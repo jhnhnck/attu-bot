@@ -105,6 +105,8 @@ Use `guild list` to find the exact slug. If channel or role lookup fails during 
 
 Use `inspect message <discord-message-link>` for a summary. Append `--json` to print the full inspection API response, including untruncated message text, embed data, attachment URLs and reaction counts.
 
+Ctrl+Backspace deletes the previous word. Use Ctrl+W if your terminal sends the same key code for Backspace and Ctrl+Backspace.
+
 Ctrl+C at the prompt exits. During a command it stops the local wait and returns to the prompt. Check server state before repeating a change because the original request may still finish. Pressing Enter on a blank line does nothing.
 
 ## setup
