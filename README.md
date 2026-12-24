@@ -170,7 +170,7 @@ uv run python scripts/deploy.py patch --release --dry-run
 uv run python scripts/deploy.py patch --release
 ```
 
-The script tests locally, bumps the version and atomically pushes trunk and the tag. It leaves the prod branch and running services alone. If the push is interrupted, inspect origin and use the printed retry command. A failed tag pipeline leaves the tag in Git. Retry transient failures on that tag or commit a fix and cut a new version.
+The script bumps the version, updates `uv.lock` and atomically pushes trunk and the tag without running local tests. GitLab skips the duplicate trunk push pipeline for the generated `chore(deploy): release X.Y.Z` title. The tag pipeline runs the full suite before publishing images. The script leaves the prod branch and running services alone. If the push is interrupted, inspect origin and use the printed retry command. A failed tag pipeline leaves the tag in Git. Retry transient failures on that tag or commit a fix and cut a new version.
 
 A single protected Git tag such as `91.2.3` runs one tag pipeline. The publish job builds each runtime image once. After both exact versions pass their checks, the job updates the Docker tags `91.2` and `91` on both repositories. These are registry aliases, so they create no additional Git tags or pipelines. A late patch on an older minor line can advance that line without moving the major tag backward. Keep the short tags mutable and restrict registry writes to trusted publishers.
 

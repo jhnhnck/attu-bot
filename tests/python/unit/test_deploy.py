@@ -530,21 +530,26 @@ def test_bump_rejected_atomically_then_resumed(tmp_path, monkeypatch, capsys):
     hook.chmod(0o700)
     run = subprocess.run
     builds = []
+    test_runs = []
 
     def simulate_build(command, **kwargs):
         if command[0] == 'git':
             return run(command, **kwargs)
         if command[0] == 'docker' and 'up' in command:
             builds.append(command)
+        if command[0] == 'docker' and command[-1] == 'tests':
+            test_runs.append(kwargs['cwd'])
         assert command[0] in {'docker', 'uv'}
         return _proc(stdout='[]')
 
     monkeypatch.setattr(subprocess, 'run', simulate_build)
     monkeypatch.setattr('time.sleep', lambda _: None)
-    monkeypatch.setattr('sys.argv', [str(script), 'patch', '--deploy', '--no-tests'])
+    monkeypatch.setattr('sys.argv', [str(script), 'patch', '--deploy'])
     with pytest.raises(SystemExit) as failure:
         runpy.run_path(str(script), run_name='__main__')
     assert failure.value.code == 1
+    assert test_runs == [tmp_path / 'trunk', tmp_path / 'prod']
+    assert git(['log', '-1', '--format=%s']) == 'chore(deploy): bump version to 1.0.1'
     assert len(builds) == 1
     assert git(['ls-remote', '--refs', 'origin']) == before
     release = git(['rev-parse', '1.0.1'])
@@ -570,14 +575,14 @@ def test_partial_publication_report(capsys):
     assert 'origin refs/tags/1.0.1: absent or hidden' in report
 
 
-@pytest.mark.parametrize('mode', ['dry', 'success', 'reject', 'failed-tests', 'missing-trunk', 'new-year'])
+@pytest.mark.parametrize('mode', ['dry', 'success', 'minor', 'reject', 'failed-lock', 'missing-trunk', 'new-year'])
 @freeze_time('1970-01-02')
 def test_registry_release_without_production_checkout(tmp_path, monkeypatch, mode):
-    """real git publication against a bare remote, with only docker and uv simulated."""
+    """real git publication against a bare remote, with uv simulated and no local Docker calls allowed."""
     script, remote = _deploy_fixture(tmp_path, monkeypatch)
     if mode == 'new-year':
         (tmp_path / '.attu-epoch.toml').write_text('[epoch]\ntime = 0\nyear = 1\nlength = 1\nrollover_minutes = 0\n')
-    tag = '2.0.0' if mode == 'new-year' else '1.0.1'
+    tag = {'new-year': '2.0.0', 'minor': '1.1.0'}.get(mode, '1.0.1')
     git = deploy.git_cmd
     git(['worktree', 'remove', str(tmp_path / 'prod')])
     git(['branch', '-d', 'prod'])
@@ -596,27 +601,27 @@ def test_registry_release_without_production_checkout(tmp_path, monkeypatch, mod
         if command[0] == 'git':
             return run(command, **kwargs)
         calls.append(command)
-        return _proc(returncode=int(mode == 'failed-tests'))
+        return _proc(returncode=int(mode == 'failed-lock'))
 
     monkeypatch.setattr(subprocess, 'run', simulate)
-    argv = [str(script), 'patch', '--release']
+    argv = [str(script), 'minor' if mode == 'minor' else 'patch', '--release']
     if mode == 'dry':
         argv.append('--dry-run')
     monkeypatch.setattr('sys.argv', argv)
     with pytest.raises(SystemExit) as result:
         runpy.run_path(str(script), run_name='__main__')
-    assert result.value.code == int(mode not in {'dry', 'success', 'new-year'})
+    assert result.value.code == int(mode not in {'dry', 'success', 'minor', 'new-year'})
     if mode in {'dry', 'missing-trunk'}:
         assert not calls
     else:
-        assert calls[0] == ['docker', 'compose', '-f', 'docker-compose.dev.yml', 'run', '--build', '--rm', '--quiet-build', 'tests']
-        assert calls[1:] == ([] if mode == 'failed-tests' else [['uv', 'lock']])
-    if mode in {'success', 'reject', 'new-year'}:
+        assert calls == [['uv', 'lock']]
+    if mode in {'success', 'minor', 'reject', 'new-year'}:
+        assert git(['log', '-1', '--format=%s']) == f'chore(deploy): release {tag}'
         assert git(['rev-parse', tag]) == git(['rev-parse', 'HEAD']) != head
     else:
         assert git(['rev-parse', 'HEAD']) == head
         assert not git(['tag', '--list', tag])
-    if mode in {'success', 'new-year'}:
+    if mode in {'success', 'minor', 'new-year'}:
         assert git(['rev-parse', 'refs/heads/trunk'], cwd=remote) == git(['rev-parse', tag], cwd=remote) == git(['rev-parse', 'HEAD'])
         assert git(['rev-parse', 'prod'], cwd=remote) == git(['rev-parse', '1.0.0'])
     else:

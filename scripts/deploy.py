@@ -446,7 +446,7 @@ def _publish_registry(tag: str, revision: str) -> None:
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='bump version, tag, and optionally deploy nova_core')
     parser.add_argument('bump', nargs='?', default=None, choices=['minor', 'patch'], help='version bump type; omitting it with --deploy resumes an already-bumped deploy instead of bumping')
-    parser.add_argument('--no-tests', action='store_true', help='skip all test runs')
+    parser.add_argument('--no-tests', action='store_true', help='skip local tests for the legacy deploy flow')
     parser.add_argument('--dry-run', action='store_true', help='print steps without making changes')
     parser.add_argument('--deploy', action='store_true', help='rebuild containers and push to remote after tagging and merging trunk')
     parser.add_argument('--revert', metavar='TAG', help='revert trunk to a previous version tag, restore that tag config, and rebuild containers')
@@ -459,7 +459,7 @@ if __name__ == '__main__':
 
     dry_run: bool = args.dry_run
     do_deploy: bool = args.deploy
-    skip_tests: bool = args.no_tests
+    skip_tests: bool = args.release or args.no_tests
 
     if args.snapshot_config:
         if dry_run:
@@ -552,7 +552,7 @@ if __name__ == '__main__':
     try:
         n += 1
         if args.release:
-            header(n, total, 'release target is GitLab only')
+            header(n, total, 'GitLab will test the release tag before publishing images')
         else:
             header(n, total, 'checking prod working directory')
             trunk_status = git_cmd(['status', '--porcelain'], cwd=prod_dir)
@@ -624,9 +624,11 @@ if __name__ == '__main__':
         n += 1
         header(n, total, 'committing and tagging')
         if not dry_run:
+            # the GitLab workflow recognizes the release title on the matching trunk push
+            title = f'chore(deploy): release {new_tag}' if args.release else f'chore(deploy): bump version to {new_ver}'
             try:
                 git_cmd(['add', str(version_file), str(pyproject_file), str(lock_file)])
-                git_cmd(['commit', '-m', f'chore(deploy): bump version to {new_ver}'])
+                git_cmd(['commit', '-m', title])
                 committed = True
                 git_cmd(['tag', new_tag])
                 release_sha = git_cmd(['rev-parse', 'HEAD'])

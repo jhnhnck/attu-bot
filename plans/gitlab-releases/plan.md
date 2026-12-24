@@ -24,7 +24,7 @@ Build `core` (bot Dockerfile target `doombox`, pass GIT_COMMIT) and `server` (se
 
 ## 3. Optional checkout-free host (in progress, rollout gated on 2)
 
-Add a release-only deploy.py path that bumps, tests and pushes trunk plus tag without a prod worktree. CI builds before rollout. Keep prod as the last healthy revision, advancing it after operator confirmation. Test dry-run, retries and failure before changing the current deploy or revert paths.
+The release-only deploy.py path bumps and pushes trunk plus tag without a prod worktree. The tag pipeline tests before building images for rollout. Keep prod as the last healthy revision, advancing it after operator confirmation. Test dry-run, retries and failure before changing the current deploy or revert paths.
 
 Use an image-only prod Compose file with a shared version in the existing host .env and optional release.env digest overrides. Preserve TOML permissions, backups, bridge, loopback port, health checks and external Postgres volume. Keep FerretDB unchanged. Snapshot config on the host. Pull only core and server and recreate them without rebuilding or refreshing database images.
 
@@ -54,3 +54,9 @@ Implement all three local paths together for the requested tag-first workflow. K
 One protected full Git tag triggers publication. Update the minor and major Docker tags after both full tags verify, serialized by the existing release resource group. Older jobs cannot move a newer line backward. Check both pulled revisions before restarting because registry writes are sequential. Staging must confirm alias updates, backports and retry after a partial push.
 
 Local checks on 2026-12-24. Tests yes (1,597 passed including 11 simulated publication scenarios), shell syntax yes, Compose tag and digest selection yes, documentation and scope yes, touched lint and formatting yes. Workspace baseline unchanged. Bot configuration, migrations, API and command coverage inapplicable. Live registry verification no.
+
+## Release verification on 2026-12-24
+
+The tag pipeline owns verification for `--release`. The script updates the lockfile and pushes trunk and the tag atomically. Reserve the exact title `chore(deploy): release X.Y.Z` for this push. GitLab skips that trunk push by title alone. The legacy deploy path keeps both local tests.
+
+Local verification on trunk passed with 1,413 unit, 202 component and 21 integration tests. Temporary Git remotes covered patch, minor, year rollover, rejected publication and lock failure. Offline YAML checks confirmed tag precedence, title matching and the publication dependency. Live pipeline counts, failure blocking and rollout remain operator checks.
