@@ -211,6 +211,9 @@ class TestConfigRepositoryGuild:
         first.year_lookup = True
         second.year_lookup = False
         second.retention = '30/90'
+        second.profile = 'playground'
+        second.messages = {'welcome': 'hi {user}', 'heart': '🎉'}
+        second.eggs = second.rotate_icon = second.rotate_logo_emoji = False
         first.intake = MessageIntake(enabled=True, excluded=['1585706794154467541'])
         second.intake = MessageIntake(enabled=False, excluded=[])
         for cfg in (first, second):
@@ -224,6 +227,11 @@ class TestConfigRepositoryGuild:
                 assert runtime.guild(cfg.id).intake == cfg.intake
                 assert runtime.guild(cfg.id).year_lookup == cfg.year_lookup
                 assert runtime.guild(cfg.id).retention == cfg.retention
+                for key in ('eggs', 'profile', 'messages', 'rotate_icon', 'rotate_logo_emoji'):
+                    assert getattr(runtime.guild(cfg.id), key) == getattr(cfg, key)
+            await repo.reset_message(222, 'welcome')
+            assert await runtime.load_guild(222)
+            assert runtime.guild(222).messages == {'heart': '🎉'}
             await repo.update_guild_field(222, 'intake', first.intake.model_dump())
             assert await runtime.load_guild(222)
             assert runtime.guild(222).intake == first.intake
@@ -975,3 +983,14 @@ async def test_board_settings_survive_guild_reload(db, monkeypatch):
     assert config.guilds[guild.id].ccboard.display_names == {'9007199254740993': 'Old Name', '9007199254740995': 'New Name'}
     assert config.guilds[guild.id].ccboard.primary_account(9007199254740993) == 9007199254740995
     assert config.guilds[guild.id].ccboard.standalone_bot_posts == ['9007199254740999']
+
+
+async def test_presence_count_scopes_hatched_eggs(component_db):
+    from nova_core.eggs.documents import EggDocument
+    from nova_core.eggs.repositories import EggRepository
+
+    repo = EggRepository(component_db)
+    for guild_id in (111, 222):
+        await repo.insert(EggDocument(egg_id=str(guild_id), guild_id=guild_id, user_id=42, rarity='common', collected_at=1, hatches_at=2, hatched=True))
+    assert await repo.count_hatched(111) == 1
+    assert await repo.count_hatched() == 2

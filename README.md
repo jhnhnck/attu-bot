@@ -26,11 +26,13 @@ For edits, switch to `trunk` inside `docs/` and pull with `--ff-only` before mak
 
 `/ping` is global. The list below describes the primary guild. Other guilds start with only `/ping`. In nova-admin, `feature on year_lookup` adds `/year check` to the selected secondary guild. Use `feature off year_lookup` to remove it. The lookup uses the guild's configured epoch. Playground's Gregorian calendar is still pending.
 
+With CCBoard enabled, secondary guilds also get `/stars random`, `/stars lost` and `/stars leaderboard`. The primary guild reserves rechecks, color, pong and version for administrators. Egg gameplay stays in the primary guild. Set `bot.emoji_guild_id` in startup TOML to select the shared host independently.
+
+Use `profile list`, `profile preview playground` and `profile compare playground` in nova-admin to check the [community wording](/jhn/doom-bot/-/wikis/features/playground#commands-and-personality). The existing guild config endpoint exposes `profiles` for inspection and accepts patches to `profile` and `messages.<key>`. A null message resets that key.
+
 ### users
 
-- **/ping**, **/pong**: checks if the bot is online
-- **/version**: current version and container build time
-- **/color**: shows the current bot theme color
+- **/ping** checks if the bot is online
 
 - **/year**: utilities related to current, past, or future years
   - **/year check [year]**: prints year info (start date, end date, duration); defaults to next year if omitted
@@ -58,7 +60,7 @@ For edits, switch to `trunk` inside `docs/` and pull with `--ff-only` before mak
 - **/stars**: starboard browsing and leaderboards
   - **/stars random**: shows a random message with a CCBoard post (legacy Starboard uses 2 or more stars)
   - **/stars lost**: shows a random tracked message without a CCBoard post (legacy Starboard uses exactly 1 star)
-  - **/stars recheck \<message_link\>**: checks the original reactions and reports vote changes
+  - **/stars recheck \<message_link\>** checks the original reactions and reports vote changes (admin only)
   - **/stars leaderboard most-stars**: top users by total stars received
   - **/stars leaderboard most-starred**: top users by number of messages on the starboard
   - **/stars leaderboard most-given**: top users by total stars given
@@ -71,6 +73,10 @@ For edits, switch to `trunk` inside `docs/` and pull with `--ff-only` before mak
   - **/link family upload**: registers a family tree by uploading the file directly
 
 ### admin
+
+- **/pong** checks bot responsiveness and schedules a reply
+- **/version** shows the version and container build time
+- **/color** shows the current bot theme color
 
 - **/time**: controls passage of in-universe time (admin only; see [timekeeping](/jhn/doom-bot/-/wikis/features/timekeeping))
   - **/time advance**: manually advances to the next year, ignoring all checks
@@ -100,7 +106,7 @@ repair and diagnostic operations are no longer slash commands. they live on attu
 
 Production Compose publishes the API at `http://127.0.1.6:8080` on the host. Use that address as the local forwarding target.
 
-`scripts/nova_admin.py` is an interactive REPL over those routes (`guild`, `config`, `feature`, `reload`, `backfill`, `ccboard`, `trigger`, `info`, `inspect`); `scripts/bridge_curl.py` signs raw bridge calls for manual use.
+`scripts/nova_admin.py` is an interactive REPL over those routes (`guild`, `config`, `profile`, `feature`, `reload`, `backfill`, `ccboard`, `trigger`, `info`, `inspect`); `scripts/bridge_curl.py` signs raw bridge calls for manual use.
 
 Use `guild list` to find the exact slug. If channel or role lookup fails during selection, use `guild use <slug> --no-cache` to skip both lookups and clear the previous guild's cached lists. You can then run `config list epoch`, `info epoch` and `info year-stats`. Run `guild refresh` to load channels and roles when available. If Pycord encounters an unsupported channel type, the bot falls back to the available guild's cached channels and still requests active threads.
 

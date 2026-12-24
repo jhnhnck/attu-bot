@@ -33,25 +33,28 @@ class LogoUpdateTask(BaseTask):
         await bot.wait_until_ready()
         await asyncio.sleep(10 * 60)  # don't start immediately
 
-    async def _update_guild(self, guild, guild_icon: bytes, computed_color: str) -> None:
+    async def _update_guild(self, guild, guild_icon: bytes, computed_color: str, *, primary: bool = True) -> None:
         """update guild icon, emoji, and bot_color role; each step is independent."""
-        try:
-            await guild.edit(icon=guild_icon, reason='logo update task')
-        except Exception:
-            logger.exception('logo update: failed to update guild icon')
+        cfg = config.primary() if primary else config.guild(guild.id)
+        if cfg.rotate_icon is True or (primary and cfg.rotate_icon is not False):
+            try:
+                await guild.edit(icon=guild_icon, reason='logo update task')
+            except Exception:
+                logger.exception('logo update: failed to update guild icon')
 
-        emoji_name = guild.name.replace(' ', '_').lower()
-        try:
-            for emoji in guild.emojis:
-                if emoji_name in emoji.name:
-                    logger.debug(f'clearing old emoji "{emoji.name}"')
-                    await emoji.delete()
-                    break
-            await guild.create_custom_emoji(name=emoji_name, image=guild_icon, reason='logo update task')
-        except Exception:
-            logger.exception('logo update: failed to update guild emoji')
+        if cfg.rotate_logo_emoji is True or (primary and cfg.rotate_logo_emoji is not False):
+            emoji_name = guild.name.replace(' ', '_').lower()
+            try:
+                for emoji in guild.emojis:
+                    if emoji_name == emoji.name:
+                        logger.debug(f'clearing old emoji "{emoji.name}"')
+                        await emoji.delete()
+                        break
+                await guild.create_custom_emoji(name=emoji_name, image=guild_icon, reason='logo update task')
+            except Exception:
+                logger.exception('logo update: failed to update guild emoji')
 
-        role_id = config.primary().roles.bot_color
+        role_id = cfg.roles.bot_color
         if role_id:
             role = guild.get_role(role_id)
             if role is not None:
@@ -91,6 +94,13 @@ class LogoUpdateTask(BaseTask):
         else:
             guild = bot.get_guild(primary.id) or await bot.fetch_guild(primary.id)
             await self._update_guild(guild, guild_icon, computed_color)
+
+        for guild_id in list(config.valid_guilds):
+            if guild_id not in config.authorized_guilds or (primary and guild_id == primary.id):
+                continue
+            guild = bot.get_guild(guild_id)
+            if guild:
+                await self._update_guild(guild, guild_icon, computed_color, primary=False)
 
         try:
             await bot.user.edit(avatar=bot_avatar)

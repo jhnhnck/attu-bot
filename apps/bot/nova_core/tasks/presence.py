@@ -32,11 +32,11 @@ class PresenceUpdateTask(BaseTask):
     async def run(self) -> None:
         from nova_core.eggs.hatching import _egg_repo
 
-        if _egg_repo is None:
+        if _egg_repo is None or not config.eggs_enabled(config.primary().id):
             return
 
         try:
-            count = await _egg_repo.count_hatched()
+            count = await _egg_repo.count_hatched(config.primary().id)
         except Exception:
             logger.exception('presence: failed to count hatched eggs')
             return

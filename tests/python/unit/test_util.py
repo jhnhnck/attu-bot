@@ -139,3 +139,32 @@ def test_current_command_rejects_stale_and_foreign_callbacks(guild_pair):
     ctx.command.name = 'ping'
     ctx.command.guild_ids = None
     assert is_current_command(ctx)
+
+
+def test_community_command_gates(guild_pair):
+    from nova_core.client.util import is_current_command
+
+    primary, secondary = guild_pair
+    ctx = MagicMock(guild=secondary)
+    ctx.command.guild_ids = [222]
+    ctx.command.id = '42'
+    ctx.command.name = 'stars'
+    ctx.interaction.data = {'id': '42', 'options': [{'name': 'random'}]}
+    assert not is_current_command(ctx)
+    secondary.ccboard.enabled = True
+    assert is_current_command(ctx)
+    ctx.interaction.data['options'][0]['name'] = 'recheck'
+    ctx.author.guild_permissions.administrator = True
+    assert not is_current_command(ctx)
+    ctx.guild = primary
+    ctx.command.guild_ids = [111]
+    for name in ('stars', 'color', 'pong', 'version'):
+        ctx.command.name = name
+        ctx.author.guild_permissions.administrator = False
+        assert not is_current_command(ctx)
+        ctx.author.guild_permissions.administrator = True
+        assert is_current_command(ctx)
+    ctx.command.name = 'eggs'
+    assert is_current_command(ctx)
+    primary.eggs = False
+    assert not is_current_command(ctx)

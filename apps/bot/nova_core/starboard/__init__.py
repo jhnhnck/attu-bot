@@ -45,14 +45,13 @@ def init_repos(db) -> None:
 
 
 def _starboard_enabled(guild_id: int) -> bool:
-    """return True when the starboard is enabled for this guild; fails open so a
-    config error never silently suppresses the starboard."""
     from nova_core.client.core import config
 
-    try:
-        return config.guild(guild_id).starboard.enabled
-    except Exception:
-        return True
+    primary = config.get_guild_by_role('primary')
+    if not primary or primary.id != guild_id or guild_id not in config.valid_guilds:
+        return False
+    cfg = config.guild(guild_id)
+    return cfg.starboard.enabled and not cfg.ccboard.enabled
 
 
 # --- manifest event handlers ---

@@ -577,3 +577,25 @@ def test_recovery_status_and_resume(flags, preview, capsys):
     shell.do_ccboard('status')
     mode = 'preview' if preview else 'apply'
     assert capsys.readouterr().out.splitlines() == [f'recover {mode} running - 1/5 channels', 'scanned = 257'] * 2
+
+
+def test_profile_commands(capsys):
+    session = _session()
+    session.current_guild = {'slug': 'example'}
+    client = MagicMock()
+    shell = AdminCmd(session, client)
+    data = {'selected': 'playground', 'profiles': {'playground': {'welcome': 'welcome {user}'}}, 'effective': {'welcome': 'hello {user}'}}
+    client.request.return_value = _resp({'value': data})
+    shell.onecmd('profile list')
+    assert 'playground' in capsys.readouterr().out
+    shell.onecmd('profile preview')
+    assert json.loads(capsys.readouterr().out) == {'welcome': 'hello @Pat'}
+    shell.onecmd('profile compare')
+    assert json.loads(capsys.readouterr().out) == {'welcome': ['hello {user}', 'welcome {user}']}
+    shell.onecmd('profile select playground')
+    assert client.request.call_args.args[1].endswith('/config/profile')
+    shell.onecmd('profile set welcome hello there {user}')
+    assert client.request.call_args.kwargs['json'] == {'value': 'hello there {user}'}
+    shell.onecmd('profile reset welcome')
+    assert client.request.call_args.args[1].endswith('/config/messages.welcome')
+    assert client.request.call_args.kwargs['json'] == {'value': None}

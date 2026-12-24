@@ -5,8 +5,12 @@ from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import discord
+import pytest
 
 from nova_core.tasks.presence import PresenceUpdateTask
+
+
+pytestmark = pytest.mark.usefixtures('guild')
 
 
 # --- helpers ---

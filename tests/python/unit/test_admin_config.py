@@ -436,3 +436,22 @@ def test_retention_requires_inventory_review(client, sample_doc, mock_bridge):
         mock_bridge.invalidate_guild_cache.assert_awaited_once_with(111)
         assert client.patch(path, headers=auth, json={'value': 'indefinite'}).status_code == 200
         assert mock_bridge.post_op.await_count == 2
+
+
+def test_profile_preview_override_and_reset(client, sample_doc, mock_bridge):
+    repo = _make_repo_mock(sample_doc)
+    base = '/api/admin/guilds/test-guild/config'
+    sample_doc.profile = 'playground'
+    with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo):
+        view = client.get(f'{base}/profiles', headers=auth).json()['value']
+        assert view['effective']['welcome'] == 'Welcome to the Playground! {user}!'
+        assert set(view['profiles']) == {'attu', 'playground', 'default'}
+        url = f'{base}/messages.welcome'
+        for bad in ('{user.id}', '{user!r}', '{user:10000}', '{other}', '@everyone {user}', '{user}{user}', '{'):
+            assert client.patch(url, headers=auth, json={'value': bad}).status_code == 422
+        repo.update_guild_field.assert_not_called()
+        assert client.patch(url, headers=auth, json={'value': 'hello {user}'}).status_code == 200
+        repo.update_guild_field.assert_awaited_once_with(111, 'messages.welcome', 'hello {user}')
+        assert client.patch(url, headers=auth, json={'value': None}).status_code == 200
+        repo.reset_message.assert_awaited_once_with(111, 'welcome')
+        assert mock_bridge.invalidate_guild_cache.await_count == mock_bridge.trigger_reload.await_count == 2

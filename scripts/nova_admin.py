@@ -359,6 +359,40 @@ class AdminCmd(cmd.Cmd):
         else:
             print('usage: config get <key> | config set <key> <value> | config list [section]')
 
+    def do_profile(self, arg: str) -> None:
+        """profile list | preview [name] | compare [name] | select <name> | set <key> <text> | reset <key>."""
+        parts = arg.split(None, 2)
+        if not parts or not self.session.require_guild():
+            return
+        action, *args = parts
+        base = f'/api/admin/guilds/{self.session.guild_slug()}/config'
+        if (action in {'select', 'reset'} and len(args) == 1) or (action == 'set' and len(args) == 2):
+            key = 'profile' if action == 'select' else f'messages.{args[0]}'
+            value = None if action == 'reset' else args[-1]
+            result = self.session._request(self.client, 'PATCH', f'{base}/{key}', json={'value': value})
+            if result is not None:
+                print(json.dumps(result, ensure_ascii=False))
+            return
+        result = self.session._request(self.client, 'GET', f'{base}/profiles')
+        if result is None:
+            return
+        data = result['value']
+        if action == 'list':
+            print(', '.join(data['profiles']))
+            return
+        name = args[0] if args else data['selected']
+        if name not in data['profiles'] or action not in {'preview', 'compare'}:
+            print(self.do_profile.__doc__)
+            return
+        current = data['effective']
+        target = data['profiles'][name]
+        if action == 'compare':
+            print(json.dumps({k: [current[k], v] for k, v in target.items() if v != current[k]}, ensure_ascii=False, indent=2))
+        else:
+            example = {'user': '@Pat', 'role': '@Announcements', 'year': '2027', 'rockball': ':rockball:', 'rockball_player': ':rockball_player:', 'tieteran_wave': ':tieteran_wave:'}
+            preview = {k: v.format(**example) for k, v in (target if args else current).items()}
+            print(json.dumps(preview, ensure_ascii=False, indent=2))
+
     # --- feature ---
 
     def do_feature(self, arg: str) -> None:

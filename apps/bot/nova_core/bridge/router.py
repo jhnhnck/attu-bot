@@ -383,25 +383,13 @@ async def ops_trigger_year_links(req: TriggerYearLinksRequest) -> dict[str, Any]
 
 @signed.post('/ops/trigger/emoji-sync')
 async def ops_trigger_emoji_sync() -> dict[str, Any]:
-    import asyncio
+    from nova_core.eggs.emojis import sync_host
 
-    from nova_core.eggs.emojis import ensure_egg_emojis, ensure_progress_emojis
-
-    secondary = config.get_guild_by_role('secondary')
-    guild = bot.get_guild(secondary.id) if secondary is not None else None
+    host = config.emoji_host()
+    guild = bot.get_guild(host) if host else None
     if guild is None:
-        raise HTTPException(status_code=404, detail='secondary guild not in cache')
-
-    egg_emojis, progress_emojis = await asyncio.gather(
-        ensure_egg_emojis(guild),
-        ensure_progress_emojis(guild),
-    )
-    config.theme.egg_emojis = {rarity: e.id for rarity, e in egg_emojis.items()}
-    config.theme.progress_emojis = {segment: e.id for segment, e in progress_emojis.items()}
-    await config.theme.save()
-
-    logger.info(f'ops: emoji_sync done egg={len(egg_emojis)} progress={len(progress_emojis)}')
-    return {'egg_emojis': list(egg_emojis.keys()), 'progress_emojis': list(progress_emojis.keys())}
+        raise HTTPException(status_code=404, detail='emoji host not in cache')
+    return await sync_host(guild)
 
 
 # --- ops: info ---
@@ -462,8 +450,8 @@ async def ops_permissions(req: GuildPermissionRequest) -> dict[str, Any]:
         raise HTTPException(status_code=503, detail='guild unavailable')
     cfg = config.guild(guild_id)
     primary = config.get_guild_by_role('primary')
-    secondary = config.get_guild_by_role('secondary')
-    targets = req.preview or configured_targets(cfg, primary=primary is not None and primary.id == guild_id, emoji_host=secondary is not None and secondary.id == guild_id)
+    host = config.emoji_host()
+    targets = req.preview or configured_targets(cfg, primary=primary is not None and primary.id == guild_id, emoji_host=host == guild_id)
     if req.intake_excluded is not None:
         targets.excluded = req.intake_excluded
     report = await audit_permissions(guild, targets, current_config=None if req.preview else cfg)

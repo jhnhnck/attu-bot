@@ -15,6 +15,7 @@ import tomlkit
 from pydantic import BaseModel, Field, PrivateAttr, StrictBool, ValidationError, model_validator
 
 from attu_models.documents import AccountLinks, BoardDisplayNames, BoardExclusions, BoardOverrides, MessageIntake, NegativeThreshold, StandaloneBotPosts
+from attu_models.personalities import Messages, Profile
 from nova_core import __config_version__, __schema__
 from nova_core.database.repositories import ConfigRepository
 
@@ -155,6 +156,7 @@ class BridgeConfig(BaseModel):
 class BotConfig(BaseModel):
     name: str
     welcome_message: str
+    emoji_guild_id: int = Field(default=0, ge=0)
 
 
 class GuildEntry(BaseModel):
@@ -240,6 +242,11 @@ class GuildConfig(BaseModel):
     users: GuildUsers
     starboard: GuildStarboard = GuildStarboard()
     ccboard: GuildCCBoard = GuildCCBoard()
+    profile: Profile | None = None
+    messages: Messages = Field(default_factory=dict)
+    eggs: StrictBool | None = None
+    rotate_icon: StrictBool | None = None
+    rotate_logo_emoji: StrictBool | None = None
     intake: MessageIntake | None = None
     year_lookup: StrictBool | None = None
     retention: Literal['indefinite', '30/90'] = 'indefinite'
@@ -585,6 +592,15 @@ class NovaConfig:
             return self.guilds[guild]
         raise UnauthorizedGuild(guild)
 
+    def emoji_host(self) -> int | None:
+        secondary = self.get_guild_by_role('secondary')
+        host = (self.bot.emoji_guild_id if self.bot else 0) or (secondary.id if secondary else None)
+        return host if host in self.authorized_guilds else None
+
+    def eggs_enabled(self, guild_id: int) -> bool:
+        primary = self.get_guild_by_role('primary')
+        return bool(primary and primary.id == guild_id and guild_id in self.valid_guilds and guild_id in self.authorized_guilds and self.guild(guild_id).eggs is not False)
+
     def primary(self) -> GuildConfig:
         entry = self.get_guild_by_role('primary')
         if entry is None:
@@ -647,6 +663,11 @@ class NovaConfig:
                     users=GuildUsers(**doc.users),
                     starboard=GuildStarboard(**doc.starboard),
                     ccboard=GuildCCBoard(**doc.ccboard),
+                    profile=doc.profile,
+                    messages=doc.messages,
+                    eggs=doc.eggs,
+                    rotate_icon=doc.rotate_icon,
+                    rotate_logo_emoji=doc.rotate_logo_emoji,
                     intake=doc.intake,
                     year_lookup=doc.year_lookup,
                     retention=doc.retention,

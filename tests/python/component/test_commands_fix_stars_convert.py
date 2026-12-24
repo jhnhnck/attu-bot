@@ -983,10 +983,14 @@ async def test_recovery_resumes_within_channel(convert_repos, monkeypatch, dry_r
     last = [{'id': str(future)}, {'id': str(first + 100)}]
     await convert_repos['msg'].upsert(_message(first + 100))
 
-    class Channel(discord.abc.Messageable):
-        id = msg_channel
-        guild = cfg
-        _state = MagicMock()
+    class Channel(discord.TextChannel):
+        def __init__(self):
+            self.id = msg_channel
+            self.guild = MagicMock(id=cfg.id, unavailable=False)
+            self._state = MagicMock()
+
+        def permissions_for(self, member):
+            return discord.Permissions(view_channel=True, read_message_history=True)
 
         async def _get_channel(self):
             return self
@@ -994,7 +998,7 @@ async def test_recovery_resumes_within_channel(convert_repos, monkeypatch, dry_r
     channel = Channel()
     http = channel._state.http
     http.logs_from = AsyncMock(side_effect=[page, TimeoutError, last])
-    channel._state.create_message.side_effect = lambda channel, data: MagicMock(id=int(data['id']), reactions=[MagicMock(emoji='⭐')] if data in last else [])
+    channel._state.create_message.side_effect = lambda channel, data: MagicMock(id=int(data['id']), guild=channel.guild, channel=channel, reference=None, snapshots=[], reactions=[MagicMock(emoji='⭐')] if data in last else [])
     channel.fetch_message = AsyncMock(return_value=MagicMock(reactions=[]))
     monkeypatch.setattr(maintenance.bot, 'get_channel', lambda _: channel)
     with pytest.raises(TimeoutError):

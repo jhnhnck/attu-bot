@@ -47,3 +47,17 @@ Closed locally in `ae76f46`, Wiki `f2ec007`, on `feature/playground`. The permis
 The primary command definitions, activation failure, isolated reloads, excluded source paths and cleanup boundaries passed offline. Pycord's global-first sync and shallow group copies required explicit ordering and separate child objects. Reconciliation must stop on incomplete history to avoid treating unread messages as deleted. Keep the operator gate for the actual guild menus, log audience, inventory, storage notice and communication checks. No production settings were inspected or changed. The static primary and secondary roles and proposed channel IDs remain assumptions for that review.
 
 Phase 2 can begin with the community settings, wording, board scoring and appearance work. Leave Playground's year lookup disabled until its Gregorian calendar is available. Publish the Wiki branch before the parent branch when authorized.
+
+## 2026-12-24 phase 2 start
+
+On feature/playground in .worktrees/playground at 1117ffb, phase 1 commit ae76f46 is an ancestor. Scope and exit checks follow phase 2 of [the plan](plan.md). Baseline 1,675 passing tests, 113 existing lint findings and two formatting differences. No live rollout.
+
+## 2026-12-24 phase 2 verification
+
+Integrated local trunk through `562010b` in `b0db8ff` and the matching Wiki through `9ce5065`. Retained the intake checks in background recovery and top messages. The primary command fixture follows the move from /cc to /stars leaderboard. Concurrent shared-credit changes and release 91.0.3 remain outside this verified revision.
+
+- Tests yes. `uv run python scripts/run_tests.py -v` passed 1,468 unit, 219 component and 21 integration tests with the fixture config and local development MongoDB. The recovery fixture now supplies a readable guild text channel so the test reaches interruption and resume. Both preview and apply passed. Overlapping component runs caused a fixture timeout. The final run used one runner.
+- Mock compensation yes. Real Pycord registration and extension imports passed. Current-command checks cover allowed and denied calls. Offline Discord doubles verified one avatar edit, both role targets, primary-only artwork, startup and manual emoji host selection, forbidden edits and rejected log sources. All seven weights, both solo super votes and the common egg score label passed. Real MongoDB separated votes and leaderboards and scoped presence counts.
+- Config and admin yes. Guild document save, reload, restart, single-key removal and validation passed. Admin and CLI tests cover profile inspection, mutation, invalidation and reload. New admin routes and schema conversion not applicable. Egg gameplay and migration remain separate open backlog items.
+- Documentation yes, Wiki `c33b3a4` and README. Packaged path checks yes. Both Dockerfile copy layouts loaded all three profiles from temporary trees after checking the ignore rules. Image build no. Automatic approval review rejected the scratch build over shared Docker state.
+- Lint and format on changes yes. All 39 touched Python files formatted and no new Ruff diagnostics compared with the merge baseline. Repository clean no, 111 existing findings and two style guide formatting differences. Diff and scope checks yes. Discord, operator review, activation, push, deployment and trunk landing no.

@@ -29,7 +29,13 @@ def guild_commands(templates: list, cfg: NovaConfig, guild_id: int) -> list:
     for template in templates:
         if template.name == 'ping':
             continue
-        if template.name == 'year':
+        if template.name in {'egg', 'eggs'} and not cfg.eggs_enabled(guild_id):
+            continue
+        if not full and template.name == 'stars' and cfg.guild(guild_id).ccboard.enabled:
+            group = _clone(template, guild_id)
+            group.subcommands = [child for child in group.subcommands if child.name in {'random', 'lost', 'leaderboard'}]
+            commands.append(group)
+        elif template.name == 'year':
             if year_lookup is False or (not full and not year_lookup):
                 continue
             group = _clone(template, guild_id)

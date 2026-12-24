@@ -56,6 +56,11 @@ class ConfigRepository:
             'users': config.users.model_dump(),
             'starboard': config.starboard.model_dump(),
             'ccboard': config.ccboard.model_dump(),
+            'profile': config.profile,
+            'messages': config.messages,
+            'eggs': config.eggs,
+            'rotate_icon': config.rotate_icon,
+            'rotate_logo_emoji': config.rotate_logo_emoji,
             'year_lookup': config.year_lookup,
             'retention': config.retention,
             'intake': config.intake.model_dump() if config.intake is not None else None,
@@ -72,6 +77,9 @@ class ConfigRepository:
             {'guild_id': guild_id},
             {'$set': {field_path: value}},
         )
+
+    async def reset_message(self, guild_id: int, key: str) -> None:
+        await self.db[self.GUILD_COLLECTION].update_one({'guild_id': guild_id}, {'$unset': {f'messages.{key}': ''}})
 
     async def get_theme(self) -> ThemeDocument | None:
         doc = await self.db[self.GLOBAL_COLLECTION].find_one({'config_type': 'theme'})

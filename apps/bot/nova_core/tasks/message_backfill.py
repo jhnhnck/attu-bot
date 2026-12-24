@@ -11,6 +11,7 @@ from discord.utils import time_snowflake
 from nova_core.client import intake, retention
 from nova_core.client.core import bot, config
 from nova_core.client.messages import _get_repo, build_message_doc
+from nova_core.starboard import _starboard_enabled
 from nova_core.starboard.handlers import backfill_message_reactions
 from nova_core.tasks.base import BaseTask
 
@@ -201,7 +202,7 @@ class MessageBackfillTask(BaseTask):
             if not intake.allows_message(guild_id, message):
                 return False
             await _get_repo().upsert(doc)
-            if (refresh_all or message.reactions) and intake.allows_message(guild_id, message):
+            if (refresh_all or message.reactions) and _starboard_enabled(guild_id) and intake.allows_message(guild_id, message):
                 await backfill_message_reactions(message, guild_id)
         except Exception:
             logger.exception(f'backfill: failed to reconcile message {message.id} in channel {message.channel.id}')
@@ -215,7 +216,7 @@ class MessageBackfillTask(BaseTask):
 
         try:
             guild_config = config.guild(guild_id)
-            if not guild_config.starboard.enabled:
+            if not _starboard_enabled(guild_id):
                 return
             sb_repo = _get_sb_repo()
             pending = await sb_repo.get_all_pending(guild_id)
@@ -229,7 +230,7 @@ class MessageBackfillTask(BaseTask):
         logger.debug(f'backfill: found {len(pending)} pending starred docs for guild {guild_id}')
 
         for starred_doc in pending:
-            if not config.guild(guild_id).starboard.enabled:
+            if not _starboard_enabled(guild_id):
                 return
             try:
                 channel = bot.get_channel(starred_doc.channel_id)
@@ -240,7 +241,7 @@ class MessageBackfillTask(BaseTask):
                     continue
                 await backfill_message_reactions(fresh_msg, guild_id)
                 updated = await sb_repo.get(starred_doc.message_id)
-                if updated and config.guild(guild_id).starboard.enabled and intake.allows_message(guild_id, fresh_msg):
+                if updated and _starboard_enabled(guild_id) and intake.allows_message(guild_id, fresh_msg):
                     await _sync_starboard_post(guild_id, updated, guild_config)
             except discord.NotFound:
                 await sb_repo.mark_source_deleted(starred_doc.message_id)

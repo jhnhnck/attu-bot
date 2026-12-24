@@ -122,3 +122,18 @@ async def test_reload_retries_failed_registration(setup_menus, monkeypatch):
     assert not any(cmd.guild_ids == [222] for cmd in menus.client.pending_application_commands)
     await router.reload_config(request)
     assert any(cmd.guild_ids == [222] for cmd in menus.client.pending_application_commands)
+
+
+async def test_playground_board_menu_excludes_maintenance_and_eggs(setup_menus):
+    menus, primary, secondary, _ = setup_menus
+    secondary.ccboard.enabled = True
+    await menus.connect()
+    await menus.sync()
+    (board,) = menus.applied[secondary.id]
+    assert board['name'] == 'stars'
+    assert {child['name'] for child in board['options']} == {'random', 'lost', 'leaderboard'}
+    primary.eggs = False
+    secondary.ccboard.enabled = False
+    await menus.sync()
+    assert not menus.applied[secondary.id]
+    assert not {'egg', 'eggs'}.intersection(cmd['name'] for cmd in menus.applied[primary.id])

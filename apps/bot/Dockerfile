@@ -76,6 +76,7 @@ COPY --chown=doom:doom ./apps/bot/nova_core $DOOM_HOME/apps/bot/nova_core
 COPY --chown=doom:doom ./apps/bot/assets/hatch.toml $DOOM_HOME/apps/bot/assets/hatch.toml
 COPY --chown=doom:doom ./apps/bot/assets/static $DOOM_HOME/apps/bot/assets/static
 COPY --chown=doom:doom ./packages/shared-models/attu_models $DOOM_HOME/packages/shared-models/attu_models
+COPY --chown=doom:doom ./config/personalities $DOOM_HOME/config/personalities
 COPY --chown=doom:doom ./packages/attu-logging/attu_logging $DOOM_HOME/packages/attu-logging/attu_logging
 COPY --chown=doom:doom ./packages/attu-wiki/attu_wiki $DOOM_HOME/packages/attu-wiki/attu_wiki
 

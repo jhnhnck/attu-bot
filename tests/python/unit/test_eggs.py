@@ -65,14 +65,14 @@ class TestCollectEgg:
         mock_egg_user_repo = AsyncMock()
 
         # mock user egg thread (returned by create_thread)
-        mock_thread = MagicMock()
+        mock_thread = MagicMock(guild=MagicMock(id=test_guild))
         mock_msg = MagicMock()
         mock_msg.jump_url = f'https://discord.com/channels/{test_guild}/{test_thread}/{test_message}'
         mock_thread.send = AsyncMock(return_value=mock_msg)
         mock_thread.id = test_thread
 
         # mock the eggs channel (bot.get_channel returns this; also serves as thread in existing-user path)
-        mock_eggs_channel = MagicMock()
+        mock_eggs_channel = MagicMock(guild=MagicMock(id=test_guild))
         mock_eggs_channel.create_thread = AsyncMock(return_value=mock_thread)
         mock_eggs_channel.send = AsyncMock(return_value=mock_msg)
 
@@ -204,7 +204,7 @@ class TestHatchEgg:
         user_doc = _make_user_doc()
         self.egg_user_repo.get.return_value = user_doc
 
-        mock_thread = MagicMock()
+        mock_thread = MagicMock(guild=MagicMock(id=test_guild))
         mock_msg = AsyncMock()
         mock_msg.jump_url = f'https://discord.com/channels/{test_guild}/{test_thread}/{test_message}'
         mock_thread.get_partial_message = MagicMock(return_value=mock_msg)
@@ -295,7 +295,7 @@ class TestGetOrCreateUserThread:
         user_doc = _make_user_doc(thread_id=test_thread)
         self.egg_user_repo.get.return_value = user_doc
 
-        mock_thread = MagicMock()
+        mock_thread = MagicMock(guild=MagicMock(id=test_guild))
         self.mock_bot.get_channel.return_value = None
         mock_guild = MagicMock()
         mock_guild.fetch_channel = AsyncMock(return_value=mock_thread)
@@ -313,9 +313,9 @@ class TestGetOrCreateUserThread:
         user_doc = _make_user_doc(thread_id=test_thread)
         self.egg_user_repo.get.return_value = user_doc
 
-        mock_new_thread = MagicMock()
+        mock_new_thread = MagicMock(guild=MagicMock(id=test_guild))
         mock_new_thread.id = 8888888888
-        mock_eggs_channel = MagicMock()
+        mock_eggs_channel = MagicMock(guild=MagicMock(id=test_guild))
         mock_eggs_channel.create_thread = AsyncMock(return_value=mock_new_thread)
 
         mock_guild = MagicMock()
@@ -368,7 +368,7 @@ class TestHatchEggCacheMiss:
         user_doc = _make_user_doc()
         self.egg_user_repo.get.return_value = user_doc
 
-        mock_thread = MagicMock()
+        mock_thread = MagicMock(guild=MagicMock(id=test_guild))
         mock_msg = AsyncMock()
         mock_msg.jump_url = f'https://discord.com/channels/{test_guild}/{test_thread}/{test_message}'
         mock_thread.get_partial_message = MagicMock(return_value=mock_msg)
@@ -406,7 +406,7 @@ class TestHatchEggCacheMiss:
         user_doc = _make_user_doc()
         self.egg_user_repo.get.return_value = user_doc
 
-        self.mock_bot.get_channel.return_value = MagicMock()
+        self.mock_bot.get_channel.return_value = MagicMock(guild=MagicMock(id=test_guild))
 
         with pytest.raises(RuntimeError, match='no message_id'):
             await hatch_egg(test_guild, test_user)
@@ -685,7 +685,7 @@ class TestTransferEgg:
         mock_new_msg.id = 333333333333
         mock_new_msg.jump_url = f'https://discord.com/channels/{test_guild}/{test_thread}/333333333333'
 
-        mock_thread = MagicMock()
+        mock_thread = MagicMock(guild=MagicMock(id=test_guild))
         mock_thread.get_partial_message = MagicMock(return_value=mock_old_msg)
         mock_thread.send = AsyncMock(return_value=mock_new_msg)
 
@@ -828,7 +828,7 @@ class TestOfferText:
 
 def _make_interaction(user_id: int) -> MagicMock:
     """Create a minimal mock discord.Interaction for view callback testing."""
-    interaction = MagicMock()
+    interaction = MagicMock(guild_id=test_guild)
     interaction.user = MagicMock()
     interaction.user.id = user_id
     interaction.response = AsyncMock()
@@ -845,6 +845,7 @@ def _make_offer_view(egg: EggDocument | None = None):
     return EggGiftOfferView(egg, test_user, f'<@{test_user}>', test_user2, f'<@{test_user2}>', 'user2', test_guild)
 
 
+@pytest.mark.usefixtures('guild')
 class TestEggGiftOfferView:
     async def test_accept_transfers_egg_and_edits_sent(self):
         """recipient accepts - transfer_egg called, message edited to 'sent!'"""
@@ -941,6 +942,7 @@ def _make_select_menu(options: list | None = None):
     return _EggSelectMenu(options, 0, test_user, f'<@{test_user}>', test_user2, f'<@{test_user2}>', 'user2', test_guild)
 
 
+@pytest.mark.usefixtures('guild')
 class TestEggSelectMenu:
     @pytest.fixture(autouse=True)
     def setup_repos(self):
@@ -1029,6 +1031,7 @@ def _make_options(count: int) -> list[discord.SelectOption]:
     return [discord.SelectOption(label=f'creature {i}', value=f'hatched:creature_{i}') for i in range(count)]
 
 
+@pytest.mark.usefixtures('guild')
 class TestEggSelectMenuPagination:
     def test_under_page_size_no_more_option(self):
         """fewer than 24 items - no 'more' option appended"""
@@ -1292,9 +1295,9 @@ class TestGetOrCreateUserThreadExtra:
 
         self.egg_user_repo.get.return_value = None
 
-        mock_thread = MagicMock()
+        mock_thread = MagicMock(guild=MagicMock(id=test_guild))
         mock_thread.id = 8888888888
-        mock_eggs_channel = MagicMock()
+        mock_eggs_channel = MagicMock(guild=MagicMock(id=test_guild))
         mock_eggs_channel.create_thread = AsyncMock(return_value=mock_thread)
 
         mock_guild_cfg = MagicMock()
@@ -1317,9 +1320,9 @@ class TestGetOrCreateUserThreadExtra:
         user_doc = _make_user_doc(thread_id=0)
         self.egg_user_repo.get.return_value = user_doc
 
-        mock_thread = MagicMock()
+        mock_thread = MagicMock(guild=MagicMock(id=test_guild))
         mock_thread.id = 7777777777
-        mock_eggs_channel = MagicMock()
+        mock_eggs_channel = MagicMock(guild=MagicMock(id=test_guild))
         mock_eggs_channel.create_thread = AsyncMock(return_value=mock_thread)
 
         mock_guild_cfg = MagicMock()
@@ -1396,7 +1399,7 @@ class TestHatchEggGuards:
         user_doc = _make_user_doc()
         self.egg_user_repo.get.return_value = user_doc
 
-        mock_thread = MagicMock()
+        mock_thread = MagicMock(guild=MagicMock(id=test_guild))
         mock_msg = AsyncMock()
         mock_msg.jump_url = f'https://discord.com/channels/{test_guild}/{test_thread}/{test_message}'
         mock_thread.get_partial_message = MagicMock(return_value=mock_msg)
@@ -1611,7 +1614,7 @@ class TestEggCleanupTask:
             mock_msg.created_at = old_created_at
             mock_msg.reactions = []
 
-            mock_thread = MagicMock()
+            mock_thread = MagicMock(guild=MagicMock(id=test_guild))
 
             async def fake_history(**kwargs):
                 yield mock_msg
@@ -1648,7 +1651,7 @@ class TestEggCleanupTask:
             mock_msg.id = test_message  # known egg message
             mock_msg.created_at = old_created_at
 
-            mock_thread = MagicMock()
+            mock_thread = MagicMock(guild=MagicMock(id=test_guild))
 
             async def fake_history(**kwargs):
                 yield mock_msg

@@ -39,15 +39,26 @@ def is_current_command(ctx: discord.ApplicationContext) -> bool:
     guild_id = ctx.guild.id
     if command.guild_ids != [guild_id] or str(command.id) != str(ctx.interaction.data['id']):
         return False
+    return _command_enabled(ctx, guild_id, command.name)
+
+
+def _command_enabled(ctx: discord.ApplicationContext, guild_id: int, name: str) -> bool:
     primary = config.get_guild_by_role('primary')
     full = primary is not None and primary.id == guild_id
-    if command.name != 'year':
+    options = ctx.interaction.data.get('options', [])
+    child = options[0]['name'] if len(options) == 1 else None
+    if name in {'egg', 'eggs'}:
+        return config.eggs_enabled(guild_id)
+    if name in {'color', 'pong', 'version', 'fix'} or (name == 'stars' and child == 'recheck'):
+        return full and ctx.author.guild_permissions.administrator
+    if not full and name == 'stars':
+        return child in {'random', 'lost', 'leaderboard'} and config.guild(guild_id).ccboard.enabled
+    if name != 'year':
         return full
     setting = config.guild(guild_id).year_lookup
     if full:
         return setting is not False
-    options = ctx.interaction.data.get('options', [])
-    return setting is True and len(options) == 1 and options[0]['name'] == 'check'
+    return setting is True and child == 'check'
 
 
 def has_announcements_role(ctx: Context) -> bool:

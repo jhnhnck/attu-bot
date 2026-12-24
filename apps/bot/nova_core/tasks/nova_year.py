@@ -188,7 +188,11 @@ class NovaYearTask(BaseTask):
         await wiki.pages.edit(config.wiki.page, updated_page, f'Bumped to {year} PC')
 
         channel = guild.get_channel_or_thread(cfg.channels.announcements)
-        await channel.send(f'<@&{cfg.roles.announcements}> {year} PC. (weap)')
+        from discord import AllowedMentions, Object
+
+        from nova_core.client.personality import render
+
+        await channel.send(render(cfg.id, 'new_year', role=f'<@&{cfg.roles.announcements}>', year=str(year)), allowed_mentions=AllowedMentions(users=False, roles=[Object(id=cfg.roles.announcements)], everyone=False))
 
         from nova_core.tasks import scheduler
 

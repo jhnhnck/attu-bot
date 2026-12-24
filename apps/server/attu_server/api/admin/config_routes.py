@@ -9,6 +9,7 @@ from pydantic import BaseModel, ValidationError
 
 from attu_models.connection import MongoStorage
 from attu_models.documents import GuildConfigDocument, MessageIntake
+from attu_models.personalities import PROFILES, templates
 from attu_models.repositories import ConfigRepository
 from attu_server.api.admin.guilds import _build_guild_slug_map
 from attu_server.api.admin.slugs import make_slug_map, resolve_guild_id
@@ -101,6 +102,13 @@ async def get_guild_config(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='guild config not found')
 
     segments = key.split('.')
+    if key == 'profiles':
+        selected = doc.profile or ('attu' if slug_map[slug]['role'] == 'primary' else 'default')
+        profiles = {name: templates(name, {}) for name in PROFILES}
+        effective = templates(selected, doc.messages)
+        if selected == 'attu' and doc.profile is None and 'welcome' not in doc.messages and config.welcome_message:
+            effective['welcome'] = config.welcome_message.replace('{mention}', '{user}')
+        return {'key': key, 'value': {'selected': selected, 'profiles': profiles, 'effective': effective}}
     value = _traverse(doc, segments)
     return {'key': key, 'value': value}
 
@@ -166,7 +174,11 @@ async def patch_guild_config(
     await _check_retention(key, body.value, guild_id, bridge)
 
     # the first per-user edit can precede the display_names map in stored guilds
-    if len(segments) == 3 and segments[:2] == ['ccboard', 'display_names']:
+    message_key = len(segments) == 2 and segments[0] == 'messages'
+    if message_key:
+        if segments[1] not in PROFILES['default']:
+            raise HTTPException(status_code=422, detail='unknown message key')
+    elif len(segments) == 3 and segments[:2] == ['ccboard', 'display_names']:
         _traverse(doc, segments[:2])
     else:
         _traverse(doc, segments)
@@ -180,8 +192,28 @@ async def patch_guild_config(
         if not isinstance(node, dict):
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f'cannot traverse: {seg!r}')
         node = node.setdefault(seg, {})
-    node[segments[-1]] = resolved
+    if message_key and resolved is None:
+        node.pop(segments[-1], None)
+    else:
+        node[segments[-1]] = resolved
 
+    _validate_patch(doc_data, key, primary=slug_map[slug]['role'] == 'primary')
+    if message_key and resolved is None:
+        await repo.reset_message(guild_id, segments[1])
+    else:
+        await repo.update_guild_field(guild_id, key, resolved)
+    await bridge.invalidate_guild_cache(guild_id)
+    await bridge.trigger_reload('guild', guild_id)
+
+    return {'key': key, 'value': resolved}
+
+
+def _validate_patch(doc_data: dict, key: str, *, primary: bool) -> None:
+    if not primary:
+        if key == 'eggs' and doc_data['eggs'] is True:
+            raise HTTPException(status_code=422, detail='eggs require the primary guild')
+        if key.partition('.')[0] == 'starboard' and isinstance(doc_data['starboard'], dict) and doc_data['starboard'].get('enabled'):
+            raise HTTPException(status_code=422, detail='starboard requires the primary guild')
     try:
         GuildConfigDocument.model_validate(doc_data)
     except ValidationError as exc:
@@ -196,9 +228,3 @@ async def patch_guild_config(
         if any(error['loc'][:1] == ('ccboard',) for error in exc.errors()):
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='invalid ccboard configuration, check display_names, account_links, negative_threshold, migration_overrides, migration_exclusions and standalone_bot_posts') from exc
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='invalid guild configuration') from exc
-
-    await repo.update_guild_field(guild_id, key, resolved)
-    await bridge.invalidate_guild_cache(guild_id)
-    await bridge.trigger_reload('guild', guild_id)
-
-    return {'key': key, 'value': resolved}

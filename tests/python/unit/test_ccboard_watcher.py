@@ -493,9 +493,7 @@ def test_starboard_enabled_returns_false_when_config_disabled(monkeypatch):
     assert starboard_mod._starboard_enabled(12345) is False
 
 
-def test_starboard_enabled_returns_true_on_config_exception(monkeypatch):
-    """_starboard_enabled fails open - returns True when config.guild() raises so a
-    config error never silently suppresses starboard reactions"""
+def test_starboard_disabled_without_a_known_primary(monkeypatch):
     import importlib
     from unittest.mock import MagicMock
 
@@ -507,7 +505,7 @@ def test_starboard_enabled_returns_true_on_config_exception(monkeypatch):
     import nova_core.client.core as core_mod
 
     monkeypatch.setattr(core_mod, 'config', mock_config)
-    assert starboard_mod._starboard_enabled(12345) is True
+    assert starboard_mod._starboard_enabled(12345) is False
 
 
 @pytest.mark.parametrize(('channel', 'target'), [(channel_id, message_id), (ccboard_channel_id, message_id + 1)])

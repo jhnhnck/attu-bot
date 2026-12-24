@@ -89,7 +89,7 @@ Add read-only `guild permissions [--json]` to nova-admin for any selected, autho
 
 **Exit** Demonstrate a failed permission preview blocks activation and a corrected preview passes. In two guilds with overlapping users, save, reload and restart with opposite settings. Show the expected command trees, no duplicate globals and rejection of stale callbacks. Feed a unique excluded message through every path above, including a quoted reply from an allowed channel. Assert no new stored copy, attachment fetch, transcript or public output. Existing rows remain unchanged. Confirm a permitted Attu message still works.
 
-## 2. Community features and appearance (not started)
+## 2. Community features and appearance (in progress)
 
 Depends on 1. Reuse CCBoard and moderation handlers. Hide Playground egg commands and gate callbacks, listeners and jobs. Defer gameplay and cross-server egg migration to the backlog. Disable Playground legacy Starboard. Configure board channel, weights, threshold, bonus, points label, linked accounts and display names independently. Preserve bot-authored post IDs on edits. Restrict moderation logs and admin-only debug and maintenance actions.
 

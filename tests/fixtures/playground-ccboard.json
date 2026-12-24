@@ -1,0 +1,20 @@
+{
+  "enabled": false,
+  "channel_id": "1584738216203002066",
+  "emojis": {
+    "⭐": 5,
+    "<:mythical_egg:1487504167898452039>": 5,
+    "<:legendary_egg:1487504166988284095>": 4,
+    "<:rare_egg:1487504166124261449>": 3,
+    "<:uncommon_egg:1487504165012766740>": 2,
+    "<:common_egg:1487504164119380170>": 1,
+    "🥚": 1
+  },
+  "threshold": 6,
+  "super_bonus": 1,
+  "negative_threshold": null,
+  "positive_color": "#f3c430",
+  "points_label": "<:common_egg:1487504164119380170>",
+  "account_links": {},
+  "display_names": {}
+}

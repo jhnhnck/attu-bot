@@ -9,15 +9,15 @@ import time
 
 import anyio
 import structlog
-from discord import ApplicationContext, Member, Message, RawBulkMessageDeleteEvent, RawMessageDeleteEvent, RawMessageUpdateEvent
+from discord import AllowedMentions, ApplicationContext, Member, Message, RawBulkMessageDeleteEvent, RawMessageDeleteEvent, RawMessageUpdateEvent
 from discord.errors import CheckFailure
 from discord.ext.commands import MissingPermissions
 
 import attu_logging
 from nova_core.client import intake, retention
 from nova_core.client.core import bot, config
-from nova_core.client.embeds import ui_emoji
 from nova_core.client.menus import menus
+from nova_core.client.personality import render
 from nova_core.client.util import event_log_context, is_current_command, shift_hue
 from nova_core.config import UnauthorizedGuild
 
@@ -101,6 +101,20 @@ async def _restore_wiki_views():
         logger.warning(f'wiki view restore failed: {err}')
 
 
+async def _sync_host_emojis() -> None:
+    from nova_core.eggs.emojis import sync_host
+
+    host = config.emoji_host()
+    guild = bot.get_guild(host) if host else None
+    if guild is None:
+        logger.warning('configured emoji host unavailable')
+        return
+    try:
+        await sync_host(guild)
+    except Exception:
+        logger.exception('emoji sync failed at startup')
+
+
 async def _do_ready_init():  # ruff: ignore[too-many-statements] - ready init has inherently many sequential steps
     """inner ready path; extracted from on_ready() for testability."""
     try:
@@ -157,6 +171,9 @@ async def _do_ready_init():  # ruff: ignore[too-many-statements] - ready init ha
         await _shutdown(exit_code=0)
         return
 
+    if config.bot.emoji_guild_id:
+        await _sync_host_emojis()
+
     await _restore_wiki_views()
 
     # start task scheduler
@@ -211,21 +228,16 @@ async def on_connect():
 async def on_application_command_error(ctx: ApplicationContext, error: Exception):
     logger.error('error sent to on_application_command_error', exc_info=error, command=ctx.command.name)
 
-    if isinstance(error, CheckFailure) and not is_current_command(ctx):
+    if not ctx.guild or ctx.guild.id not in config.valid_guilds:
         await ctx.respond('that command is unavailable here', ephemeral=True)
-    elif isinstance(error, CheckFailure | UnauthorizedGuild):
-        if ctx.guild.id in config.authorized_guilds:
-            await ctx.respond("You're not my real dad!")
-        else:
-            # catch all for if bot gets added to another discord guild
-            await ctx.respond(f'This feature requires {config.bot.name} Premium')
-
-    elif isinstance(error, MissingPermissions):
-        await ctx.respond(f'Nice try! {ui_emoji("rockball")}')
-
+        return
+    if isinstance(error, CheckFailure) and not is_current_command(ctx):
+        await ctx.respond(render(ctx.guild.id, 'unavailable'), ephemeral=True)
+    elif isinstance(error, CheckFailure | UnauthorizedGuild | MissingPermissions):
+        await ctx.respond(render(ctx.guild.id, 'denied'), ephemeral=True)
     else:
         if ctx.command.name != 'force_error':
-            await ctx.respond(f'Something broke on my end! {ui_emoji("rockball_player")}')
+            await ctx.respond(render(ctx.guild.id, 'failure'), ephemeral=True)
 
         if hasattr(ctx.response, 'jump_url'):
             link = ctx.response.jump_url
@@ -285,9 +297,9 @@ async def on_message(message: Message):
 
         if message.channel.id == activity_channel and message.content.startswith(f'[{config.wiki.user.split("@")[0]}]'):
             if 'blocked' in message.content or 'registered' in message.content:
-                await message.add_reaction(ui_emoji('tieteran_wave'))
+                await message.add_reaction(render(message.guild.id, 'wave'))
             else:
-                await message.add_reaction('💖')
+                await message.add_reaction(render(message.guild.id, 'heart'))
 
 
 @bot.listen()
@@ -370,7 +382,7 @@ async def on_member_join(member: Member):
             if channel is None:
                 logger.warning(f'general channel {channel_id} not found in guild {member.guild.id}')
                 return
-            await channel.send(config.bot.welcome_message.format(mention=member.mention))
+            await channel.send(render(member.guild.id, 'welcome', user=member.mention), allowed_mentions=AllowedMentions(users=[member], roles=False, everyone=False))
 
         await send_welcome()
 

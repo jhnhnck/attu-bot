@@ -8,12 +8,14 @@ from typing import Literal
 import discord
 import structlog
 
+from attu_models.personalities import templates
 from nova_core.ccboard.builder import format_board_user
 from nova_core.ccboard.delivery import deliver, edit_post
 from nova_core.ccboard.documents import BoardEntryDocument, credited_author
 from nova_core.ccboard.repositories import EntryRepository
 from nova_core.client import intake
 from nova_core.client.core import config
+from nova_core.client.personality import render
 from nova_core.client.util import theme_color
 from nova_core.config import GuildCCBoard, UnauthorizedGuild
 from nova_core.tasks.base import BaseTask
@@ -58,16 +60,15 @@ def _lowest_positive_emoji(cfg: GuildCCBoard) -> str | None:
     return min(positives, key=lambda kv: kv[1])[0]
 
 
-def _sweep_message(streak: int, user_id: int, display_names: dict[str, str] | None = None) -> str | None:
+def _sweep_message(streak: int, user_id: int, display_names: dict[str, str] | None = None, *, guild_id: int | None = None) -> str | None:
     """return the sweep announcement description for the given streak, or None."""
     mention = format_board_user(user_id, display_names)
-    if streak == 3:
-        return f'**{mention} sweaps!**'
-    if streak == 5:
-        return f'**{mention} sweaps more!**'
-    if streak == 11:
-        return f'**{mention} sweaps even more!**'
-    return None
+    if streak not in _SWEEP_COUNTS:
+        return None
+    key = f'streak{streak}'
+    if guild_id is None:
+        return templates('attu', {})[key].format(user=mention)
+    return render(guild_id, key, user=mention)
 
 
 # --- task ---
@@ -207,6 +208,10 @@ class ManagerTask(BaseTask):
             if entry.reply_created:
                 logger.debug(f'ccboard manager: skipping repeat reply for uneditable post {entry.starboard_message_id}')
                 return None
+            # a permission loss on our own post must never change its permalink
+            old_post = await channel.fetch_message(entry.starboard_message_id)
+            if old_post.author.id == bot.user.id:
+                raise
             logger.warning(f'ccboard manager: cannot edit post {entry.starboard_message_id}, sending reply')
             try:
                 try:
@@ -281,7 +286,7 @@ class ManagerTask(BaseTask):
                 streak += 1
             if streak not in _SWEEP_COUNTS:
                 return
-            description = _sweep_message(streak, credited, cfg.display_names)
+            description = _sweep_message(streak, credited, cfg.display_names, guild_id=entry.guild_id)
             if description is None:
                 return
             embed = discord.Embed(color=theme_color(), description=description)

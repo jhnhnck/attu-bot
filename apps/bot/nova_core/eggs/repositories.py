@@ -68,9 +68,9 @@ class EggRepository:
             {'$set': {'message_id': message_id}},
         )
 
-    async def count_hatched(self) -> int:
-        """return total count of hatched eggs across all guilds."""
-        return await self.db[self.COLLECTION].count_documents({'hatched': True})
+    async def count_hatched(self, guild_id: int | None = None) -> int:
+        query = {'hatched': True} if guild_id is None else {'hatched': True, 'guild_id': guild_id}
+        return await self.db[self.COLLECTION].count_documents(query)
 
     async def get_user_egg_stats(self, guild_id: int, user_id: int) -> 'tuple[int, int, dict[str, int]]':
         """return (total_collected, total_hatched, unique_results_per_rarity) in one query.

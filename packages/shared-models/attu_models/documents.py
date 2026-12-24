@@ -5,6 +5,8 @@ from typing import Annotated, Literal, NotRequired, TypedDict
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, TypeAdapter, field_validator, with_config
 
+from attu_models.personalities import Messages, Profile
+
 
 _SnowflakeString = Annotated[str, Field(strict=True, pattern=r'^[1-9][0-9]{0,19}$')]
 
@@ -76,6 +78,11 @@ class GuildConfigDocument(BaseModel):
     starboard: dict = {}
     ccboard: dict = {}
     features: dict = {}
+    profile: Profile | None = None
+    messages: Messages = Field(default_factory=dict)
+    eggs: StrictBool | None = None
+    rotate_icon: StrictBool | None = None
+    rotate_logo_emoji: StrictBool | None = None
     intake: MessageIntake | None = None
     year_lookup: StrictBool | None = None
     retention: Literal['indefinite', '30/90'] = 'indefinite'

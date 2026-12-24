@@ -33,6 +33,7 @@ user = "WikiBot@WikiBot"
 endpoint = "https://example.org"
 
 [bot]
+emoji_guild_id = 0 # set the authorized emoji host explicitly, zero retains the secondary guild
 name = "AttuBot"
 welcome_message = "welcome to the archipelago {mention}"
 

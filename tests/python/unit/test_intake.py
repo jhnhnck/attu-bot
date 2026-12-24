@@ -134,3 +134,11 @@ async def test_no_year_links_skips_lookup(guild, monkeypatch):
     monkeypatch.setattr(nova_year.Year, 'all_for_guild', lookup)
     await nova_year.job_construct_year_links(guild.id)
     lookup.assert_not_awaited()
+
+
+def test_log_channel_is_never_a_public_board_source(guild, public_channels):
+    guild.channels.logs = 333
+    guild.ccboard.enabled = True
+    assert intake.public_source(guild.id, 444)
+    assert not intake.public_source(guild.id, 333)
+    assert not intake.allows_snapshot(guild.id, MagicMock(guild_id=guild.id, channel_id=333, public=True))

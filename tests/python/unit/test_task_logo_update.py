@@ -672,3 +672,32 @@ class TestSingleton:
         assert task.interval.total_seconds() == 600
         assert task.run_immediately is False
         assert task.run_once is False
+
+
+async def test_shared_avatar_guild_scoped_roles(guild_pair, monkeypatch):
+    from nova_core.client.core import config
+
+    first, second = guild_pair
+    first.epoch.paused = True
+    first.roles.bot_color, second.roles.bot_color = 101, 202
+    second.rotate_icon = second.rotate_logo_emoji = False
+    monkeypatch.setattr(config, 'theme', _make_theme())
+    bot = _make_bot()
+    guilds = {key: _make_bot().get_guild(key) for key in (111, 222)}
+    for key, guild in guilds.items():
+        guild.id = key
+        guild.get_role.return_value = AsyncMock()
+    bot.get_guild.side_effect = guilds.get
+    with patch('nova_core.tasks.logo_update.bot', bot), patch('nova_core.tasks.logo_update.generate_png', AsyncMock(return_value=b'image')):
+        await _make_task().run()
+    bot.user.edit.assert_awaited_once()
+    guilds[111].edit.assert_awaited_once()
+    guilds[111].create_custom_emoji.assert_awaited_once()
+    guilds[222].edit.assert_not_called()
+    guilds[222].create_custom_emoji.assert_not_called()
+    guilds[111].get_role.assert_called_once_with(101)
+    guilds[222].get_role.assert_called_once_with(202)
+    edits = [guild.get_role.return_value.edit for guild in guilds.values()]
+    for edit in edits:
+        edit.assert_awaited_once()
+    assert edits[0].await_args == edits[1].await_args
