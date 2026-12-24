@@ -6,6 +6,7 @@ import hashlib
 import json
 import time
 from asyncio import sleep
+from collections import deque
 from typing import Literal
 from uuid import uuid4
 
@@ -25,7 +26,8 @@ from nova_core.starboard.documents import StarredMessageDocument
 
 logger = structlog.stdlib.get_logger(__name__)
 Operation = Literal['convert', 'linked']
-_INTERVAL = {'convert': 0.05, 'linked': 0.5}
+# reserve capacity for interactive traffic across all guilds
+_edit_starts: deque[float] = deque(maxlen=10)
 _LEASE_SECONDS = 120
 
 
@@ -98,6 +100,30 @@ async def _convert_one(guild: GuildConfig, row: StarredMessageDocument, progress
     return stats
 
 
+async def _wait_for_capacity() -> None:
+    # pycord handles route resets and global retries. only bound maintenance starts here
+    while len(_edit_starts) == _edit_starts.maxlen:
+        delay = _edit_starts[0] + 1 - time.monotonic()
+        if delay <= 0:
+            break
+        await sleep(delay)
+    _edit_starts.append(time.monotonic())
+
+
+async def _linked_edit(guild: GuildConfig, progress: Progress, original: int, post: int) -> str:
+    await _wait_for_capacity()
+    migration._check_board_settings(guild)
+    edit = asyncio.create_task(_edit_one(guild, original, post))
+    try:
+        while not (await asyncio.wait({edit}, timeout=_LEASE_SECONDS / 3))[0]:
+            await _save(guild.id, progress)
+        return edit.result()
+    finally:
+        if not edit.done():
+            edit.cancel()
+            await asyncio.gather(edit, return_exceptions=True)
+
+
 async def _edit_one(guild: GuildConfig, original: int, post: int) -> str:
     cfg = guild.ccboard
     async with get_lock(original):
@@ -120,12 +146,13 @@ async def _edit_one(guild: GuildConfig, original: int, post: int) -> str:
 
 async def _process(guild: GuildConfig, progress: Progress, rows: list[StarredMessageDocument], targets: list) -> None:
     for index in range(progress.completed, progress.total):
-        await sleep(_INTERVAL[progress.operation])
+        if progress.operation == 'convert':
+            await sleep(0.05)
         migration._check_board_settings(guild)
         if progress.operation == 'convert':
             stats = await _convert_one(guild, rows[index], progress)
         else:
-            outcome = await _edit_one(guild, *targets[index])
+            outcome = await _linked_edit(guild, progress, *targets[index])
             stats = progress.stats.copy()
             stats[outcome] += 1
             if outcome != 'edited':
