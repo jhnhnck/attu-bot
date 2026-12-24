@@ -44,6 +44,8 @@ def _direct_links(links: dict[str, str]) -> dict[str, str]:
     return links
 
 
+BoardDisplayNames = dict[_SnowflakeString, Annotated[str, Field(strict=True, min_length=1, max_length=80, pattern=r'^[^\r\n]*\S[^\r\n]*$')]]
+_board_display_names = TypeAdapter(BoardDisplayNames)
 AccountLinks = Annotated[dict[_SnowflakeString, _SnowflakeString], AfterValidator(_direct_links)]
 _account_links = TypeAdapter(AccountLinks)
 BoardExclusions = dict[_SnowflakeString, _SnowflakeString | None]
@@ -73,6 +75,8 @@ class GuildConfigDocument(BaseModel):
     def validate_ccboard(cls, value: dict) -> dict:
         if 'migration_overrides' in value:
             _board_overrides.validate_python(value['migration_overrides'])
+        if 'display_names' in value:
+            _board_display_names.validate_python(value['display_names'])
         if 'account_links' in value:
             _account_links.validate_python(value['account_links'])
         if 'negative_threshold' in value:

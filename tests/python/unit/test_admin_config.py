@@ -365,3 +365,25 @@ def test_save_migration_overrides(client, sample_doc, mock_bridge):
     repo.update_guild_field.assert_awaited_once_with(111, 'ccboard.migration_overrides', changes)
     mock_bridge.invalidate_guild_cache.assert_awaited_once_with(111)
     mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)
+
+
+@pytest.mark.parametrize('names', [{'abc': 'User'}, {'123': 123}, {'123': ''}, {'123': '  '}, {'123': 'a\nb'}, {'123': 'x' * 81}, None])
+def test_invalid_ccboard_display_names(client, sample_doc, mock_bridge, names):
+    repo = _make_repo_mock(sample_doc)
+    with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo):
+        response = client.patch('/api/admin/guilds/test-guild/config/ccboard.display_names', json={'value': names}, headers=auth)
+    assert response.status_code == 422
+    assert 'display_names' in response.text
+    repo.update_guild_field.assert_not_awaited()
+    mock_bridge.trigger_reload.assert_not_awaited()
+
+
+def test_ccboard_display_name_patch(client, sample_doc, mock_bridge):
+    repo = _make_repo_mock(sample_doc)
+    key = 'ccboard.display_names.9007199254740993'
+    with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo):
+        response = client.patch(f'/api/admin/guilds/test-guild/config/{key}', json={'value': 'Old Name'}, headers=auth)
+    assert response.status_code == 200
+    repo.update_guild_field.assert_awaited_once_with(111, key, 'Old Name')
+    mock_bridge.invalidate_guild_cache.assert_awaited_once_with(111)
+    mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)

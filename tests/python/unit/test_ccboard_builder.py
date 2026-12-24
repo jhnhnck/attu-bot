@@ -330,3 +330,19 @@ def test_forwarded_legacy_reference_never_displays_a_reply():
     (embed,) = build_embeds(entry, make_config())
     assert embed.description == 'forwarded text'
     assert embed.to_dict()['footer']['text'] == 'forwarded message'
+
+
+def test_display_names_use_posting_ids_without_changing_snapshots_or_credit():
+    snapshot = make_msg(auth_name='Deleted User', reply_to=reply_message_id, text='response')
+    target = make_msg(msg_id=reply_message_id, auth_id=reply_author_id, auth_name='Deleted User', text='request')
+    entry = make_entry(snapshot=snapshot, reply_snapshot=target)
+    before = entry.model_dump()
+    config = make_config(
+        account_links={str(author_id): '999'},
+        display_names={str(author_id): 'Original_', str(reply_author_id): 'Reply', '999': 'Primary'},
+    )
+    context, main = build_embeds(entry, config)
+    assert main.to_dict()['author'] == {'name': 'Original_', 'url': jump_url}
+    assert context.to_dict()['author'] == {'name': 'replying to Reply', 'url': reply_jump_url}
+    assert entry.model_dump() == before
+    assert build_embeds(entry, make_config())[1].author.name == 'Deleted User'

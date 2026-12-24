@@ -348,3 +348,33 @@ class TestCCBoardStarsRecheck:
 
         mock_sb.assert_called_once()
         assert "isn't ready yet" in ctx._responses[0]['args'][0]
+
+
+@pytest.mark.parametrize('command', ['stars_most_stars', 'stars_most_starred', 'stars_most_given'])
+async def test_ccboard_display_names_on_leaderboards(cc_repos, mock_ctx_factory, command):
+    from nova_core.commands import stars
+
+    cfg = cc_repos['cfg'].ccboard
+    cfg.account_links = {str(author_a): str(author_b)}
+    cfg.display_names = {str(author_a): 'Alternate', str(author_b): 'Primary_Name'}
+    await cc_repos['entry'].upsert(_entry(msg_id_a, reactor_a if command == 'stars_most_given' else author_a))
+    await cc_repos['reaction'].upsert_active(
+        ReactionDocument(
+            message_id=msg_id_a,
+            user_id=author_a,
+            guild_id=test_guild,
+            author_id=reactor_a,
+            emoji_str='⭐',
+            is_super=False,
+            point_value=1,
+            reacted_at=1704067200,
+            removed=False,
+            source_message_id=msg_id_a,
+            source_channel_id=msg_channel,
+        )
+    )
+    ctx = mock_ctx_factory(guild_id=test_guild)
+    await getattr(stars, command)(ctx)
+    description = ctx._responses[0]['kwargs']['embed'].description
+    assert r'Primary\_Name' in description
+    assert 'Alternate' not in description

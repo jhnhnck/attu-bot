@@ -38,6 +38,7 @@ per-guild in mongodb under `ccboard`:
 | `channel_id` | `int` | id of the ccboard channel |
 | `emojis` | `dict[str, int]` | emoji → signed integer point value (e.g. `{'⭐': 1, '💀': -1}`) |
 | `super_bonus` | `int` | extra magnitude for a super reaction (default 1). positive weights gain one, negative weights lose one and zero stays zero |
+| `display_names` | JSON object | Discord user ID strings mapped to display names for this guild. defaults to `{}` |
 | `account_links` | JSON object | alternate or previous account ID strings mapped directly to current primary account ID strings. defaults to `{}` |
 | `standalone_bot_posts` | list of strings | reviewed bot original IDs that should never credit a reply target during conversion or first tracking. defaults to `[]` |
 | `migration_overrides` | JSON object | conversion-only corrections keyed by legacy message ID strings. defaults to `{}` |
@@ -54,6 +55,21 @@ only emojis listed in `emojis` are tracked. any other reaction is silently ignor
 the admin API saves guild settings and requests a bot reload. verify both switches after each change.
 
 ---
+
+## display names for deleted users
+
+set a name by the exact Discord user ID. use a single line of 1 to 80 characters with at least one non-whitespace character. the bot uses the configured name wherever that ID appears, even if the account is still active. it never guesses identities from names.
+
+```text
+config set ccboard.display_names.111111111111111111 "Former Member"
+config get ccboard.display_names
+```
+
+a single-ID edit preserves the other names. to remove a name, read the map and replace it without that ID. `config set ccboard.display_names {}` clears all names for this guild.
+
+- post and reply headers use the original posting account. unmapped accounts retain the name saved in the message snapshot
+- leaderboards and new streak announcements use the primary account after account linking. unmapped accounts retain their mentions
+- display names leave snapshots, votes, credit and account links unchanged. wait for any active maintenance job to finish before changing settings. use `ccboard regen --linked-only` to refresh existing board posts after a change
 
 ## linked accounts
 

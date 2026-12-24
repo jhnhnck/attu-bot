@@ -540,3 +540,18 @@ async def test_linked_sweep_mentions_primary_and_keeps_posting_author():
         await ManagerTask()._announce_sweep(entry, cfg, channel)
     assert '<@999>' in channel.send.await_args.kwargs['embed'].description
     assert entry.snapshot.author.id == author_id
+
+
+@pytest.mark.asyncio
+async def test_sweep_uses_escaped_display_name_of_primary():
+    entry = _make_entry()
+    cfg = _make_cfg(account_links={str(author_id): '999'}, display_names={str(author_id): 'Alternate', '999': 'Old_Name @everyone'})
+    repo = _patched_repo()
+    repo.recent_authors.return_value = [author_id, 999, author_id]
+    channel = _patched_channel()
+    with patch('nova_core.ccboard.manager._get_entry_repo', return_value=repo):
+        await ManagerTask()._announce_sweep(entry, cfg, channel)
+    description = channel.send.await_args.kwargs['embed'].description
+    assert r'Old\_Name' in description
+    assert '@everyone' not in description
+    assert 'Alternate' not in description

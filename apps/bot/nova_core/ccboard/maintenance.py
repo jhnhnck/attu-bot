@@ -200,10 +200,9 @@ async def _prepare(guild: GuildConfig, operation: Operation, *, resume: bool) ->
     stored = await _repo().load(guild.id)
     previous = Progress.model_validate(stored) if stored else None
     _check_previous(previous, operation, resume=resume)
-    settings = guild.ccboard.model_dump(mode='json')
-    if not settings['migration_overrides']:
-        # preserve checkpoints created before conversion overrides existed
-        del settings['migration_overrides']
+    # preserve checkpoints created before these optional maps existed
+    omitted = {key for key in ('migration_overrides', 'display_names') if not getattr(guild.ccboard, key)}
+    settings = guild.ccboard.model_dump(mode='json', exclude=omitted)
     fingerprint = hashlib.sha256(json.dumps([guild.starboard.model_dump(mode='json'), settings], sort_keys=True).encode())
     rows = []
     targets = []

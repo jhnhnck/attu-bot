@@ -14,7 +14,7 @@ import structlog
 import tomlkit
 from pydantic import BaseModel, Field, PrivateAttr, ValidationError, model_validator
 
-from attu_models.documents import AccountLinks, BoardExclusions, BoardOverrides, NegativeThreshold, StandaloneBotPosts
+from attu_models.documents import AccountLinks, BoardDisplayNames, BoardExclusions, BoardOverrides, NegativeThreshold, StandaloneBotPosts
 from nova_core import __config_version__, __schema__
 from nova_core.database.repositories import ConfigRepository
 
@@ -177,6 +177,7 @@ class GuildCCBoard(BaseModel):
     slash commands so the new /stars and /fix ccboard commands take effect.
     """
 
+    display_names: BoardDisplayNames = Field(default_factory=dict)
     account_links: AccountLinks = Field(default_factory=dict)
     standalone_bot_posts: StandaloneBotPosts = Field(default_factory=list)
     migration_overrides: BoardOverrides = Field(default_factory=dict)

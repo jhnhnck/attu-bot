@@ -49,6 +49,14 @@ class _State:
 # --- helpers ---
 
 
+def format_board_user(user_id: int, display_names: dict[str, str] | None) -> str:
+    """render a configured name as plain text in a leaderboard or streak description."""
+    name = display_names.get(str(user_id)) if display_names else None
+    if name is None:
+        return f'<@{user_id}>'
+    return discord.utils.escape_mentions(discord.utils.escape_markdown(name, ignore_links=False))
+
+
 def build_content(entry: BoardEntryDocument, config: GuildCCBoard) -> str:
     """bold the score and its label while keeping the message link separate."""
     jump_url = format_message_link(entry.guild_id, entry.channel_id, entry.message_id)
@@ -96,7 +104,8 @@ def rule_base(entry: BoardEntryDocument, config: GuildCCBoard, state: _State) ->
     state.color = _parse_color(color_hex)
 
     main = discord.Embed(color=state.color)
-    main.set_author(name=snapshot.author.name, url=state.jump_url)
+    name = config.display_names.get(str(snapshot.author.id), snapshot.author.name)
+    main.set_author(name=name, url=state.jump_url)
     main.timestamp = datetime.fromtimestamp(snapshot.created_at, tz=UTC)
     state.main_embed = main
     return state
@@ -109,7 +118,8 @@ def rule_reply_context(entry: BoardEntryDocument, config: GuildCCBoard, state: _
         return state
 
     reply = discord.Embed(color=_REPLY_COLOR)
-    reply.set_author(name=f'replying to {ref_doc.author.name}', url=_jump_url(ref_doc))
+    name = config.display_names.get(str(ref_doc.author.id), ref_doc.author.name)
+    reply.set_author(name=f'replying to {name}', url=_jump_url(ref_doc))
     if ref_doc.content.text:
         reply.description = ref_doc.content.text
     elif ref_doc.content.poll_text:

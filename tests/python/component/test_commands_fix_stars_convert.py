@@ -626,6 +626,10 @@ async def test_linked_only_resumes_without_publishing(convert_repos, monkeypatch
     assert (status['completed'], status['total']) == (1, 4)
     assert edit.await_args_list[0].kwargs['content'].startswith('**1 stars** | ')
     assert edit.await_args_list[0].kwargs['embeds']
+    cfg.ccboard.display_names = {'123': 'Edited'}
+    with pytest.raises(migration.ConversionBlockedError, match='source changed'):
+        await maintenance.start(test_guild, 'linked', resume=True, background=False)
+    cfg.ccboard.display_names = {}
     await convert_repos['entry'].set_starboard_message(msg_id + 3, None)
     result = await maintenance.start(test_guild, 'linked', resume=True, background=False)
     assert result['stats'] == {'edited': 1, 'missing': 1, 'forbidden': 1, 'changed': 1, 'excluded': 0}

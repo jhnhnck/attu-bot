@@ -309,8 +309,10 @@ async def stars_recheck(ctx: ApplicationContext, message_link: str):  # noqa: PL
     await ctx.respond(_build_recheck_response(doc_before, doc_after, guild_config.starboard, ctx.guild.id, message_id))
 
 
-async def _leaderboard_embed(ctx: ApplicationContext, rows: list[dict], value_key: str, value_label: str, title: str) -> None:
+async def _leaderboard_embed(ctx: ApplicationContext, rows: list[dict], value_key: str, value_label: str, title: str, *, display_names: dict[str, str] | None = None) -> None:
     """build and send a numbered leaderboard embed."""
+    from nova_core.ccboard.builder import format_board_user
+
     if not rows:
         await ctx.respond(f'no data yet for {title.lower()} {ui_emoji("rockball_player")}', ephemeral=True)
         return
@@ -319,7 +321,7 @@ async def _leaderboard_embed(ctx: ApplicationContext, rows: list[dict], value_ke
     for i, row in enumerate(rows[:_PAGE_SIZE], start=1):
         user_id = row['_id']
         value = row[value_key]
-        lines.append(f'**{i}.** <@{user_id}> - **{value}** {value_label}')
+        lines.append(f'**{i}.** {format_board_user(user_id, display_names)} - **{value}** {value_label}')
 
     embed = discord.Embed(title=title, description='\n'.join(lines), color=theme_color())
     await ctx.respond(embed=embed)
@@ -341,7 +343,7 @@ async def stars_most_stars(ctx: ApplicationContext):
             await ctx.respond("the ccboard isn't ready yet", ephemeral=True)
             return
         rows = await entry_repo.leaderboard_most_stars(guild_id, limit=_PAGE_SIZE, cfg=guild_config.ccboard)
-        await _leaderboard_embed(ctx, rows, 'total_stars', f'{guild_config.ccboard.points_label} received', 'Most Points Received')
+        await _leaderboard_embed(ctx, rows, 'total_stars', f'{guild_config.ccboard.points_label} received', 'Most Points Received', display_names=guild_config.ccboard.display_names)
         return
 
     try:
@@ -369,7 +371,7 @@ async def stars_most_starred(ctx: ApplicationContext):
             await ctx.respond("the ccboard isn't ready yet", ephemeral=True)
             return
         rows = await entry_repo.leaderboard_most_starred(guild_id, limit=_PAGE_SIZE, cfg=guild_config.ccboard)
-        await _leaderboard_embed(ctx, rows, 'starred_messages', 'messages starred', 'Most Messages Starred')
+        await _leaderboard_embed(ctx, rows, 'starred_messages', 'messages starred', 'Most Messages Starred', display_names=guild_config.ccboard.display_names)
         return
 
     try:
@@ -397,7 +399,7 @@ async def stars_most_given(ctx: ApplicationContext):
             await ctx.respond("the ccboard isn't ready yet", ephemeral=True)
             return
         rows = await reaction_repo.leaderboard_most_given(guild_id, limit=_PAGE_SIZE, cfg=guild_config.ccboard)
-        await _leaderboard_embed(ctx, rows, 'total_given', 'stars given', 'Most Stars Given')
+        await _leaderboard_embed(ctx, rows, 'total_given', 'stars given', 'Most Stars Given', display_names=guild_config.ccboard.display_names)
         return
 
     try:

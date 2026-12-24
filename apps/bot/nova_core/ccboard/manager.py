@@ -7,7 +7,7 @@ from datetime import timedelta
 import discord
 import structlog
 
-from nova_core.ccboard.builder import build_content, build_embeds
+from nova_core.ccboard.builder import build_content, build_embeds, format_board_user
 from nova_core.ccboard.documents import BoardEntryDocument, credited_author
 from nova_core.ccboard.repositories import EntryRepository
 from nova_core.client.core import config
@@ -55,9 +55,9 @@ def _lowest_positive_emoji(cfg: GuildCCBoard) -> str | None:
     return min(positives, key=lambda kv: kv[1])[0]
 
 
-def _sweep_message(streak: int, user_id: int) -> str | None:
+def _sweep_message(streak: int, user_id: int, display_names: dict[str, str] | None = None) -> str | None:
     """return the sweep announcement description for the given streak, or None."""
-    mention = f'<@{user_id}>'
+    mention = format_board_user(user_id, display_names)
     if streak == 3:
         return f'**{mention} sweaps!**'
     if streak == 5:
@@ -278,7 +278,7 @@ class ManagerTask(BaseTask):
                 streak += 1
             if streak not in _SWEEP_COUNTS:
                 return
-            description = _sweep_message(streak, credited)
+            description = _sweep_message(streak, credited, cfg.display_names)
             if description is None:
                 return
             embed = discord.Embed(color=theme_color(), description=description)

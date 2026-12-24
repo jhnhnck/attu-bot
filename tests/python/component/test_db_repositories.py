@@ -928,6 +928,7 @@ async def test_board_settings_survive_guild_reload(db, monkeypatch):
     guild = _make_guild_config()
     guild.ccboard.migration_overrides = {'9007199254740998': {'expected_post_id': None, 'reply_to': None, 'votes': {'9007199254740999': {'emoji': '⭐'}}}}
     guild.ccboard.negative_threshold = -6
+    guild.ccboard.display_names = {'9007199254740993': 'Old Name'}
     guild.ccboard.account_links = {'9007199254740993': '9007199254740995'}
     guild.ccboard.standalone_bot_posts = ['9007199254740999']
     guild.ccboard.migration_exclusions = {'9007199254740993': '9007199254740995', '9007199254740997': None}
@@ -939,5 +940,9 @@ async def test_board_settings_survive_guild_reload(db, monkeypatch):
     assert config.guilds[guild.id].ccboard.migration_exclusions == guild.ccboard.migration_exclusions
     assert config.guilds[guild.id].ccboard.migration_overrides == guild.ccboard.migration_overrides
     assert config.guilds[guild.id].ccboard.negative_threshold == -6
+    assert config.guilds[guild.id].ccboard.display_names == {'9007199254740993': 'Old Name'}
+    await repo.update_guild_field(guild.id, 'ccboard.display_names.9007199254740995', 'New Name')
+    assert await config.load_guild(guild.id)
+    assert config.guilds[guild.id].ccboard.display_names == {'9007199254740993': 'Old Name', '9007199254740995': 'New Name'}
     assert config.guilds[guild.id].ccboard.primary_account(9007199254740993) == 9007199254740995
     assert config.guilds[guild.id].ccboard.standalone_bot_posts == ['9007199254740999']

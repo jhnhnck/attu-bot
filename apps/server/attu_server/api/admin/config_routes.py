@@ -120,7 +120,11 @@ async def patch_guild_config(
     segments = key.split('.')
     terminal = segments[-1]
 
-    _traverse(doc, segments)
+    # the first per-user edit can precede the display_names map in stored guilds
+    if len(segments) == 3 and segments[:2] == ['ccboard', 'display_names']:
+        _traverse(doc, segments[:2])
+    else:
+        _traverse(doc, segments)
 
     resolved: Any = await _resolve_snowflake(terminal, body.value, guild_id, bridge)
 
@@ -138,12 +142,14 @@ async def patch_guild_config(
     except ValidationError as exc:
         if key.startswith('ccboard.migration_overrides'):
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='invalid ccboard.migration_overrides, use string IDs, expected_post_id and a correction or a direct merge') from exc
+        if key.startswith('ccboard.display_names'):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='ccboard.display_names must map user ID strings to nonblank single-line names up to 80 characters') from exc
         if key.startswith('ccboard.account_links'):
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='ccboard.account_links must map alternate ID strings directly to primary ID strings without chains or self-links') from exc
         if key == 'ccboard.negative_threshold':
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='ccboard.negative_threshold must be a negative integer or null') from exc
         if any(error['loc'][:1] == ('ccboard',) for error in exc.errors()):
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='invalid ccboard configuration, expected migration_exclusions to map original ID strings to post ID strings or null and standalone_bot_posts to contain a list of original ID strings') from exc
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='invalid ccboard configuration, check display_names, account_links, negative_threshold, migration_overrides, migration_exclusions and standalone_bot_posts') from exc
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='invalid guild configuration') from exc
 
     await repo.update_guild_field(guild_id, key, resolved)
