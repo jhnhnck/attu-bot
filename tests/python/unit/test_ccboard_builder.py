@@ -4,7 +4,7 @@
 from unittest.mock import patch
 
 from attu_models import MessageAuthor, MessageContent, MessageDocument, MessageRefs
-from nova_core.ccboard.builder import build_embeds
+from nova_core.ccboard.builder import build_content, build_embeds
 from nova_core.ccboard.documents import BoardEntryDocument
 from nova_core.config import GuildCCBoard
 
@@ -100,6 +100,12 @@ def make_config(**overrides) -> GuildCCBoard:
 
 
 # --- tests ---
+
+
+def test_post_content_bolds_score_and_label_without_formatting_jump_url():
+    entry = make_entry(net_points=5)
+    assert build_content(entry, make_config(points_label='points')) == f'**5 points** | {jump_url}'
+    assert build_content(entry, make_config(points_label='<:cc:123>')) == f'**5 <:cc:123>** | {jump_url}'
 
 
 def test_text_only_message_uses_positive_color():

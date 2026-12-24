@@ -7,11 +7,11 @@ from datetime import timedelta
 import discord
 import structlog
 
-from nova_core.ccboard.builder import build_embeds
+from nova_core.ccboard.builder import build_content, build_embeds
 from nova_core.ccboard.documents import BoardEntryDocument, credited_author
 from nova_core.ccboard.repositories import EntryRepository
 from nova_core.client.core import config
-from nova_core.client.util import format_message_link, theme_color
+from nova_core.client.util import theme_color
 from nova_core.config import GuildCCBoard, UnauthorizedGuild
 from nova_core.tasks.base import BaseTask
 
@@ -156,13 +156,12 @@ class ManagerTask(BaseTask):
                     except Exception:
                         logger.exception(f'ccboard manager: mark_synced failed for message {entry.message_id}')
 
-    async def _sync_post(self, entry: BoardEntryDocument, cfg: GuildCCBoard) -> None:  # noqa: PLR0911, PLR0912, PLR0915 - branchy create/update/replace logic with multiple discord error cases
+    async def _sync_post(self, entry: BoardEntryDocument, cfg: GuildCCBoard) -> None:  # noqa: PLR0911, PLR0912 - branchy create/update/replace logic with multiple discord error cases
         """create or edit the discord post for one settled entry."""
         from nova_core.client.core import bot
 
         entry_repo = _get_entry_repo()
-        jump_url = format_message_link(entry.guild_id, entry.channel_id, entry.message_id)
-        content = f'{entry.net_points} {cfg.points_label} | {jump_url}'
+        content = build_content(entry, cfg)
 
         qualifies = cfg.qualifies_for_post(positive_points=entry.positive_points, net_points=entry.net_points)
         if entry.starboard_message_id is None and not qualifies:

@@ -101,7 +101,7 @@ class TestCCBoardStarsRandom:
         assert len(ctx._responses) == 1
         content = ctx._responses[0]['kwargs'].get('content', '')
         assert str(msg_id_a) in content
-        assert 'stars' in content
+        assert content.startswith('**3 stars** | ')
 
     async def test_random_no_match_responds_ephemeral(self, cc_repos, mock_ctx_factory):
         """ccboard random: empty db -> 'no messages found' ephemeral."""

@@ -624,7 +624,7 @@ async def test_linked_only_resumes_without_publishing(convert_repos, monkeypatch
         await maintenance.start(test_guild, 'linked', resume=False, background=False)
     status = await maintenance.status(test_guild)
     assert (status['completed'], status['total']) == (1, 4)
-    assert edit.await_args_list[0].kwargs['content'].startswith('1 stars | ')
+    assert edit.await_args_list[0].kwargs['content'].startswith('**1 stars** | ')
     assert edit.await_args_list[0].kwargs['embeds']
     await convert_repos['entry'].set_starboard_message(msg_id + 3, None)
     result = await maintenance.start(test_guild, 'linked', resume=True, background=False)

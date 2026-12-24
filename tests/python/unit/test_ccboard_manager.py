@@ -167,7 +167,7 @@ async def test_below_threshold_keeps_post_and_updates_score(points):
 
     channel.get_partial_message.assert_called_once_with(post_id)
     post.edit.assert_awaited_once()
-    assert post.edit.await_args.kwargs['content'].startswith(f'{points} stars | ')
+    assert post.edit.await_args.kwargs['content'].startswith(f'**{points} stars** | ')
     post.delete.assert_not_awaited()
     repo.set_starboard_message.assert_not_awaited()
     channel.send.assert_not_awaited()
@@ -523,7 +523,7 @@ async def test_signed_post_thresholds(positive, net, negative_threshold, qualifi
         await ManagerTask()._sync_post(entry, cfg)
     if qualifies:
         channel.send.assert_awaited_once()
-        assert channel.send.await_args.kwargs['content'].startswith(f'{net} points | ')
+        assert channel.send.await_args.kwargs['content'].startswith(f'**{net} points** | ')
         repo.set_starboard_message.assert_awaited_once_with(message_id, new_post_id)
     else:
         channel.send.assert_not_awaited()

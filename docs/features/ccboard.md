@@ -108,7 +108,7 @@ if a bot reply target is unavailable, the post also remains uncredited. reviewed
 
 ## post format
 
-content string: `f'{net_points} {points_label} | {jump_url}'`
+board posts and `/stars` displays bold the score and label together, leaving the jump link outside the formatting, as in `**5 points** | {jump_url}`
 
 positive scores use `positive_color`. zero and negative scores use `negative_color`. to keep the legacy star yellow, copy the star hex value from `config list starboard` into `ccboard.positive_color` before regenerating linked posts. this color applies to all positive scores, regardless of the dominant emoji.
 

@@ -49,6 +49,12 @@ class _State:
 # --- helpers ---
 
 
+def build_content(entry: BoardEntryDocument, config: GuildCCBoard) -> str:
+    """bold the score and its label while keeping the message link separate."""
+    jump_url = format_message_link(entry.guild_id, entry.channel_id, entry.message_id)
+    return f'**{entry.net_points} {config.points_label}** | {jump_url}'
+
+
 def _jump_url(snapshot: MessageDocument) -> str:
     return format_message_link(snapshot.guild_id, snapshot.channel_id, snapshot.message_id)
 

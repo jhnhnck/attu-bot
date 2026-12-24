@@ -50,6 +50,7 @@ def _get_cc_reaction_repo():
 
 async def _show_ccboard_random(ctx: ApplicationContext, guild_id: int, guild_config, *, min_positive: int, max_positive: int | None = None) -> None:
     """ccboard path for /stars random and /stars lost - per-guild config gate."""
+    from nova_core.ccboard.builder import build_content as cc_build_content
     from nova_core.ccboard.builder import build_embeds as cc_build_embeds
 
     try:
@@ -68,8 +69,7 @@ async def _show_ccboard_random(ctx: ApplicationContext, guild_id: int, guild_con
         await ctx.respond(f'no messages found with {label} {ui_emoji("rockball_player")}', ephemeral=True)
         return
 
-    jump_url = f'https://discord.com/channels/{guild_id}/{entry.channel_id}/{entry.message_id}'
-    content = f'{entry.net_points} {cc_cfg.points_label} | {jump_url}'
+    content = cc_build_content(entry, cc_cfg)
     embeds = cc_build_embeds(entry, cc_cfg)
 
     await ctx.respond(content=content, embeds=embeds)
