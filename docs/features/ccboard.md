@@ -141,7 +141,7 @@ rules applied in order:
 3. `rule_text_content` — `description` from `snapshot.content.text`
 4. `rule_primary_image` — first image attachment → `image.url` and `embed.url = jump_url`
 5. `rule_extra_images` — remaining images → extra embeds, each with `url = jump_url` so discord renders a connected gallery (multi-image fix vs. legacy starboard)
-6. `rule_link_previews` — hydrate stored embed metadata; simple previews merge into main, rich ones become extra embeds
+6. `rule_link_previews` merges simple previews into the main embed and adds rich previews separately. it skips previews with no visible content, including URL-only metadata, while preserving the original message text and images
 7. `rule_sticker` — sticker-only messages → sticker url as image, description = `*sticker*`
 8. `rule_voice_memo` — voice memo → no-preview notice
 9. `rule_gif` — gif/gifv links → real gif url, not the png proxy

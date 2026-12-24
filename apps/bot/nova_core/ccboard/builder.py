@@ -177,6 +177,12 @@ def rule_extra_images(entry: BoardEntryDocument, config: GuildCCBoard, state: _S
     return state
 
 
+def _has_preview_content(stored: dict) -> bool:
+    """discord rejects an embed containing only metadata such as a url or color."""
+    keys = ('title', 'description', 'author_name', 'footer_text', 'image_url', 'video_url', 'thumbnail_url')
+    return bool(stored.get('fields')) or any((stored.get(key) or '').strip() for key in keys)
+
+
 def rule_link_previews(entry: BoardEntryDocument, config: GuildCCBoard, state: _State) -> _State:
     """hydrate stored embed metadata.
 
@@ -193,7 +199,7 @@ def rule_link_previews(entry: BoardEntryDocument, config: GuildCCBoard, state: _
 
     for stored in stored_list:
         # gif previews are handled in rule_gif so they pick up the gif url, not the png proxy
-        if _looks_like_gif_embed(stored):
+        if _looks_like_gif_embed(stored) or not _has_preview_content(stored):
             continue
         if not main_text and not main_has_image and _should_merge_stored_embed(stored):
             # description-only merges land on the main embed

@@ -274,6 +274,15 @@ def test_link_preview_simple_merges_into_main():
     assert embeds[0].description == 'preview text from a link'
 
 
+def test_empty_link_previews_are_skipped_without_losing_text_or_images():
+    url = 'https://example.com/article'
+    image = 'https://example.com/image.png'
+    snap = make_msg(text=f'read {url}', embeds=[{'url': url}, {'color': 42, 'description': '  '}, {'thumbnail_url': image}])
+    main, preview = build_embeds(make_entry(snapshot=snap), make_config())
+    assert main.to_dict()['description'] == f'read {url}'
+    assert preview.to_dict()['image']['url'] == image
+
+
 def test_link_preview_rich_becomes_extra_embed():
     rich = {
         'title': 'Article Title',
