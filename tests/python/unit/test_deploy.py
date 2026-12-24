@@ -555,3 +555,104 @@ def test_partial_publication_report(capsys):
     report = capsys.readouterr().err
     assert report.count('matches release') == 2
     assert 'origin refs/tags/1.0.1: absent or hidden' in report
+
+
+@pytest.mark.parametrize('mode', ['dry', 'success', 'reject', 'failed-tests', 'missing-trunk'])
+def test_registry_release_without_production_checkout(tmp_path, monkeypatch, mode):
+    """real git publication against a bare remote, with only docker and uv simulated."""
+    script, remote = _deploy_fixture(tmp_path, monkeypatch)
+    git = deploy.git_cmd
+    git(['worktree', 'remove', str(tmp_path / 'prod')])
+    git(['branch', '-d', 'prod'])
+    if mode == 'reject':
+        hook = remote / 'hooks/update'
+        hook.write_text('#!/bin/sh\nexit 1\n')
+        hook.chmod(0o700)
+    if mode == 'missing-trunk':
+        git(['update-ref', '-d', 'refs/heads/trunk'], cwd=remote)
+    before = git(['ls-remote', '--refs', 'origin'])
+    head = git(['rev-parse', 'HEAD'])
+    run = subprocess.run
+    calls = []
+
+    def simulate(command, **kwargs):
+        if command[0] == 'git':
+            return run(command, **kwargs)
+        calls.append(command)
+        return _proc(returncode=int(mode == 'failed-tests'))
+
+    monkeypatch.setattr(subprocess, 'run', simulate)
+    argv = [str(script), 'patch', '--release']
+    if mode == 'dry':
+        argv.append('--dry-run')
+    monkeypatch.setattr('sys.argv', argv)
+    with pytest.raises(SystemExit) as result:
+        runpy.run_path(str(script), run_name='__main__')
+    assert result.value.code == int(mode not in {'dry', 'success'})
+    if mode in {'dry', 'missing-trunk'}:
+        assert not calls
+    else:
+        assert calls[0] == ['docker', 'compose', '-f', 'docker-compose.dev.yml', 'run', '--build', '--rm', '--quiet-build', 'tests']
+        assert calls[1:] == ([] if mode == 'failed-tests' else [['uv', 'lock']])
+    if mode in {'success', 'reject'}:
+        assert git(['rev-parse', '1.0.1']) == git(['rev-parse', 'HEAD']) != head
+    else:
+        assert git(['rev-parse', 'HEAD']) == head
+        assert not git(['tag', '--list', '1.0.1'])
+    if mode == 'success':
+        assert git(['rev-parse', 'refs/heads/trunk'], cwd=remote) == git(['rev-parse', '1.0.1'], cwd=remote) == git(['rev-parse', 'HEAD'])
+        assert git(['rev-parse', 'prod'], cwd=remote) == git(['rev-parse', '1.0.0'])
+    else:
+        assert git(['ls-remote', '--refs', 'origin']) == before
+
+
+@pytest.mark.parametrize('mode', ['success', 'retry', 'partial', 'conflict', 'denied', 'unprotected'])
+def test_image_publication(tmp_path, monkeypatch, mode):
+    """exercise the shell script with a fake registry. live digest pulls remain a staging gate."""
+    docker = tmp_path / 'docker'
+    docker.write_text("""#!/bin/sh
+set -eu
+echo "$*" >> calls
+case "$1" in
+    login) cat >/dev/null ;;
+    pull)
+        if [ "$MODE" = denied ]; then echo denied >&2; exit 1; fi
+        if [ "$MODE" != retry ] && [ "$MODE" != conflict ] && ! grep -q "^push $2$" calls; then
+            echo "manifest unknown" >&2
+            exit 1
+        fi ;;
+    push)
+        if [ "$MODE" = partial ] && [ "$2" = registry/project/server:1.2.3 ]; then exit 1; fi ;;
+    image)
+        case "$4" in
+            *RepoDigests*) echo "${5%:*}@sha256:$(printf '%064d' 1)" ;;
+            *revision*) if [ "$MODE" = conflict ]; then echo other; else echo abc; fi ;;
+            *) exit 1 ;;
+        esac ;;
+    build|run) ;;
+    *) exit 1 ;;
+esac
+""")
+    docker.chmod(0o700)
+    monkeypatch.setenv('MODE', mode)
+    monkeypatch.setenv('PATH', f'{tmp_path}:/usr/bin:/bin')
+    monkeypatch.setenv('CI_COMMIT_REF_PROTECTED', 'false' if mode == 'unprotected' else 'true')
+    monkeypatch.setenv('CI_COMMIT_TAG', '1.2.3')
+    monkeypatch.setenv('CI_COMMIT_SHA', 'abc')
+    monkeypatch.setenv('CI_REGISTRY', 'registry')
+    monkeypatch.setenv('CI_REGISTRY_IMAGE', 'registry/project')
+    monkeypatch.setenv('CI_REGISTRY_USER', 'runner')
+    monkeypatch.setenv('CI_REGISTRY_PASSWORD', 'fixture')
+    script = Path(deploy.__file__).with_name('publish_images.sh')
+    result = subprocess.run(['/bin/sh', str(script)], cwd=tmp_path, check=False)  # noqa: S603 - fixed repository script and isolated fake docker client
+    artifact = tmp_path / 'release.env'
+    calls = (tmp_path / 'calls').read_text() if mode != 'unprotected' else ''
+    if mode in {'success', 'retry'}:
+        assert result.returncode == 0
+        assert calls.count('push ') == (0 if mode == 'retry' else 2)
+        assert calls.count('--network none') == 2
+        assert artifact.read_text().splitlines() == ['RELEASE_TAG=1.2.3', 'RELEASE_SHA=abc', f'CORE_IMAGE=registry/project/core@sha256:{1:064d}', f'SERVER_IMAGE=registry/project/server@sha256:{1:064d}']
+    else:
+        assert result.returncode != 0
+        assert not artifact.exists()
+        assert calls.count('push ') == (2 if mode == 'partial' else 0)

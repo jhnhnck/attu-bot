@@ -86,6 +86,9 @@ COPY --from=git-info --chown=doom:doom /src/apps/bot/nova_core/__init__.py $DOOM
 FROM doombox AS tester
 USER root
 
+# exercise the real isolated git remotes in deploy tests
+RUN apt-get update -qq && apt-get install -qq -y --no-install-recommends git
+
 # copy extra needed files (as root so scripts can be chmod'd)
 COPY --chown=doom:doom ./tests $DOOM_HOME/tests
 COPY --chown=doom:doom ./scripts $DOOM_HOME/scripts

@@ -1,10 +1,10 @@
 # GitLab tests and tagged images
 
-**2026-12-24 | planning only**. No pipeline, publication or deployment has run for this plan.
+**2026-12-24 | local implementation on trunk from 6260514**. No pipeline, publication or deployment has run for this plan.
 
 Start with phase 1 and stop there if Python will retire soon. The current deploy script still works and the test job can carry over to Rust with a different command. Phase 2 buys digest-pinned pulls. Only phase 3 removes the production checkout. Skip a second local image publishing path to avoid maintaining two builders.
 
-## 1. Run the existing suites in GitLab (not started)
+## 1. Run the existing suites in GitLab (in progress)
 
 Borrow branch/MR deduplication, tag verification, pinned Docker runner images, per-job Compose projects and cleanup from `../nova-discord/.gitlab-ci.yml` and `../nova-discord/scripts/packaging/ci_verify.sh`. Its extension package publisher does not build our runtime images.
 
@@ -14,15 +14,15 @@ Both deploy test passes use this dev file, once on trunk and once from the prod 
 
 **Exit** Operator records a green pipeline with unit, component and integration counts, a failing test blocking downstream work, and cleanup after both. If Docker is unavailable, start with a locked Python unit job and record the two uncovered suites.
 
-## 2. Publish a tested pair (not started, after 1)
+## 2. Publish a tested pair (in progress, publication gated on 1)
 
-Initially keep deploy.py's health-first atomic push. Its tag pipeline can publish images for later pulls only. Probe registry access with a disposable image and a read-only staging pull before enabling publication. Serialize releases, require protected numeric tags like `85.1.5` (no v), gate on verification and start with a manual opt-in.
+Initially keep deploy.py's health-first atomic push. Its tag pipeline can publish images for later pulls only. Probe registry access with a disposable image and a read-only staging pull before enabling publication. Serialize releases, require protected numeric tags like `85.1.5` (no v), gate on verification and publish automatically on a passing tag pipeline.
 
 Build `core` (bot Dockerfile target `doombox`, pass GIT_COMMIT) and `server` (server Dockerfile target `server`) from the same SHA. Smoke-test both offline. Publish versioned images under the project registry and record both digests and SHA together only after both pulls verify. Reject conflicting retries. Never promote a partial pair.
 
 **Exit** Operator records both pulled digests and revision checks from an empty cache. A simulated second push failure leaves the previous pair selected.
 
-## 3. Optional checkout-free host (not started, after 2)
+## 3. Optional checkout-free host (in progress, rollout gated on 2)
 
 Add a release-only deploy.py path that bumps, tests and pushes trunk plus tag without a prod worktree. CI builds before rollout. Keep prod as the last healthy revision, advancing it after operator confirmation. Test dry-run, retries and failure before changing the current deploy or revert paths.
 
@@ -37,3 +37,14 @@ Use an image-only prod Compose file with a release env file selecting both diges
 - **Medium, scope** If registry access or rollback rehearsal stalls, retain phase 1 and the existing deploy path.
 
 Record implementation commits, landing, pipeline evidence and rollout separately. No new release mode is required for phase 1.
+
+## 2026-12-24 start
+
+Implement all three local paths together for the requested tag-first workflow. Keep operator gates sequential. Automatic publication for protected numeric releases replaces the proposed manual publish job. Deployment stays manual. Baseline 1,581 passing local tests, existing Ruff debt including six findings in deploy.py. No live pipeline, push or deployment authorized.
+
+## 2026-12-24 local verification
+
+- 1. Clean archive without Wiki, .env or secrets, local test MongoDB and fixture TOML. All 1,372 unit, 199 component and 21 integration tests passed. CI YAML parsed and Compose validation passed. Automatic review blocked the isolated Docker run under the subagent restriction. Verify the actual FerretDB job, failure gate and cleanup in GitLab.
+- 2. Shell syntax and fake registry tests passed for fresh publication, retry, conflict, denied access, unprotected refs and second push failure. Real image builds, registry access and fresh pulls remain unverified.
+- 3. Bare Git remote tests passed without a prod worktree, including rejected push, failed tests and dry run. With synthetic environment values, rendered release services exactly matched prod after replacing builds with image references. Rehearse pull and rollback before adoption.
+- Checklist. Local behavior, regression tests, docs, diff and touched formatting yes. New lint findings no. Existing 118 Ruff findings and three formatting failures remain. Bot config, command mocks, schema and admin API inapplicable. Operator verification and landing no. No production cutover yet.

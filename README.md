@@ -152,7 +152,36 @@ optional isolated work uses a branch in `.claude/worktrees/<slug>/`. `scripts/de
 
 `<slug>` is the worktree directory name. both resolve the branch by trying `phase/<slug>`, then `worktree-<slug>`, then the bare slug, so either naming works. run them from trunk in the main checkout; `plan-merge` refuses to run while the shell is on the branch it is merging.
 
-### publishing a release
+### tagged images and manual rollout
+
+GitLab runs the dev Compose tests for branches, merge requests and tags. Use an isolated Docker-in-Docker runner tagged `docker` with an amd64 daemon, as in nova-discord. Enable the GitLab Container Registry and protect release tags so only release operators can create them. Only protected numeric tags pushed to GitLab (for example `85.1.6`) publish images after verification. Unprotected tags run tests only. Use GitLab's built-in registry credentials in CI. Keep production secrets off the runner.
+
+From a clean trunk checkout with release tags fetched, preview and then publish a patch with these commands. Use `minor` for an epoch-based minor bump.
+
+```sh
+git fetch origin --tags
+uv run python scripts/deploy.py patch --release --dry-run
+uv run python scripts/deploy.py patch --release
+```
+
+The script tests locally, bumps the version and atomically pushes trunk and the tag. It leaves the prod branch and running services alone. If the push is interrupted, inspect origin and use the printed retry command. A failed tag pipeline leaves the tag in Git. Retry transient failures on that tag or commit a fix and cut a new version.
+
+Download both files from the successful **publish** job. Keep each pair for rollback. `release.env` records the tag, commit and exact core and server image digests. A partial push never produces a successful release artifact. Use the artifact even if version tags are visible in the registry.
+
+On the host, keep `docker-compose.release.yml` and `release.env` beside the existing `.env` and `.secrets/attu-bot.toml`. Preserve the existing backup directory, external `doom-bot_postgres_data` volume and TOML ownership (uid/gid 1000, mode 0660). Use a read-only registry login. No source tree is needed. Before replacing an existing release, save its two files and a private copy of its matching TOML. Confirm database recovery is possible before a schema change.
+
+For an existing running database stack, use the following commands. On a newly provisioned host, bring up postgres and ferret with the same Compose project first. Never start a second live bot against the same account.
+
+```sh
+unset CORE_IMAGE SERVER_IMAGE
+docker compose --env-file .env --env-file release.env -f docker-compose.release.yml config --quiet
+docker compose --env-file .env --env-file release.env -f docker-compose.release.yml pull core server
+docker compose --env-file .env --env-file release.env -f docker-compose.release.yml up -d --wait --no-build --no-deps core server
+```
+
+Check core readiness and the server health endpoint before recording the deployed tag. If rollout fails, restore the previous Compose file, release file and matching config, then repeat the pull and startup after verifying schema compatibility. An image rollback cannot undo a database migration. Keep the legacy deployment available until the first staging pull and rollback succeed.
+
+### legacy worktree deployment
 
 Run `uv run python scripts/deploy.py patch --deploy` from the deploy host's `trunk` checkout. The `prod` worktree at `/srv/services/doom-bot` must share the same Git repository. The script checks both branches against `origin`, including on dry runs. If either branch is stale, fetch and reconcile the history before retrying.
 
@@ -162,34 +191,20 @@ If publication fails, the script exits with an error and keeps the healthy deplo
 
 ### tests
 
-primary path: run from the venv, no docker relaunch needed.
+All three suites use the checked-in `tests/fixtures/test-attu-bot.toml`. Run them with an isolated database. The dev Compose tests service uses disposable FerretDB and skips the seed loader.
 
-```bash
-uv run python scripts/run_tests.py
+```sh
+docker compose -f docker-compose.dev.yml run --build --rm --quiet-build tests
 ```
 
-docker is available as an alternative, but only for unit and component suites; the `tests` container has no `.secrets` mount, so integration tests can't find a config file that way.
+For a local venv run, start the dev MongoDB service if needed.
 
-```bash
-docker compose -f docker-compose.dev.yml run --build --rm --quiet-build tests scripts/run_tests.py
+```sh
+docker compose -f docker-compose.dev.yml up -d mongo
+env -u ATTU_CONFIG_FILE TEST_DB_URL=mongodb://localhost:27017/doombot uv run python scripts/run_tests.py
 ```
 
-what each suite needs:
-
-- unit: no db needed; either path works
-- component: needs a mongo instance; `docker compose -f docker-compose.dev.yml up -d mongo` before a venv run, or the docker `tests` path; point a venv run at it with `TEST_DB_URL=mongodb://localhost:27017/doombot`
-- integration: needs a valid, current `.secrets/attu-bot.toml`; its `config_version` must be at or above what `nova_core/config.py`'s `__config_version__` requires, or the run fails with a version-gate error
-
-`ATTU_CONFIG_FILE` and `TEST_DB_URL` point at two different things, not one value with a precedence order:
-
-- `ATTU_CONFIG_FILE` (and the toml's `database.url`) govern integration tests and real bot startup
-- `TEST_DB_URL` only governs `tests/conftest.py`'s component-test fixtures, which connect to mongo directly and never call `config.on_init()`
-
-a git worktree never carries `.secrets/` (gitignored, not copied by `git worktree add`), so integration tests run from a worktree need `ATTU_CONFIG_FILE` pointed at the main checkout's copy, or a symlink to it:
-
-```bash
-ATTU_CONFIG_FILE=<main-checkout>/.secrets/attu-bot.toml uv run python scripts/run_tests.py
-```
+Component tests read `TEST_DB_URL` directly. Integration tests read a temporary copy of the fixture with that URL. A real `ATTU_CONFIG_FILE` bypasses the rewrite. Leave it unset for tests. Both legacy deploy checks use dev Compose from different checkouts. The old prod Compose test profile mounts live configuration and is excluded from CI and the pull-only stack.
 
 the dev-compose `mongo` service carries two workarounds the component suite depends on (a `GLIBC_TUNABLES` rseq override for newer host kernels and a raised `nofile` ulimit); see the comments on that service before changing it.
 

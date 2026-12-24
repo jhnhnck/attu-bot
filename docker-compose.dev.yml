@@ -81,7 +81,6 @@ services:
       dockerfile: apps/bot/Dockerfile
       target: tester
     restart: no
-    container_name: attu-dev-tests
     environment:
       TEST_DB_URL: "mongodb://${POSTGRES_USER:-doom_dev}:${POSTGRES_PASSWORD:-doom_dev}@ferret:27017/doombot?authSource=admin"
       TEST_MODE: "1"

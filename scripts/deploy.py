@@ -415,6 +415,32 @@ def deploy_only_run(skip_tests: bool = False, dry_run: bool = False) -> None:
         print(colored(f'\ndeployed {deploy_tag} successfully', 'light_green'))
 
 
+def _registry_preflight() -> dict[str, str]:
+    """check the publishing checkout without accessing the production worktree."""
+    if git_cmd(['status', '--porcelain', '--untracked-files=no']):
+        abort('commit tracked changes before preparing a registry release')
+    try:
+        output = git_cmd(['ls-remote', '--refs', 'origin', 'refs/heads/trunk', 'refs/tags/*'])
+        refs = {ref: sha for sha, ref in (line.split() for line in output.splitlines())}
+        git_cmd(['merge-base', '--is-ancestor', refs['refs/heads/trunk'], 'HEAD'])
+    except (KeyError, RuntimeError):
+        abort('cannot confirm trunk includes origin/trunk. fetch and reconcile before releasing')
+    return refs
+
+
+def _publish_registry(tag: str, revision: str) -> None:
+    """leave a rejected release intact for an exact retry."""
+    tag_ref = f'refs/tags/{tag}'
+    if git_cmd(['rev-parse', 'refs/heads/trunk']) != revision or git_cmd(['rev-parse', tag_ref]) != revision:
+        abort('release refs changed before publication')
+    push = ['push', '--atomic', 'origin', f'{revision}:refs/heads/trunk', f'{revision}:{tag_ref}']
+    try:
+        git_cmd(push)
+    except (RuntimeError, KeyboardInterrupt):
+        abort(f'publication unconfirmed. inspect origin before retrying: git {shlex.join(push)}')
+    print(f'published {tag} at {revision}. wait for the GitLab image job before manual rollout')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='bump version, tag, and optionally deploy nova_core')
     parser.add_argument('bump', nargs='?', default=None, choices=['minor', 'patch'], help='version bump type; omitting it with --deploy resumes an already-bumped deploy instead of bumping')
@@ -424,7 +450,10 @@ if __name__ == '__main__':
     parser.add_argument('--revert', metavar='TAG', help='revert trunk to a previous version tag, restore that tag config, and rebuild containers')
     parser.add_argument('--snapshot-config', metavar='TAG', help="copy prod's live config aside as the config belonging to TAG; run before migrating the config forward")
     parser.add_argument('--force', action='store_true', help='with --revert, proceed even when TAG has no config snapshot')
+    parser.add_argument('--release', action='store_true', help='push trunk and a numeric tag for GitLab verification and image publication only')
     args = parser.parse_args()
+    if args.release and (not args.bump or any((args.deploy, args.no_tests, args.revert, args.snapshot_config, args.force))):
+        parser.error('--release requires patch or minor and only accepts --dry-run alongside it')
 
     dry_run: bool = args.dry_run
     do_deploy: bool = args.deploy
@@ -473,15 +502,16 @@ if __name__ == '__main__':
     branch = git_cmd(['rev-parse', '--abbrev-ref', 'HEAD'])
     if branch != 'trunk':
         abort(f"must be on the trunk branch (currently on '{branch}')")
-    remote_refs = _preflight()
+    remote_refs = _registry_preflight() if args.release else _preflight()
     print(colored('  on trunk', 'green'))
 
     n += 1
     header(n, total, 'checking for new commits')
-    new_commits = git_cmd(['log', 'prod..trunk', '--oneline'])
+    base = git_cmd(['describe', '--tags', '--abbrev=0', '--match', '[0-9]*.[0-9]*.[0-9]*']) if args.release else 'prod'
+    new_commits = git_cmd(['log', f'{base}..trunk', '--oneline'])
     if not new_commits:
-        abort('trunk has no new commits ahead of prod; nothing to deploy')
-    print(colored(f'  {len(new_commits.splitlines())} commit(s) ahead of prod', 'green'))
+        abort(f'trunk has no new commits ahead of {base}')
+    print(colored(f'  {len(new_commits.splitlines())} commit(s) ahead of {base}', 'green'))
 
     n += 1
     header(n, total, 'stashing trunk changes')
@@ -519,25 +549,28 @@ if __name__ == '__main__':
 
     try:
         n += 1
-        header(n, total, 'checking prod working directory')
-        trunk_status = git_cmd(['status', '--porcelain'], cwd=prod_dir)
-        trunk_dirty = [line for line in trunk_status.splitlines() if not line.startswith('??')]
-        if trunk_dirty:
-            abort('prod working directory is not clean:\n  ' + '\n  '.join(trunk_dirty))
-        saved_sha = git_cmd(['rev-parse', 'HEAD'], cwd=prod_dir)
-        # warn now, not mid-incident, if the version we are replacing has no config
-        # snapshot; --revert to it would restore the code but leave a config the
-        # older image may refuse to parse
-        outgoing_tag = git_cmd(['describe', '--tags', '--abbrev=0'], cwd=prod_dir)
-        if outgoing_tag and not config_snapshot(outgoing_tag).exists():
-            print(
-                colored(
-                    f'  warning: no config snapshot for the current version {outgoing_tag};\n  --revert {outgoing_tag} will not be able to restore its config.\n  capture it first with: deploy.py --snapshot-config {outgoing_tag}',
-                    'yellow',
-                ),
-                file=sys.stderr,
-            )
-        print(colored('  prod is clean', 'green'))
+        if args.release:
+            header(n, total, 'release target is GitLab only')
+        else:
+            header(n, total, 'checking prod working directory')
+            trunk_status = git_cmd(['status', '--porcelain'], cwd=prod_dir)
+            trunk_dirty = [line for line in trunk_status.splitlines() if not line.startswith('??')]
+            if trunk_dirty:
+                abort('prod working directory is not clean:\n  ' + '\n  '.join(trunk_dirty))
+            saved_sha = git_cmd(['rev-parse', 'HEAD'], cwd=prod_dir)
+            # warn now, not mid-incident, if the version we are replacing has no config
+            # snapshot; --revert to it would restore the code but leave a config the
+            # older image may refuse to parse
+            outgoing_tag = git_cmd(['describe', '--tags', '--abbrev=0'], cwd=prod_dir)
+            if outgoing_tag and not config_snapshot(outgoing_tag).exists():
+                print(
+                    colored(
+                        f'  warning: no config snapshot for the current version {outgoing_tag};\n  --revert {outgoing_tag} will not be able to restore its config.\n  capture it first with: deploy.py --snapshot-config {outgoing_tag}',
+                        'yellow',
+                    ),
+                    file=sys.stderr,
+                )
+            print(colored('  prod is clean', 'green'))
 
         if not skip_tests:
             n += 1
@@ -607,6 +640,14 @@ if __name__ == '__main__':
             print(colored(f'  (dry run) would commit version bump and create tag {new_tag}', 'dark_grey'))
 
         n += 1
+        if args.release:
+            header(n, total, 'publishing trunk and tag for GitLab CI')
+            if dry_run:
+                print(f'  (dry run) would atomically push trunk and {new_tag} without deploying')
+            else:
+                _publish_registry(new_tag, release_sha)
+            sys.exit(0)
+
         header(n, total, 'merging trunk into prod')
         if not dry_run:
             try:

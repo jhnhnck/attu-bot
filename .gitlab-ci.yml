@@ -1,0 +1,47 @@
+stages: [verify, publish]
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_TAG'
+    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_PIPELINE_SOURCE == "push"'
+      when: never
+    - if: '$CI_COMMIT_BRANCH'
+
+variables:
+  GIT_SUBMODULE_STRATEGY: none
+  DOCKER_HOST: tcp://docker:2375
+  DOCKER_TLS_CERTDIR: ""
+
+default:
+  tags: [docker]
+  image: docker:29-cli@sha256:34507eb5069d8be82c95dd3b6987d4250fd5fee49b82e2509b7d7a7030740d6d
+  services:
+    - name: docker:29-dind@sha256:4bbc7223f81db790097c6dea42fb93e05b8fead4f0431fbe6ccaba6e8473201c
+      alias: docker
+      command: ["--tls=false"]
+      variables:
+        HEALTHCHECK_TCP_PORT: "2375"
+  before_script:
+    - docker info
+    - docker compose version
+
+verify:
+  stage: verify
+  script:
+    - test ! -e .env && test ! -e .secrets
+    - docker compose -p "doom-${CI_JOB_ID}" -f docker-compose.dev.yml run --build --rm --quiet-build tests
+  after_script:
+    - docker compose -p "doom-${CI_JOB_ID}" -f docker-compose.dev.yml --profile tests down --remove-orphans
+
+publish:
+  stage: publish
+  needs: [verify]
+  resource_group: container-releases
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG =~ /^[0-9]+\.[0-9]+\.[0-9]+$/'
+  script:
+    - sh scripts/publish_images.sh
+  artifacts:
+    name: "release-$CI_COMMIT_TAG"
+    paths: [release.env, docker-compose.release.yml]

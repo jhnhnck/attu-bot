@@ -1,0 +1,81 @@
+# pull-only deployment with the verified release.env artifact
+name: doom-bot
+
+services:
+  core:
+    image: ${CORE_IMAGE:?select a verified release}
+    command: python -u apps/bot/doom-bot.py
+    environment:
+      ATTU_CONFIG_FILE: /home/doom/.secrets/attu-bot.toml
+    logging:
+      driver: journald
+    restart: always
+    user: doom:doom
+    volumes:
+      - ./.secrets/attu-bot.toml:/home/doom/.secrets/attu-bot.toml
+      - /srv/backups/attu-bot:/home/doom/backups
+    depends_on:
+      ferret:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/bot-ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  server:
+    image: ${SERVER_IMAGE:?select a verified release}
+    command: uvicorn attu_server.main:app --host 0.0.0.0 --port 5000
+    environment:
+      ATTU_CONFIG_FILE: /home/attu/.secrets/attu-bot.toml
+    logging:
+      driver: journald
+    restart: always
+    # name:group form drops supplementary groups; hostsecrets must be explicit
+    # for the secrets mount below (see apps/server/Dockerfile)
+    user: attu:hostsecrets
+    ports:
+      - "127.0.1.6:8080:5000"
+    volumes:
+      - ./.secrets/attu-bot.toml:/home/attu/.secrets/attu-bot.toml:ro
+    depends_on:
+      core:
+        condition: service_healthy
+      ferret:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  ferret:
+    image: ghcr.io/ferretdb/ferretdb:latest
+    restart: always
+    env_file:
+      - ./.env
+    environment:
+      FERRETDB_POSTGRESQL_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: ghcr.io/ferretdb/postgres-documentdb:17-0.107.0-ferretdb-2.7.0
+    restart: always
+    env_file:
+      - ./.env
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:
+    external: true
+    name: doom-bot_postgres_data
