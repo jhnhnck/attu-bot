@@ -27,7 +27,7 @@ logger = structlog.stdlib.get_logger(__name__)
 _REPLY_COLOR = 0x2B2D31
 
 # tenor / giphy / etc. patterns where discord rewrites .gif into a .png proxy preview
-_GIF_HOST_HINTS = ('tenor.com', 'giphy.com', 'gfycat.com')
+_GIF_HOST_HINTS = ('tenor.com', 'giphy.com', 'gfycat.com', 'klipy.com')
 
 
 # --- pipeline state ---
@@ -43,7 +43,7 @@ class _State:
     jump_url: str = ''
     color: int = 0
     image_attachments: list[dict] = field(default_factory=list)
-    suppress_main: bool = False  # voice memo path replaces the main embed entirely
+    gif_uploaded: bool = False
 
 
 # --- helpers ---
@@ -73,24 +73,36 @@ def _is_voice_attachment(attachment: dict) -> bool:
     return ct.startswith('audio/')
 
 
+def _is_gif_url(url: str | None) -> bool:
+    return (url or '').partition('?')[0].lower().endswith('.gif')
+
+
 def _looks_like_gif_embed(stored: dict) -> bool:
-    """return True if the stored embed represents a gif/gifv link preview."""
+    """recognize GIF previews even when Discord supplies a video and a still."""
     url = (stored.get('url') or '').lower()
     if any(host in url for host in _GIF_HOST_HINTS):
         return True
-    image_url = (stored.get('image_url') or stored.get('video_url') or '').lower()
-    return image_url.endswith('.gif') or image_url.endswith('.gifv')
+    return any((stored.get(key) or '').partition('?')[0].lower().endswith(('.gif', '.gifv')) for key in ('image_url', 'video_url'))
 
 
 def _resolve_gif_url(stored: dict) -> str | None:
-    """prefer the actual gif/video url over the png preview proxy discord substitutes."""
+    """only image formats can render in an embed image slot."""
     video = stored.get('video_url')
-    if video:
+    if _is_gif_url(video):
         return video
-    image = stored.get('image_url')
-    if image and (image.lower().endswith('.gif') or image.lower().endswith('.gifv')):
-        return image
-    return image or video
+    return stored.get('image_url') or stored.get('thumbnail_url')
+
+
+def video_preview(entry: BoardEntryDocument) -> dict | None:
+    """select a standalone animation link, including snapshots taken before Discord unfurled it."""
+    content = entry.snapshot.content
+    link = (content.text or '').strip()
+    if content.attachments or not link.startswith(('https://tenor.com/view/', 'https://klipy.com/gifs/')) or len(link.split()) != 1:
+        return None
+    stored = next((item for item in content.embeds if item.get('url') == link), {'url': link})
+    if _is_gif_url(_resolve_gif_url(stored)):
+        return None
+    return stored
 
 
 # --- rules ---
@@ -302,7 +314,9 @@ def rule_voice_memo(entry: BoardEntryDocument, config: GuildCCBoard, state: _Sta
 
 
 def rule_gif(entry: BoardEntryDocument, config: GuildCCBoard, state: _State) -> _State:
-    """hoist gif/gifv embeds to use the actual gif url instead of the png proxy."""
+    """show a GIF or still preview unless the video is already attached."""
+    if state.gif_uploaded:
+        return state
     stored_list = entry.snapshot.content.embeds
     for stored in stored_list:
         if not _looks_like_gif_embed(stored):
@@ -343,7 +357,7 @@ _PIPELINE: tuple[_RULE, ...] = (
 )
 
 
-def build_embeds(entry: BoardEntryDocument, config: GuildCCBoard, *, has_files: bool = False) -> list[discord.Embed]:
+def build_embeds(entry: BoardEntryDocument, config: GuildCCBoard, *, has_files: bool = False, gif_uploaded: bool = False) -> list[discord.Embed]:
     """run the rule pipeline and return the full embed list for one ccboard entry.
 
     rules are pure: each takes (entry, config, state) and returns the updated state.
@@ -351,7 +365,7 @@ def build_embeds(entry: BoardEntryDocument, config: GuildCCBoard, *, has_files: 
     multi-image gallery share `main_embed.url == jump_url` so discord groups them
     visually - this is the regression fix versus the legacy starboard.
     """
-    state = _State(main_embed=discord.Embed())
+    state = _State(main_embed=discord.Embed(), gif_uploaded=gif_uploaded)
     for rule in _PIPELINE:
         state = rule(entry, config, state)
     _ensure_description(state.main_embed, has_media=has_files or bool(state.extra_embeds))

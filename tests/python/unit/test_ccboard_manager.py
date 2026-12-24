@@ -644,3 +644,97 @@ async def test_unavailable_video_keeps_the_board_post(video_post, problem):
     assert payload['embeds'][0].description == '*idk, see original message*'
     assert str(message_id) in payload['content']
     board.send.assert_not_called()
+
+
+@pytest.mark.parametrize('provider', ['tenor', 'klipy'])
+async def test_animation_upload_and_repeat_edit(video_post, respx_mock, provider):
+    import httpx
+
+    from nova_core.ccboard.delivery import edit_post
+
+    entry, board, _, source = video_post
+    link = f'https://{provider}.com/' + ('view/cat-gif-123' if provider == 'tenor' else 'gifs/cat')
+    host = 'media.tenor.com' if provider == 'tenor' else 'static.klipy.com'
+    video = f'https://{host}/example/cat.mp4'
+    stored = {'url': link, 'thumbnail_url': f'https://{host}/example/cat.png'}
+    if provider == 'tenor':
+        source.fetch_message.return_value.embeds = [discord.Embed.from_dict({'type': 'gifv', 'url': link, 'video': {'url': video}})]
+    else:
+        stored['video_url'] = video
+    entry.snapshot.content = MessageContent(text=link, embeds=[stored])
+    original = entry.snapshot.model_dump()
+    data = b'\x00\x00\x00\x10ftypisom0000'
+    route = respx_mock.get(video).mock(return_value=httpx.Response(200, content=data))
+    filename = f'ccboard-{message_id}.mp4'
+
+    async def capture(**kwargs):
+        (embed,) = kwargs['embeds']
+        assert embed.description == link
+        assert 'image' not in embed.to_dict()
+        if 'files' in kwargs:
+            (file,) = kwargs['files']
+            assert file.filename == filename
+            assert file.fp.read() == data
+
+    post = MagicMock(attachments=[], edit=AsyncMock(side_effect=capture))
+    board.fetch_message = AsyncMock(return_value=post)
+    await edit_post(entry, _make_cfg(), board, post_id)
+    assert 'files' in post.edit.await_args.kwargs
+    post.attachments = [MagicMock(filename=filename)]
+    await edit_post(entry, _make_cfg(), board, post_id)
+    assert 'files' not in post.edit.await_args.kwargs
+    assert route.call_count == 1
+    assert 'authorization' not in route.calls[0].request.headers
+    assert source.fetch_message.await_count == int(provider == 'tenor')
+    assert entry.snapshot.model_dump() == original
+
+
+@pytest.mark.parametrize('failure', ['changed_link', 'redirect', 'untrusted', 'oversize', 'invalid', 'timeout', 'missing'])
+async def test_animation_falls_back_to_thumbnail(video_post, respx_mock, failure):
+    import httpx
+
+    from nova_core.ccboard.delivery import deliver
+
+    entry, board, _, source = video_post
+    link = 'https://tenor.com/view/cat-gif-123'
+    thumbnail = 'https://media.tenor.com/example/cat.png'
+    video = 'https://media.tenor.com/example/cat.mp4'
+    stored = {'url': link, 'thumbnail_url': thumbnail, 'video_url': video}
+    if failure == 'untrusted':
+        stored['video_url'] = 'https://media.tenor.com.example.org/example/cat.mp4'
+    elif failure == 'changed_link':
+        del stored['video_url']
+        source.fetch_message.return_value.embeds = [discord.Embed.from_dict({'type': 'gifv', 'url': link + '4', 'video': {'url': video}})]
+    elif failure == 'missing':
+        del stored['video_url']
+        source.fetch_message.side_effect = discord.NotFound(MagicMock(status=404), 'missing')
+    elif failure == 'redirect':
+        respx_mock.get(video).mock(return_value=httpx.Response(302, headers={'Location': 'https://example.org/video.mp4'}))
+    elif failure == 'oversize':
+        respx_mock.get(video).mock(return_value=httpx.Response(200, content=b'0000ftyp' + bytes(board.guild.filesize_limit)))
+    elif failure == 'timeout':
+        respx_mock.get(video).mock(side_effect=httpx.ReadTimeout('timed out'))
+    else:
+        respx_mock.get(video).mock(return_value=httpx.Response(200, content=b'not a video'))
+    entry.snapshot.content = MessageContent(text=link, embeds=[stored])
+    await deliver(entry, _make_cfg(), board.guild, board.send)
+    board.send.assert_awaited_once()
+    assert 'files' not in board.send.await_args.kwargs
+    (embed,) = board.send.await_args.kwargs['embeds']
+    assert embed.image.url == thumbnail
+    assert embed.description == link
+
+
+async def test_link_only_snapshot_recovers_still_when_video_is_unavailable(video_post, respx_mock):
+    from nova_core.ccboard.delivery import deliver, has_video
+
+    entry, board, _, source = video_post
+    link = 'https://tenor.com/view/cat-gif-123'
+    thumbnail = 'https://media.tenor.com/example/cat.png'
+    entry.snapshot.content = MessageContent(text=link)
+    source.fetch_message.return_value.embeds = [discord.Embed.from_dict({'type': 'gifv', 'url': link, 'thumbnail': {'url': thumbnail}})]
+    assert has_video(entry)
+    await deliver(entry, _make_cfg(), board.guild, board.send)
+    assert not respx_mock.calls
+    assert not entry.snapshot.content.embeds
+    assert board.send.await_args.kwargs['embeds'][0].image.url == thumbnail

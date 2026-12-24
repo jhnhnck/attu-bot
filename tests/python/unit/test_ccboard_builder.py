@@ -428,3 +428,14 @@ def test_quoted_video_is_never_used_as_an_image():
     assert quote.author.url == reply_jump_url
     assert 'image' not in quote.to_dict()
     assert main.description == 'hello'
+
+
+def test_tenor_preview_falls_back_to_thumbnail_instead_of_embedding_mp4_as_image():
+    link = 'https://tenor.com/view/cat-gif-123'
+    thumbnail = 'https://media.tenor.com/example/cat.png'
+    for video in (None, 'https://media.tenor.com/example/cat.mp4'):
+        stored = {'url': link, 'thumbnail_url': thumbnail, 'video_url': video}
+        entry = make_entry(snapshot=make_msg(text=link, embeds=[stored]))
+        (main,) = build_embeds(entry, make_config())
+        assert main.to_dict()['image']['url'] == thumbnail
+        assert main.description == link
