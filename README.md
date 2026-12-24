@@ -162,7 +162,7 @@ optional isolated work uses a branch in `.worktrees/<slug>/`. `scripts/dev-funct
 
 GitLab runs the dev Compose tests for branches, merge requests and tags. Use an isolated Docker-in-Docker runner tagged `docker` with an amd64 daemon, as in nova-discord. Enable the GitLab Container Registry and protect release tags so only release operators can create them. Only protected numeric tags pushed to GitLab (for example `85.1.6`) publish images after verification. Unprotected tags run tests only. Use GitLab's built-in registry credentials in CI. Keep production secrets off the runner.
 
-From a clean trunk checkout with release tags fetched, preview and then publish a patch with these commands. Use `minor` for an epoch-based minor bump.
+From a clean trunk checkout with release tags fetched, preview and then publish a patch with these commands. Both `patch` and `minor` read `~/.attu-epoch.toml`. When the Attu year advances, either starts the new year at `YEAR.0.0`. Within the same year, `patch` increments the patch number and `minor` starts the next minor line.
 
 ```sh
 git fetch origin --tags

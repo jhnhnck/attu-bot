@@ -148,9 +148,11 @@ def compute_attu_year() -> int:
 def compute_new_version(current: str, bump: str) -> tuple[str, str]:
     """return (new_version, tag) for the given bump type."""
     parts = current.split('.')
+    attu_year = compute_attu_year()
+    if attu_year > int(parts[0]):
+        return f'{attu_year}.0', f'{attu_year}.0.0'
     if bump == 'minor':
-        attu_year = compute_attu_year()
-        new_ver = f'{attu_year}.0' if attu_year != int(parts[0]) else f'{parts[0]}.{int(parts[1]) + 1}'
+        new_ver = f'{parts[0]}.{int(parts[1]) + 1}'
         return new_ver, f'{new_ver}.0'
 
     # patch - find latest tag matching current base, increment patch

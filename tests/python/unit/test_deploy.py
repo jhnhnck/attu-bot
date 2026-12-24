@@ -12,6 +12,7 @@ from unittest.mock import patch
 import deploy
 import pytest
 from deploy import abort, check_container_health, compute_new_version, deploy_only_run, parse_version, rebuild_and_check
+from freezegun import freeze_time
 
 
 def _proc(returncode: int = 0, stdout: str = '', stderr: str = '') -> subprocess.CompletedProcess:
@@ -58,21 +59,30 @@ class TestComputeNewVersion:
         assert ver == '2.0'
         assert tag == '2.0.0'
 
+    @pytest.mark.parametrize('current', ['90.2', '85.1.5'])
+    def test_patch_bump_starts_new_year(self, current):
+        with patch('deploy.compute_attu_year', return_value=91):
+            assert compute_new_version(current, 'patch') == ('91.0', '91.0.0')
+
+    def test_patch_bump_keeps_current_major_for_older_epoch(self):
+        with patch('deploy.compute_attu_year', return_value=90), patch('deploy.git_cmd', return_value='91.0.0'):
+            assert compute_new_version('91.0', 'patch') == ('91.0.1', '91.0.1')
+
     def test_patch_bump_no_existing_tags(self):
-        with patch('deploy.git_cmd', return_value=''):
+        with patch('deploy.compute_attu_year', return_value=1), patch('deploy.git_cmd', return_value=''):
             ver, tag = compute_new_version('1.2', 'patch')
         assert ver == '1.2.0'
         assert tag == '1.2.0'
 
     def test_patch_bump_increments_beyond_max(self):
-        with patch('deploy.git_cmd', return_value='1.2.0\n1.2.1\n1.2.2'):
+        with patch('deploy.compute_attu_year', return_value=1), patch('deploy.git_cmd', return_value='1.2.0\n1.2.1\n1.2.2'):
             ver, tag = compute_new_version('1.2', 'patch')
         assert ver == '1.2.3'
         assert tag == '1.2.3'
 
     def test_patch_bump_ignores_unrelated_tags(self):
         # tags from a different major.minor must not affect the result
-        with patch('deploy.git_cmd', return_value='1.1.9\n1.3.0\notherformat'):
+        with patch('deploy.compute_attu_year', return_value=1), patch('deploy.git_cmd', return_value='1.1.9\n1.3.0\notherformat'):
             ver, tag = compute_new_version('1.2', 'patch')
         assert ver == '1.2.0'
         assert tag == '1.2.0'
@@ -481,6 +491,8 @@ def _deploy_fixture(tmp_path, monkeypatch):
     remote = tmp_path / 'origin.git'
     trunk.mkdir()
     monkeypatch.chdir(trunk)
+    monkeypatch.setenv('HOME', str(tmp_path))
+    (tmp_path / '.attu-epoch.toml').write_text('[epoch]\ntime = 0\nyear = 1\nlength = 21\nrollover_minutes = 0\n')
     monkeypatch.setenv('GIT_CONFIG_GLOBAL', '/dev/null')
     monkeypatch.setenv('GIT_CONFIG_NOSYSTEM', '1')
     git = deploy.git_cmd
@@ -507,6 +519,7 @@ def _deploy_fixture(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(shutil.which('git') is None, reason='the container test image omits the host git client')
+@freeze_time('1970-01-02')
 def test_bump_rejected_atomically_then_resumed(tmp_path, monkeypatch, capsys):
     """real git worktrees and bare remote exercise publication with the build, lock and health wait simulated."""
     script, remote = _deploy_fixture(tmp_path, monkeypatch)
@@ -557,10 +570,14 @@ def test_partial_publication_report(capsys):
     assert 'origin refs/tags/1.0.1: absent or hidden' in report
 
 
-@pytest.mark.parametrize('mode', ['dry', 'success', 'reject', 'failed-tests', 'missing-trunk'])
+@pytest.mark.parametrize('mode', ['dry', 'success', 'reject', 'failed-tests', 'missing-trunk', 'new-year'])
+@freeze_time('1970-01-02')
 def test_registry_release_without_production_checkout(tmp_path, monkeypatch, mode):
     """real git publication against a bare remote, with only docker and uv simulated."""
     script, remote = _deploy_fixture(tmp_path, monkeypatch)
+    if mode == 'new-year':
+        (tmp_path / '.attu-epoch.toml').write_text('[epoch]\ntime = 0\nyear = 1\nlength = 1\nrollover_minutes = 0\n')
+    tag = '2.0.0' if mode == 'new-year' else '1.0.1'
     git = deploy.git_cmd
     git(['worktree', 'remove', str(tmp_path / 'prod')])
     git(['branch', '-d', 'prod'])
@@ -588,19 +605,19 @@ def test_registry_release_without_production_checkout(tmp_path, monkeypatch, mod
     monkeypatch.setattr('sys.argv', argv)
     with pytest.raises(SystemExit) as result:
         runpy.run_path(str(script), run_name='__main__')
-    assert result.value.code == int(mode not in {'dry', 'success'})
+    assert result.value.code == int(mode not in {'dry', 'success', 'new-year'})
     if mode in {'dry', 'missing-trunk'}:
         assert not calls
     else:
         assert calls[0] == ['docker', 'compose', '-f', 'docker-compose.dev.yml', 'run', '--build', '--rm', '--quiet-build', 'tests']
         assert calls[1:] == ([] if mode == 'failed-tests' else [['uv', 'lock']])
-    if mode in {'success', 'reject'}:
-        assert git(['rev-parse', '1.0.1']) == git(['rev-parse', 'HEAD']) != head
+    if mode in {'success', 'reject', 'new-year'}:
+        assert git(['rev-parse', tag]) == git(['rev-parse', 'HEAD']) != head
     else:
         assert git(['rev-parse', 'HEAD']) == head
-        assert not git(['tag', '--list', '1.0.1'])
-    if mode == 'success':
-        assert git(['rev-parse', 'refs/heads/trunk'], cwd=remote) == git(['rev-parse', '1.0.1'], cwd=remote) == git(['rev-parse', 'HEAD'])
+        assert not git(['tag', '--list', tag])
+    if mode in {'success', 'new-year'}:
+        assert git(['rev-parse', 'refs/heads/trunk'], cwd=remote) == git(['rev-parse', tag], cwd=remote) == git(['rev-parse', 'HEAD'])
         assert git(['rev-parse', 'prod'], cwd=remote) == git(['rev-parse', '1.0.0'])
     else:
         assert git(['ls-remote', '--refs', 'origin']) == before
