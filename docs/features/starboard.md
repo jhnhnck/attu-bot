@@ -1,6 +1,6 @@
 # Starboard
 
-legacy starboard is being retired per guild. see the [CCBoard cutover](ccboard.md#starboard-cutover) before changing either switch.
+legacy starboard is being retired per guild. see the [CCBoard cutover](./ccboard#starboard-cutover) before changing either switch.
 
 ---
 
@@ -111,7 +111,7 @@ color comes from the emoji in `emojis` with the highest count. falls back to `0x
 | `/stars leaderboard most-starred` | leaderboard - top users by messages on the starboard |
 | `/stars leaderboard most-given` | leaderboard - top users by stars given |
 
-the legacy `/fix starboard recover|recount|regen|purge` commands were removed with the `/fix` slash group; the ccboard equivalents are admin api ops (see [ccboard.md](ccboard.md)), the legacy starboard has no replacement
+the legacy `/fix starboard recover|recount|regen|purge` commands were removed with the `/fix` slash group; the ccboard equivalents are admin api ops (see [ccboard.md](./ccboard)), the legacy starboard has no replacement
 
 ---
 

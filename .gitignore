@@ -26,9 +26,6 @@ venv/
 # type checker / linter caches
 .ruff_cache/
 
-# mkdocs build output
-site/
-
 # config files
 attu-bot.toml
 

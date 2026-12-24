@@ -32,8 +32,6 @@ dev = [
     "pip-audit",
     "basedpyright>=1.39.0",
     "termcolor",
-    "mkdocs-material",
-    "mkdocstrings[python]",
     "vulture",
 ]
 

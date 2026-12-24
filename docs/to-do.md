@@ -13,7 +13,6 @@ _see the [meta](#meta) section at the end of this file for format reference._
 - `low priority` `medium effort` update docs, notes, and readme; reorganize and consolidate notes
 - `low priority` `low effort` scan for files over ~300 lines; add to-do items for any that should be split up
 - `medium priority` `low effort` scan codebase for TODO and FIXME comments; add any new items to the to-do list
-- ⭕ `low priority` `no effort` `docs/bugs.md` has a stray `## open` section after `## meta` holding one mkdocstrings item; it is outside the file's declared section list (untriaged / triaged / resolved / meta) and probably belongs under `## untriaged`
 - ⭕ `low priority` `no effort` `docs/to-do.md` meta lists a `coverage` section that does not exist in the file; drop it from the section list or add the section back
 - ⭕ `low priority` `low effort` `.gitignore` still ignores `notes/plans/` and `notes/reports/`, but plans now live tracked in `.claude/plans/` and `notes/` only holds `plans/archived/`; drop the dead ignore lines (and the leftover `notes/` dir if nothing else lands there)
 
@@ -33,7 +32,7 @@ _see the [meta](#meta) section at the end of this file for format reference._
 
 ### ccboard
 
-the [starboard cutover](features/ccboard.md#starboard-cutover) uses `ccboard convert` in the admin CLI. rehearsal, per-guild cutover and retirement are tracked in `.claude/plans/ccboard-migration/`. carried from plan: ccboard (2026-06-05)
+the [starboard cutover](features/ccboard#starboard-cutover) uses `ccboard convert` in the admin CLI. rehearsal, per-guild cutover and retirement are tracked in `.claude/plans/ccboard-migration/`. carried from plan: ccboard (2026-06-05)
 
 - ⭕ `high priority` `medium effort` before enabling ccboard on any production guild, run the watcher↔auditor concurrent-lock smoke check: add a real reaction to a tracked message while `ccboard recount <link> --confirm` runs on the same message; verify no duplicate `ReactionDocument`, no phantom, no point-aggregate corruption. this is the live-discord verification that unit tests cannot cover. 🎯 carried in from plan: ccboard #13 (2026-06-05)
 - ⭕ `medium priority` `medium effort` wiki-attribution pass: parse the wiki editor username from webhook notification messages (first markdown link, pattern `[Username](wiki-url)`) and resolve to a discord user via a `wiki_identities` collection. gated behind a separate flag or manual-only trigger. 🎯 carried in from plan: ccboard #7 (2026-06-05)
@@ -185,6 +184,7 @@ the [starboard cutover](features/ccboard.md#starboard-cutover) uses `ccboard con
 - 🔴 `2026-09-06` replace rule codes with rule names in `lint.ignore` and `lint.per-file-ignores` (46 RUF201 violations, ruff autofix)
 - 🔴 `2026-09-06` RUF103 suppression syntax and the S108/PLR0915/PLW0603/S105 cluster in `events.py`, `wiki/__init__.py`, and `test_wiki_http.py` no longer fire; `# ruff: ignore[...]` is valid again in ruff 0.16.6
 - 🔴 `2026-09-06` convert 63 `logger.error` calls in except blocks to `logger.exception` (TRY400) and strip the now-redundant exception interpolation from all 60 affected messages (TRY401); structlog's `format_exc_info` carries the error text on the traceback lines instead
+- 🔴 `2026-12-24` resolved the stray open section in the bug log during Wiki migration
 
 ### testing
 
@@ -233,5 +233,5 @@ bugs go in `docs/bugs.md`, not here. this file is for features, refactors, audit
 
 ```yaml
 last_updated: 2026-12-24
-total_completed: 78
+total_completed: 79
 ```

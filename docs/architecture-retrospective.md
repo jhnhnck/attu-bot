@@ -2,7 +2,7 @@
 
 if we started AttuBot over, we'd keep the monorepo and build a modular monolith around feature services. a slash command, a scheduled task, and an admin request should all be able to advance a year through the same operation. the calendar should work without starting a Discord client.
 
-the [architecture reference](architecture.md) describes the current system. the changes below are proposals, except for keeping FerretDB in production and retiring legacy starboard in favor of CCBoard. rehearsal of the [cutover procedure](features/ccboard.md#starboard-cutover) is underway.
+the [architecture reference](./architecture) describes the current system. the changes below are proposals, except for keeping FerretDB in production and retiring legacy starboard in favor of CCBoard. rehearsal of the [cutover procedure](features/ccboard#starboard-cutover) is underway.
 
 ## lessons for a rebuild
 
@@ -16,7 +16,7 @@ importing `nova_core.client.core` gives callers the bot, configuration, and data
 
 ### 3. give guild settings one schema
 
-the [configuration system](config-system.md) separates deployment settings from guild settings. keep those tiers. share typed nested guild settings across admin validation, storage, and runtime loading so a field cannot silently disappear between them.
+the [configuration system](./config-system) separates deployment settings from guild settings. keep those tiers. share typed nested guild settings across admin validation, storage, and runtime loading so a field cannot silently disappear between them.
 
 | kind of data | examples | owner |
 |---|---|---|
@@ -44,7 +44,7 @@ following a calendar change currently means tracing commands, client models, sch
 
 ### 7. retire legacy starboard in favor of CCBoard
 
-maintaining two board implementations leaves fixes unevenly distributed. CCBoard already handles multi-image galleries and media cases that remain in the legacy backlog. make [CCBoard](features/ccboard.md) the sole implementation and keep `/stars` as the proposed user-facing interface.
+maintaining two board implementations leaves fixes unevenly distributed. CCBoard already handles multi-image galleries and media cases that remain in the legacy backlog. make [CCBoard](features/ccboard) the sole implementation and keep `/stars` as the proposed user-facing interface.
 
 the admin CLI previews the copy with `ccboard convert`. the converter preserves board message IDs. recovery starts from a verified backup and uses discovery and recount where possible. reactions since the backup can be lost. reverse synchronization is outside the migration scope.
 

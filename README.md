@@ -2,6 +2,17 @@
 
 A Discord bot for the Attu Project that automates in-universe timekeeping, year-transition announcements, wiki management, and related server utilities.
 
+## documentation
+
+The [GitLab Wiki](/jhn/doom-bot/-/wikis/home) holds the project handbook and API reference. `docs/` is a tracked snapshot for offline use. Its links use GitLab Wiki page paths.
+
+To update the snapshot, clone the project Wiki beside this checkout and compare its default branch (`trunk`) with `docs/`. Reconcile any local changes before copying pages. Keep `home.md` and `_sidebar.md` in sync and update the static API reference when signatures change. Wiki publication requires a separate push.
+
+```sh
+git clone git@gitlab-ssh.xffxe4.lol:jhn/doom-bot.wiki.git ../doom-bot.wiki
+diff -ru --exclude=.git docs ../doom-bot.wiki
+```
+
 ## features
 
 - tracks in-universe time and automates year transitions: announcements, channel name updates, wiki edits
@@ -61,7 +72,7 @@ A Discord bot for the Attu Project that automates in-universe timekeeping, year-
 
 ### admin
 
-- **/time**: controls passage of in-universe time (admin only; see [docs/features/timekeeping.md](docs/features/timekeeping.md))
+- **/time**: controls passage of in-universe time (admin only; see [timekeeping](/jhn/doom-bot/-/wikis/features/timekeeping))
   - **/time advance**: manually advances to the next year, ignoring all checks
   - **/time pause**: pauses the passage of time
   - **/time resume**: resumes the passage of time
@@ -85,7 +96,7 @@ repair and diagnostic operations are no longer slash commands. they live on attu
 |---|---|
 | guilds | list guilds, channels, roles; read and patch per-guild config keys; enable or disable features |
 | reload | guild, theme, or system reload signals |
-| ops | message backfill (channel or guild), [ccboard conversion](docs/features/ccboard.md#starboard-cutover) (`POST /api/admin/ops/{slug}/ccboard/convert`, `POST /api/admin/ops/{slug}/ccboard/regen-linked` and `POST /api/admin/ops/{slug}/ccboard/status`), ccboard regen/purge/recover/cleanup/recount, logo and emoji-sync and year-links triggers, version/scheduler/year-stats/epoch info, message inspection |
+| ops | message backfill (channel or guild), [ccboard conversion](/jhn/doom-bot/-/wikis/features/ccboard#starboard-cutover) (`POST /api/admin/ops/{slug}/ccboard/convert`, `POST /api/admin/ops/{slug}/ccboard/regen-linked` and `POST /api/admin/ops/{slug}/ccboard/status`), ccboard regen/purge/recover/cleanup/recount, logo and emoji-sync and year-links triggers, version/scheduler/year-stats/epoch info, message inspection |
 
 Production Compose publishes the API at `http://127.0.1.6:8080` on the host. Use that address as the local forwarding target.
 
@@ -129,7 +140,7 @@ uv run python apps/bot/doom-bot.py bot
 
 ## development
 
-see [docs/architecture.md](docs/architecture.md) for package layout and file roles; coding conventions and project rules live in [AGENTS.md](AGENTS.md).
+see [architecture](/jhn/doom-bot/-/wikis/architecture) for package layout and file roles; coding conventions and project rules live in [AGENTS.md](AGENTS.md).
 
 ### worktrees
 

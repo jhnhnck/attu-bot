@@ -1,4 +1,4 @@
-# <topic> to-do list
+# `<topic>` to-do list
 
 _see the [meta](#meta) section at the end of this file for format reference._
 

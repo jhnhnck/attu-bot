@@ -1,6 +1,6 @@
 # AttuBot / Doom Bot
 
-Project overrides for the global Codex skills. Architecture is in `docs/architecture.md`, configuration in `docs/config-system.md`, style guides in `docs/style/`, feature specs in `docs/features/`, backlog in `docs/to-do.md`, and bug log in `docs/bugs.md`.
+Project overrides for the global Codex skills. The GitLab Wiki is canonical. Keep the tracked `docs/` snapshot aligned with Wiki `trunk`. Check for upstream edits before reconciling changes. Wiki pushes require explicit permission. Architecture is in `docs/architecture.md`, configuration in `docs/config-system.md`, style guides in `docs/style/`, feature specs in `docs/features/`, backlog in `docs/to-do.md`, and bug log in `docs/bugs.md`.
 
 ## rules
 
@@ -33,7 +33,7 @@ Walk before reporting a feature, fix, or refactor done and before preparing its 
 - Migrations: every new migration in `apps/bot/nova_core/client/migrations.py` has a backup/rollback path and rollback test in `tests/python/unit/test_migrations.py` before merging
 - Config: new fields have a roundtrip test saving a non-default value and reloading through `NovaConfig.load_guild()` or the appropriate persistence consumer. Complete the tier-specific plumbing below
 - Admin API: mutations trigger reload after save, guild config invalidates the cache, snowflakes are JSON strings, new routes are registered under `/admin`, and route unit tests are added
-- Docs: changed behavior/storage updates its feature spec and `last_updated`; new slash commands/admin routes update `README.md` and the relevant `docs/architecture.md` tables; new stable features get a spec and `mkdocs.yml` nav entry. Update backlog/bug records when relevant
+- Docs: changed behavior/storage updates its feature spec and `last_updated`; new slash commands/admin routes update `README.md` and the relevant `docs/architecture.md` tables; new stable features get a spec and links in `docs/home.md` and `docs/_sidebar.md`. Update backlog/bug records when relevant
 - Lint: `uv run ruff check .` and `uv run ruff format --check .` are clean for touched source files; report pre-existing debt separately. Every suppression has a reason; no em-dashes in new text
 - Final gate: all applicable obligations are satisfied; nothing pushed or deployed without explicit instruction. Local commits are authorized
 

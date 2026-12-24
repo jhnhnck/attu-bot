@@ -4,7 +4,7 @@ AttuBot (`doom-bot` repo) is a Discord bot for the Attu Project automating in-un
 
 Entry point: `apps/bot/doom-bot.py` launches the Discord bot (pycord).
 
-see the [architecture retrospective](architecture-retrospective.md) for design lessons and proposed changes.
+see the [architecture retrospective](./architecture-retrospective) for design lessons and proposed changes.
 
 ---
 
@@ -83,9 +83,8 @@ background tasks managed by `TaskScheduler`. each task extends `BaseTask` (`on_s
 | `nova_year.py` | `NovaYearTask` - checks for year rollover on schedule; `job_construct_year_links()` helper |
 | `message_backfill.py` | `MessageBackfillTask` - periodic scan of configured channels to store unseen messages |
 | `logo_update.py` | `LogoUpdateTask` - refreshes the bot's avatar on a schedule |
-| `db_backup.py` | `DatabaseBackupTask` - daily mongodump with [verified archive publication](features/tasks.md#database-backups) |
+| `db_backup.py` | `DatabaseBackupTask` - daily mongodump with [verified archive publication](features/tasks#database-backups) |
 | `error_hook.py` | `ErrorHookTask` - periodic flush of queued webhook error notifications |
-| `reload_watcher.py` | `ReloadWatcherTask` - polls MongoDB for reload signals |
 | `presence.py` | `PresenceUpdateTask` - updates bot presence to reflect hatched egg count; 30-minute schedule |
 | `egg_cleanup.py` | `EggCleanupTask` - deletes non-egg messages from egg threads |
 | `reminder.py` | `ReminderTask` - dynamic scheduling; delivers in-universe date reminders when haracalnde dates arrive |
@@ -100,7 +99,7 @@ background tasks managed by `TaskScheduler`. each task extends `BaseTask` (`on_s
 
 ## package: `apps/bot/nova_core/starboard/`
 
-legacy reaction processing, rendering and post synchronization live in `handlers.py`. the [CCBoard cutover](features/ccboard.md#starboard-cutover) keeps the legacy records for recovery.
+legacy reaction processing, rendering and post synchronization live in `handlers.py`. the [CCBoard cutover](features/ccboard#starboard-cutover) keeps the legacy records for recovery.
 
 ## package: `apps/bot/nova_core/ccboard/`
 
@@ -219,7 +218,7 @@ packages/
 config/                      # sample/reference config files (not used at runtime)
 scripts/                     # utility scripts (backup, migration, test runner, bridge_curl)
 tests/                       # pytest test suites
-docs/                        # mkdocs source: architecture, config system, features, style, to-do, bugs
+docs/                        # GitLab Wiki pages: architecture, config system, features, style, to-do, bugs
 .claude/plans/               # active multi-phase plans; archived/ holds shipped ones
 wip/                         # work-in-progress scratch space (excluded from lint)
 ```
