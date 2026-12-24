@@ -62,11 +62,26 @@ a restore loses database changes since the snapshot. recovery is best effort. Di
 
 **merge gate:** all guilds verified and observation complete
 
+before removing the package, move rendering and jump-link parsing used by `ccboard/builder.py` and `ccboard/watcher.py`. account for the legacy repository and document imports in the watcher, converter, overrides and maintenance. remove the default-on feature flag together with its consumers, including the explicit opt-out in `playground open`. preserve existing board links and vote redirects.
+
 ## status
 
 | phase | status |
 |---|---|
 | 0 - preview and conversion controls | closed in 68f3d78 |
-| 1 - rehearsal | in progress |
-| 2 - cutover and observation | not started |
-| 3 - retire legacy starboard | not started |
+| 1 - rehearsal | offline rehearsal passed, controlled Discord check unverified |
+| 2 - cutover and observation | in progress, Attu converted and Playground enabled |
+| 3 - retire legacy starboard | blocked on observation and guild verification |
+
+## observation checklist - 2026-12-24
+
+see the [operator results](log.md#attu-project) for counts and exceptions. production proceeded before all rehearsal evidence was recorded. do not repeat conversion to fill those gaps.
+
+- [x] Attu converted with both boards paused. linked edits completed. CCBoard enabled and legacy Starboard disabled at cutover
+- [x] Attu recovery finished with three inaccessible channels. duplicate review returned zero after cleanup and resume
+- [x] Playground uses a new board. CCBoard enabled, Starboard disabled and current permissions ready
+- [ ] confirm the pre-cutover archive passed integrity checks. record the controlled watcher and auditor check or an explicit decision on the remaining rehearsal gap
+- [ ] verify the Attu manager drained the regeneration queue. inspect existing links, media and scores, and account for the 15 originally unlinked qualifying entries. review the three skipped channels for intended exclusions or outstanding recovery
+- [ ] verify live reaction changes on originals and board posts during a controlled recheck. check one vote per linked person, shared leaderboard credit, streaks and the posted/unposted split in `/stars random` and `/stars lost`
+- [ ] confirm Playground intake and exclusions after opening, then verify a permitted post and its reactions. confirm excluded channels stay out of storage and the board
+- [ ] record the observation period and final feature state for both guilds. check for recurring duplicates or unresolved edits before retiring legacy code

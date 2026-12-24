@@ -162,3 +162,24 @@ checks before commit - unit yes (1,345), component yes (196), integration yes (2
 the operator reported a 409. their read-only check found the expected unlinked sources for both merges. review item #159 now has a board post and the missing regular star. removed the redundant vote override from the prepared private settings and preserved the original rehearsal settings separately. using the backup with just these two reported changes gives 5,110 linked posts, 15 qualifying unlinked entries, two merges and no manual vote edits. production settings update and repeat preview remain pending.
 
 the converter now reports each mismatched source, expected post and current post before writing. checks before commit - unit yes (1,346), component yes (196), integration yes (21), private fixture check yes, docs and diff yes, touched formatting and lint yes. repository lint and formatting clean no (118 existing findings, three unrelated format differences). new config, schema, API routes and commands n/a. live configuration changes, Discord access, push and deployment no.
+
+### 2026-12-24 - production cutover and observation
+
+operator results supersede the earlier pending status and override checks. the admin bridge returned status and the paused preview succeeded after the obsolete vote override was removed. the operator listed the 45 MB pre-cutover archive `2026-12-23_194817.tar.bz2`. its integrity check was not reported. the successful isolated restores used the earlier `124415` archive. the controlled Discord concurrency check remains unverified.
+
+#### Attu Project
+
+- both boards were off for the final preview. confirmed conversion matched the preview with 6,307 entries, 18,745 reactions, seven exclusions and two merges with three overlapping votes. no manual vote changes. 79 votes collapsed, five linked votes suppressed and 111 self-votes skipped. eight standalone bot posts reviewed, zero unresolved bot replies. apply fetched both missing snapshots and produced no placeholders
+- 5,122 linked posts included 214 below threshold. 154 entries qualified on negative votes. 15 qualifying entries were unlinked. the linked edit pass stopped at 2,468 on an invalid embed. the operator subsequently reported 5,122 edits complete with zero changed targets, missing posts, forbidden edits or exclusions
+- CCBoard went live with legacy Starboard off. star +5, ccup +2 and ccdown -2. super reactions add one in the vote direction. either side qualifies independently at six points in magnitude. net points determine credit. the final reported settings included the custom points emoji, two account links, three display names and shared leaderboard credit for poof_
+- recovery initially treated existing displays as originals. disabling the board interrupted apply at 17/64 channels. the first cleanup removed 177 entries and deleted 17 posts. one unmatched live vote stopped deletion of the last duplicate. the next cleanup removed that entry after its post was already missing. totals were 178 duplicate entries and 18 published duplicates accounted for
+- resumed apply finished 64/64 channels with 20,505 messages, 735 scanned, 172 untracked, 172 created, zero unavailable, 128 displays skipped and three channels skipped. creation counts include work before interruption and do not measure surviving posts. the final duplicate check found zero entries and zero published duplicates
+- subsequent `ccboard regen` marked 6,315 entries dirty. the manager processes this queue separately. `ccboard status` still showed the completed recovery. the scheduler listed the manager, but queue completion and final publication counts remain unverified
+
+#### jhn's Playground
+
+the secondary guild had empty legacy settings. opening explicitly disabled legacy Starboard. the year lookup write persisted despite a bridge timeout. the operator then enabled CCBoard and verified current permissions with 33 passing, zero missing, zero unknown and 12 skipped. the latest intake readback was disabled with eight exclusions. retention was indefinite at preview. no final intake or retention readback was supplied. this is a new board with no reported historical conversion.
+
+#### verification and landing
+
+the recovery safeguards and cleanup landed via `2da8c2d` including `23fd444` and `2d0473b`. the manual auditor registration fix `c142939` passed 1,525 unit, 226 component and 21 integration tests. these commits are ancestors of local trunk and the tracked origin/trunk at `88f23f0` (91.1.1). deployment of that release is unverified. this update used operator output and local history only. phase 2 remains open and legacy retirement is blocked.
