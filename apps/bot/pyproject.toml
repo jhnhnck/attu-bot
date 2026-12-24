@@ -1,6 +1,6 @@
 [project]
 name = "nova-core"
-version = "91.0.7"
+version = "91.1"
 requires-python = "==3.13.*"
 dependencies = [
     "aiohttp",

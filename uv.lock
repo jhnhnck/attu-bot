@@ -788,7 +788,7 @@ wheels = [
 
 [[package]]
 name = "nova-core"
-version = "91.0.7"
+version = "91.1"
 source = { virtual = "apps/bot" }
 dependencies = [
     { name = "aiohttp" },
