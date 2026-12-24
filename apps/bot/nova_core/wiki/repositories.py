@@ -34,6 +34,15 @@ class WikiViewRepository:
             upsert=True,
         )
 
+    async def move(self, doc: WikiViewDocument, index: int) -> bool:
+        """advance only a still-active view with the original identity, never recreate it."""
+        import time
+
+        identity = doc.model_dump(include={'message_id', 'channel_id', 'guild_id', 'invoker_user_id', 'endpoint', 'credentials', 'current_index'})
+        identity['expires_at'] = {'$gt': time.time()}
+        result = await self.db[self.COLLECTION].update_one(identity, {'$set': {'current_index': index}})
+        return bool(result.matched_count)
+
     async def get(self, message_id: int) -> WikiViewDocument | None:
         """fetch view state by message id."""
         raw = await self.db[self.COLLECTION].find_one({'message_id': message_id})

@@ -22,7 +22,10 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 async def setup_menus(guild_pair, monkeypatch):
+    from nova_core.config import WikiProfile
+
     primary, secondary = guild_pair
+    monkeypatch.setattr(config, 'wiki_profiles', {'attu': WikiProfile(guild_id=111, endpoint='https://attuproject.org/', user='u', key='k', page='Home')})
     bot = discord.Bot(intents=discord.Intents.none(), auto_sync_commands=False)
     bot._connection.user = MagicMock(id=555)
     monkeypatch.setattr(client.command_ping, 'id', None)
@@ -137,3 +140,16 @@ async def test_playground_board_menu_excludes_maintenance_and_eggs(setup_menus):
     await menus.sync()
     assert not menus.applied[secondary.id]
     assert not {'egg', 'eggs'}.intersection(cmd['name'] for cmd in menus.applied[primary.id])
+
+
+async def test_secondary_wiki_has_only_reads(setup_menus):
+    from attu_models.wiki import WIKIPEDIA, WikiSettings
+
+    menus, first, second, _ = setup_menus
+    second.wiki = WikiSettings(endpoint=WIKIPEDIA)
+    await menus.connect()
+    await menus.sync()
+    (wiki,) = menus.applied[second.id]
+    assert {child['name'] for child in wiki['options']} == {'lookup', 'random'}
+    primary = next(cmd for cmd in menus.applied[first.id] if cmd['name'] == 'wiki')
+    assert 'block' in {child['name'] for child in primary['options']}

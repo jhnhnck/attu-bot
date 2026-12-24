@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, PrivateAttr, StrictBool, ValidationError,
 
 from attu_models.documents import AccountLinks, BoardDisplayNames, BoardExclusions, BoardOverrides, MessageIntake, NegativeThreshold, StandaloneBotPosts
 from attu_models.personalities import Messages, Profile
+from attu_models.wiki import Installation, WikiBinding, WikiSettings
 from nova_core import __config_version__, __schema__
 from nova_core.database.repositories import ConfigRepository
 
@@ -76,10 +77,14 @@ class BotTheme(BaseModel):
 
 # NOTE: API keys stored in .toml file
 class WikiAuth(BaseModel):
-    key: str
+    key: str = Field(repr=False)
     page: str
     user: str
-    endpoint: str
+    endpoint: Installation
+
+
+class WikiProfile(WikiAuth, WikiBinding):
+    pass
 
 
 class GuildChannels(BaseModel):
@@ -242,6 +247,7 @@ class GuildConfig(BaseModel):
     users: GuildUsers
     starboard: GuildStarboard = GuildStarboard()
     ccboard: GuildCCBoard = GuildCCBoard()
+    wiki: WikiSettings | None = None
     profile: Profile | None = None
     messages: Messages = Field(default_factory=dict)
     eggs: StrictBool | None = None
@@ -297,7 +303,6 @@ class NovaConfigRepr(TypedDict):
     guild_entries: list[GuildEntry]
     guilds: list[GuildConfigExport]
     bot: BotConfig
-    wiki: WikiAuth
 
 
 # --- exceptions ---
@@ -328,6 +333,7 @@ class NovaConfig:
         self.config_version: str = __schema__
         self.backup: BackupConfig = None
         self.wiki: WikiAuth = None
+        self.wiki_profiles: dict[str, WikiProfile] = {}
         self.theme: BotTheme = None
         self.bot: BotConfig = None
         self.bot_token: str = None
@@ -360,6 +366,17 @@ class NovaConfig:
             'ready': asyncio.Event(),
             'reload': asyncio.Event(),
         }
+
+    def _load_wiki_profiles(self) -> None:
+        self.wiki = WikiAuth(**self._raw['auth']['wiki'])
+
+        primary = self.get_guild_by_role('primary')
+        profiles = {name: WikiProfile(**value) for name, value in self._raw['auth'].get('wiki_profiles', {}).items()}
+        if 'attu' in profiles:
+            raise ValueError
+        if primary:
+            profiles['attu'] = WikiProfile(guild_id=primary.id, **self.wiki.model_dump())
+        self.wiki_profiles = profiles
 
     def on_init(self):  # noqa: PLR0915, PLR0912 - sequential config section loading with try/except per section
         logger.info('starting initial config loading stage')
@@ -414,11 +431,9 @@ class NovaConfig:
             raise ConfigLoadError('invalid database configuration')
 
         try:
-            self.wiki = WikiAuth(**self._raw['auth']['wiki'])
-
-        except ValidationError:
-            logger.exception('failed to validate wiki auth configuration')
-            raise ConfigLoadError('invalid wiki auth configuration')
+            self._load_wiki_profiles()
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise ConfigLoadError('invalid wiki auth configuration') from None
 
         try:
             self.backup = BackupConfig(**self._raw.get('backup', {}))
@@ -474,7 +489,7 @@ class NovaConfig:
             system_config = SystemConfigDocument(
                 version='0.0.0',
                 error_log=[0, 0],
-                error_hook=f'{self.wiki.endpoint}/invalid-webhook',
+                error_hook=f'{self.wiki.endpoint}invalid-webhook',
                 primary_guild=primary_entry.id if primary_entry is not None else 0,
             )
             await self.config_repo.save_system(system_config)
@@ -663,6 +678,7 @@ class NovaConfig:
                     users=GuildUsers(**doc.users),
                     starboard=GuildStarboard(**doc.starboard),
                     ccboard=GuildCCBoard(**doc.ccboard),
+                    wiki=doc.wiki,
                     profile=doc.profile,
                     messages=doc.messages,
                     eggs=doc.eggs,
@@ -673,6 +689,9 @@ class NovaConfig:
                     retention=doc.retention,
                 )
 
+            from nova_core.wiki import retire
+
+            await retire(guild)
             if guild not in self.valid_guilds:
                 self.valid_guilds.append(guild)
 
@@ -780,7 +799,7 @@ class NovaConfig:
 
                 result[key] = guilds
 
-            elif key in banned_keys or key.startswith('_') or callable(value) or value is None:
+            elif key in {'wiki', 'wiki_profiles'} or key in banned_keys or key.startswith('_') or callable(value) or value is None:
                 continue
 
             else:

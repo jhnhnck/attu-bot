@@ -26,6 +26,8 @@ For edits, switch to `trunk` inside `docs/` and pull with `--ff-only` before mak
 
 `/ping` is global. The list below describes the primary guild. Other guilds start with only `/ping`. In nova-admin, `feature on year_lookup` adds `/year check` to the selected secondary guild. Use `feature off year_lookup` to remove it. The lookup uses the guild's configured epoch. Playground's Gregorian calendar is still pending.
 
+The existing Attu wiki login stays bound to the primary guild. To enable read-only English Wikipedia in a secondary guild, select it in nova-admin and use `config set wiki {"endpoint":"https://en.wikipedia.org/w/"}`. This adds `/wiki lookup` and `/wiki random`. See [wiki access](/jhn/doom-bot/-/wikis/features/playground#wiki-access) for session and reset behavior.
+
 With CCBoard enabled, secondary guilds also get `/stars random`, `/stars lost` and `/stars leaderboard`. The primary guild reserves rechecks, color, pong and version for administrators. Egg gameplay stays in the primary guild. Set `bot.emoji_guild_id` in startup TOML to select the shared host independently.
 
 Use `profile list`, `profile preview playground` and `profile compare playground` in nova-admin to check the [community wording](/jhn/doom-bot/-/wikis/features/playground#commands-and-personality). The existing guild config endpoint exposes `profiles` for inspection and accepts patches to `profile` and `messages.<key>`. A null message resets that key.

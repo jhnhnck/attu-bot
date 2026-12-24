@@ -65,3 +65,15 @@ Integrated local trunk through `562010b` in `b0db8ff` and the matching Wiki thro
 ## 2026-12-24 phase 2 close
 
 Local implementation yes, `cd58e04` with Wiki `c33b3a4`. Landing and operator evidence no. Keep the board fixture disabled until the operator batch and verify the actual emoji host, channel audience, guild permissions and guild menus before opening. Publish the Wiki branch first when authorized. Phase 3 has not started.
+
+## 2026-12-24 phase 3 start
+
+Phase 2 published and verified on feature/playground at 82f00c9, Wiki c33b3a4. Phase 1 is an ancestor. Phase 3 in .worktrees/playground covers isolated clients, write authorization and bound search views. Exit checks follow plan.md. Baseline 1,708 passing tests, 111 Ruff findings and two formatting differences. No live requests.
+
+## 2026-12-24 phase 3 verification
+
+- Tests yes. The final `uv run python scripts/run_tests.py -v` passed 1,478 unit, 220 component and 21 integration tests against the fixture configuration and local development MongoDB. The repository test checks cursor movement against guild, endpoint, profile and invoker and prevents recreation of a removed view.
+- Mock compensation yes. Pycord registration, extension imports and current-command allow and deny paths passed. The shared process test exercises both HTTP clients with intercepted requests, then closes and restores the views. The real guild reload closes only its session. Tests cover article URLs, thumbnails, random articles, pagination, legacy records, expiry on revocation, redirect rejection, failed login, mid-login revocation, isolated cookies, activity reactions and anonymous mutation refusals. Attu block and year update paths used offline fixtures.
+- Configuration and admin yes. The existing Attu section supplies a primary-only binding. With no primary, the legacy login is unavailable. Guild settings roundtrip, validation, cache invalidation, reload and redaction passed. No new routes, slash command definitions or migration scripts. Rollback test not applicable. Legacy view rows without an endpoint expire on restore.
+- Documentation yes. Wiki `e2a7325`, README and sample TOML cover installation permissions and reset behavior. Source check used the [public Wikipedia full-text response](https://en.wikipedia.org/w/rest.php/v1/search/page?q=Earth&limit=1). The title-only URL was unavailable through the web tool. Wikipedia ranks exact titles within full-text results, while Attu keeps both requests. No authenticated live requests.
+- Lint and format on changes yes. All 27 touched Python files formatted. No new Ruff findings against phase 2. Repository clean no, 110 existing findings and two unrelated formatting differences. Scope, reference and diff checks yes. No unresolved phase blockers. No phase 3 push, trunk landing, operator rollout, Discord access or deployment.

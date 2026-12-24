@@ -36,8 +36,10 @@ _READY_SENTINEL = '/tmp/bot-ready'  # ruff: ignore[hardcoded-temp-file] - intent
 async def _shutdown(exit_code: int = 1):
     from nova_core.client.core import db
     from nova_core.tasks.scheduler import scheduler
+    from nova_core.wiki import close_all
 
     await scheduler.stop_all()
+    await close_all()
 
     if db.client:
         await db.client.close()
@@ -57,7 +59,10 @@ async def _graceful_shutdown():
     logger.info('SIGTERM received; shutting down gracefully')
     asyncio.get_running_loop().remove_signal_handler(signal.SIGTERM)
 
+    from nova_core.wiki import close_all
+
     await scheduler.stop_all()
+    await close_all()
 
     if db.client:
         await db.client.close()
@@ -75,7 +80,7 @@ async def _restore_wiki_views():
     """restore persistent wiki lookup views from db on startup."""
     try:
         from attu_wiki.models import PageSummary, SearchResult
-        from nova_core.commands.wiki import WikiLookupView, _get_view_repo, build_wiki_embed
+        from nova_core.commands.wiki import WikiLookupView, _get_view_repo, active_view, build_wiki_embed
         from nova_core.wiki import get_wiki
 
         repo = _get_view_repo()
@@ -85,16 +90,27 @@ async def _restore_wiki_views():
 
         active = await repo.all_active()
         if active:
-            wiki = get_wiki()
-            site_info = await wiki.search.site_info()
+            restored = 0
             for doc in active:
+                if not active_view(doc):
+                    await repo.delete(doc.message_id)
+                    continue
+                try:
+                    wiki = get_wiki(doc.guild_id)
+                    site_info = await wiki.search.site_info()
+                    page_title = doc.page_titles[doc.current_index]
+                    summary = await wiki.pages.get_summary(page_title) or PageSummary(title=page_title, extract='')
+                except Exception:
+                    logger.exception('skipping unavailable wiki search')
+                    continue
+                if not active_view(doc):
+                    continue
                 pages = [SearchResult(title=t, key=k) for t, k in zip(doc.page_titles, doc.page_keys)]
-                page = pages[doc.current_index]
-                summary = await wiki.pages.get_summary(page.title) or PageSummary(title=page.title, extract='')
                 embed, url = build_wiki_embed(summary, site_info)
-                view = WikiLookupView(doc.message_id, doc.invoker_user_id, pages, site_info, embed, url, doc.current_index)
+                view = WikiLookupView(doc, pages, site_info, embed, url)
+                restored += 1
                 bot.add_view(view, message_id=doc.message_id)
-            logger.info(f'restored {len(active)} persistent wiki views')
+            logger.info(f'restored {restored} persistent wiki views')
     except RuntimeError:
         pass  # repo not initialized (should not happen here)
     except Exception as err:
@@ -295,7 +311,13 @@ async def on_message(message: Message):
 
         activity_channel = guild_config.channels.activity
 
-        if message.channel.id == activity_channel and message.content.startswith(f'[{config.wiki.user.split("@")[0]}]'):
+        from nova_core.wiki import site
+
+        settings = site(message.guild.id)
+        if not settings or not settings.activity_reactions or not settings.credentials:
+            return
+        user = config.wiki_profiles[settings.credentials].user.split('@')[0]
+        if message.channel.id == activity_channel and message.content.startswith(f'[{user}]'):
             if 'blocked' in message.content or 'registered' in message.content:
                 await message.add_reaction(render(message.guild.id, 'wave'))
             else:

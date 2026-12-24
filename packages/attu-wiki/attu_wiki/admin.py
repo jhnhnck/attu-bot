@@ -34,6 +34,7 @@ class AdminApi:
             'autoblock': True,
             'noemail': True,
             'reblock': True,
+            'formatversion': '2',
             'token': csrf,
         }
 
@@ -41,8 +42,10 @@ class AdminApi:
             try:
                 res = await self._client.post(self._endpoint, data=data)
                 res.raise_for_status()
-                logger.debug(res.text)
-                return True
+                result = res.json()
+                return 'block' in result and 'error' not in result
+            except PermissionError:
+                raise
 
             except Exception:
                 logger.exception(f'block(): attempt {attempt + 1} failed')

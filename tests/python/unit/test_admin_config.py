@@ -455,3 +455,18 @@ def test_profile_preview_override_and_reset(client, sample_doc, mock_bridge):
         assert client.patch(url, headers=auth, json={'value': None}).status_code == 200
         repo.reset_message.assert_awaited_once_with(111, 'welcome')
         assert mock_bridge.invalidate_guild_cache.await_count == mock_bridge.trigger_reload.await_count == 2
+
+
+def test_wiki_patch_validates_installation_without_echoing_secrets(client, sample_doc, mock_bridge):
+    repo = _make_repo_mock(sample_doc)
+    url = '/api/admin/guilds/test-guild/config/wiki'
+    public = {'endpoint': 'https://en.wikipedia.org/w/'}
+    with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo):
+        for bad in (dict(public, credentials='attu'), dict(public, key='private-canary'), dict(public, update_year=True), {'endpoint': 'https://en.wikipedia.org/'}, {'endpoint': 'https://en.wikipedia.org/w/?q=x'}):
+            result = client.patch(url, headers=auth, json={'value': bad})
+            assert result.status_code == 422
+            assert 'private-canary' not in result.text
+        repo.update_guild_field.assert_not_awaited()
+        assert client.patch(url, headers=auth, json={'value': public}).status_code == 200
+        mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)
+        mock_bridge.invalidate_guild_cache.assert_awaited_once_with(111)

@@ -168,3 +168,29 @@ def test_community_command_gates(guild_pair):
     assert is_current_command(ctx)
     primary.eggs = False
     assert not is_current_command(ctx)
+
+
+def test_current_wiki_command_gates(guild_pair, monkeypatch):
+    from attu_models.wiki import WIKIPEDIA, WikiSettings
+    from nova_core.client.core import config
+    from nova_core.client.util import is_current_command
+    from nova_core.config import WikiProfile
+
+    first, second = guild_pair
+    monkeypatch.setattr(config, 'wiki_profiles', {'attu': WikiProfile(guild_id=111, user='u', key='k', page='p', endpoint='https://attuproject.org/')})
+    ctx = MagicMock(guild=second)
+    ctx.command.name = 'wiki'
+    ctx.command.guild_ids = [222]
+    ctx.command.id = '42'
+    ctx.interaction.data = {'id': '42', 'options': [{'name': 'lookup'}]}
+    assert not is_current_command(ctx)
+    second.wiki = WikiSettings(endpoint=WIKIPEDIA)
+    assert is_current_command(ctx)
+    ctx.interaction.data['options'][0]['name'] = 'block'
+    ctx.author.guild_permissions.administrator = True
+    assert not is_current_command(ctx)
+    ctx.guild = first
+    ctx.command.guild_ids = [111]
+    assert is_current_command(ctx)
+    ctx.author.guild_permissions.administrator = False
+    assert not is_current_command(ctx)

@@ -11,6 +11,7 @@ from attu_models.connection import MongoStorage
 from attu_models.documents import GuildConfigDocument, MessageIntake
 from attu_models.personalities import PROFILES, templates
 from attu_models.repositories import ConfigRepository
+from attu_models.wiki import WikiSettings, permitted
 from attu_server.api.admin.guilds import _build_guild_slug_map
 from attu_server.api.admin.slugs import make_slug_map, resolve_guild_id
 from attu_server.bridge_client import BridgeClient, BridgeError
@@ -150,6 +151,20 @@ async def _verify_intake_access(policy: MessageIntake, guild_id: int, bridge: Br
             raise HTTPException(status_code=409, detail='intake blocked, check guild permissions and exclusions')
 
 
+def _check_wiki(key: str, body: ConfigPatch, guild_id: int, config: ServerConfig, *, primary: bool) -> None:
+    if key.partition('.')[0] == 'wiki':
+        if key != 'wiki':
+            raise HTTPException(status_code=422, detail='set the complete wiki configuration')
+        if body.value is not None:
+            try:
+                settings = WikiSettings.model_validate(body.value)
+            except ValidationError:
+                raise HTTPException(status_code=422, detail='invalid wiki configuration') from None
+            if not permitted(settings, guild_id, config.wiki_bindings, primary=primary):
+                raise HTTPException(status_code=422, detail='wiki installation or credentials unavailable for this guild')
+            body.value = settings.model_dump()
+
+
 @router.patch('/guilds/{slug}/config/{key}')
 async def patch_guild_config(
     slug: str,
@@ -170,6 +185,7 @@ async def patch_guild_config(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='guild config not found')
 
     segments = key.split('.')
+    _check_wiki(key, body, guild_id, config, primary=slug_map[slug]['role'] == 'primary')
     await _check_intake(key, body.value, guild_id, bridge)
     await _check_retention(key, body.value, guild_id, bridge)
 

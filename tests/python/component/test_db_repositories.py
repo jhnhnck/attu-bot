@@ -211,6 +211,10 @@ class TestConfigRepositoryGuild:
         first.year_lookup = True
         second.year_lookup = False
         second.retention = '30/90'
+        from attu_models.wiki import WikiSettings
+
+        second.wiki = WikiSettings(endpoint='https://en.wikipedia.org/w/')
+        first.wiki = WikiSettings(endpoint='https://attuproject.org/', credentials='attu', activity_reactions=True, update_year=True)
         second.profile = 'playground'
         second.messages = {'welcome': 'hi {user}', 'heart': '🎉'}
         second.eggs = second.rotate_icon = second.rotate_logo_emoji = False
@@ -227,7 +231,7 @@ class TestConfigRepositoryGuild:
                 assert runtime.guild(cfg.id).intake == cfg.intake
                 assert runtime.guild(cfg.id).year_lookup == cfg.year_lookup
                 assert runtime.guild(cfg.id).retention == cfg.retention
-                for key in ('eggs', 'profile', 'messages', 'rotate_icon', 'rotate_logo_emoji'):
+                for key in ('wiki', 'eggs', 'profile', 'messages', 'rotate_icon', 'rotate_logo_emoji'):
                     assert getattr(runtime.guild(cfg.id), key) == getattr(cfg, key)
             await repo.reset_message(222, 'welcome')
             assert await runtime.load_guild(222)
@@ -994,3 +998,19 @@ async def test_presence_count_scopes_hatched_eggs(component_db):
         await repo.insert(EggDocument(egg_id=str(guild_id), guild_id=guild_id, user_id=42, rarity='common', collected_at=1, hatches_at=2, hatched=True))
     assert await repo.count_hatched(111) == 1
     assert await repo.count_hatched() == 2
+
+
+async def test_wiki_view_moves_only_with_original_identity(component_db):
+    from nova_core.wiki.documents import WikiViewDocument
+    from nova_core.wiki.repositories import WikiViewRepository
+
+    repo = WikiViewRepository(component_db)
+    doc = WikiViewDocument(message_id=55, guild_id=222, channel_id=33, invoker_user_id=44, query='test', endpoint='https://en.wikipedia.org/w/', page_titles=['One', 'Two'], page_keys=['One', 'Two'], expires_at=int(time.time()) + 300)
+    await repo.upsert(doc)
+    for changes in ({'guild_id': 111}, {'endpoint': 'https://attuproject.org/'}, {'invoker_user_id': 88}, {'credentials': 'attu'}):
+        assert not await repo.move(doc.model_copy(update=changes), 1)
+    assert await repo.move(doc, 1)
+    assert (await repo.get(55)).current_index == 1
+    await repo.delete(55)
+    assert not await repo.move(doc, 1)
+    assert await repo.get(55) is None

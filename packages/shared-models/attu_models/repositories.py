@@ -56,6 +56,7 @@ class ConfigRepository:
             'users': config.users.model_dump(),
             'starboard': config.starboard.model_dump(),
             'ccboard': config.ccboard.model_dump(),
+            'wiki': config.wiki.model_dump() if config.wiki else None,
             'profile': config.profile,
             'messages': config.messages,
             'eggs': config.eggs,

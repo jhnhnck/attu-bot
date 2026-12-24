@@ -25,7 +25,16 @@ token = "TOKEN_GOES_HERE"
 # bearer tokens for the attu-server admin API; add one per client
 api_keys = []
 
+# optional additional private profile, scoped to the primary guild and installation
+# [auth.wiki_profiles.alternate]
+# guild_id = 123456789012345678
+# endpoint = "https://example.org/w/"
+# user = "WikiBot@WikiBot"
+# key = "KEY_GOES_HERE"
+# page = "Example:Home"
+
 [auth.wiki]
+# legacy profile named attu, bound to the primary guild
 # MediaWiki bot credentials
 key = "KEY_GOES_HERE"
 page = "Example:Home"

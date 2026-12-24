@@ -47,6 +47,11 @@ def _command_enabled(ctx: discord.ApplicationContext, guild_id: int, name: str) 
     full = primary is not None and primary.id == guild_id
     options = ctx.interaction.data.get('options', [])
     child = options[0]['name'] if len(options) == 1 else None
+    if name == 'wiki':
+        from nova_core.wiki import site
+
+        settings = site(guild_id)
+        return bool(settings and (child in {'lookup', 'random'} or (child == 'block' and settings.credentials and ctx.author.guild_permissions.administrator)))
     if name in {'egg', 'eggs'}:
         return config.eggs_enabled(guild_id)
     if name in {'color', 'pong', 'version', 'fix'} or (name == 'stars' and child == 'recheck'):
@@ -56,9 +61,7 @@ def _command_enabled(ctx: discord.ApplicationContext, guild_id: int, name: str) 
     if name != 'year':
         return full
     setting = config.guild(guild_id).year_lookup
-    if full:
-        return setting is not False
-    return setting is True and child == 'check'
+    return setting is not False if full else setting is True and child == 'check'
 
 
 def has_announcements_role(ctx: Context) -> bool:

@@ -18,6 +18,21 @@ from nova_core.tasks.base import BaseTask
 logger = structlog.stdlib.get_logger(__name__)
 
 
+async def update_wiki_year(guild_id: int, year: int) -> None:
+    from nova_core.wiki import get_wiki, site
+
+    settings = site(guild_id)
+    if not settings or not settings.update_year or not settings.credentials:
+        return
+    profile = config.wiki_profiles[settings.credentials]
+    wiki = get_wiki(guild_id)
+    await wiki.authenticate(profile.user, profile.key)
+    text = await wiki.pages.get(profile.page)
+    updated = re.sub(r'Current Year: [\d]+ PC', f'Current Year: {year} PC', text, flags=re.IGNORECASE)
+    if site(guild_id) == settings:
+        await wiki.pages.edit(profile.page, updated, f'Bumped to {year} PC')
+
+
 async def job_construct_year_links(guild_id: int):
     from typing import cast
 
@@ -177,15 +192,7 @@ class NovaYearTask(BaseTask):
         year_vc = guild.get_channel_or_thread(cfg.channels.year_vc)
         await year_vc.edit(name=f'Current Year: {year} PC')
 
-        from nova_core.wiki import get_wiki
-
-        wiki = get_wiki()
-        await wiki.authenticate(config.wiki.user, config.wiki.key)
-
-        text = await wiki.pages.get(config.wiki.page)
-        updated_page = re.sub(r'Current Year: [\d]+ PC', f'Current Year: {year} PC', text, flags=re.IGNORECASE)
-
-        await wiki.pages.edit(config.wiki.page, updated_page, f'Bumped to {year} PC')
+        await update_wiki_year(cfg.id, year)
 
         channel = guild.get_channel_or_thread(cfg.channels.announcements)
         from discord import AllowedMentions, Object

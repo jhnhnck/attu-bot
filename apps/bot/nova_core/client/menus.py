@@ -29,6 +29,17 @@ def guild_commands(templates: list, cfg: NovaConfig, guild_id: int) -> list:
     for template in templates:
         if template.name == 'ping':
             continue
+        if template.name == 'wiki':
+            from nova_core.wiki import site
+
+            settings = site(guild_id)
+            if settings:
+                group = _clone(template, guild_id)
+                if not settings.credentials:
+                    group.description = 'search the wiki'
+                    group.subcommands = [child for child in group.subcommands if child.name in {'lookup', 'random'}]
+                commands.append(group)
+            continue
         if template.name in {'egg', 'eggs'} and not cfg.eggs_enabled(guild_id):
             continue
         if not full and template.name == 'stars' and cfg.guild(guild_id).ccboard.enabled:

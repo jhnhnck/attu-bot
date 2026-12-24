@@ -98,7 +98,7 @@ Depends on 1. Reuse CCBoard and moderation handlers. Hide Playground egg command
 
 **Exit** Test the packaged profiles, invalid placeholders and live reset without restart. With the same member in both guilds, verify separate board votes and leaderboards. Prove Playground cannot collect, hatch, gift or open egg threads while Attu retains its existing game. Test all seven voting reactions independently of the game. Show one avatar rotation, two correct role targets, only Attu icon and logo updates and one stable emoji host with features toggled. Prove restricted logs cannot feed a public board.
 
-## 3. Wiki isolation and persistent searches (not started)
+## 3. Wiki isolation and persistent searches (in progress)
 
 Depends on 1. Can proceed independently of 2. Replace the singleton in `nova_core/wiki/__init__.py` with scoped clients. Bind private TOML credential profiles to authorized guilds and exact installation URLs. Store the public endpoint and optional profile name in guild configuration. Keep secret material in deployment TOML. Preserve Attu's existing installation and authenticated behavior. Validate before login, redirects and writes. Isolate sessions and close retired clients on reload.
 
