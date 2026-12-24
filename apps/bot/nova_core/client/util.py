@@ -58,10 +58,11 @@ def _command_enabled(ctx: discord.ApplicationContext, guild_id: int, name: str) 
         return full and ctx.author.guild_permissions.administrator
     if not full and name == 'stars':
         return child in {'random', 'lost', 'leaderboard'} and config.guild(guild_id).ccboard.enabled
-    if name != 'year':
-        return full
-    setting = config.guild(guild_id).year_lookup
-    return setting is not False if full else setting is True and child == 'check'
+    if name == 'year':
+        guild = config.guild(guild_id)
+        allowed = {'check', 'search'} if guild.gregorian else {'check'}
+        return guild.year_lookup is not False if full else guild.year_lookup is True and child in allowed
+    return full or (name == 'remind' and bool(config.guild(guild_id).gregorian))
 
 
 def has_announcements_role(ctx: Context) -> bool:

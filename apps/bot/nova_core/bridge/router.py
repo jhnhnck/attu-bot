@@ -110,7 +110,9 @@ async def reload_config(req: ReloadRequest) -> dict[str, Any]:
             raise HTTPException(status_code=500, detail='guild reload failed validation')
         if bot._bot_initialized:
             from nova_core.client.menus import menus
+            from nova_core.tasks.gregorian import gregorian_task
 
+            gregorian_task.request_wake()
             try:
                 await menus.sync()
             except Exception as exc:
@@ -376,6 +378,8 @@ async def ops_trigger_year_links(req: TriggerYearLinksRequest) -> dict[str, Any]
     from nova_core.tasks import scheduler
     from nova_core.tasks.nova_year import job_construct_year_links
 
+    if (cfg := config.guilds.get(req.guild_id)) and cfg.gregorian:
+        raise HTTPException(status_code=409, detail='year links are disabled')
     scheduler.add_job(job_construct_year_links(req.guild_id), 'Job', 'construct_year_links')
     logger.info(f'ops: scheduled year_links guild={req.guild_id}')
     return {'scheduled': True}
@@ -466,11 +470,18 @@ async def ops_info_year_stats(guild_id: int) -> dict[str, Any]:
     elapsed_days, current_year = get_year_status(guild=guild_id)
     year_span = await get_year_span(current_year, guild=guild_id)
     guild_cfg = config.guild(guild_id)
+    recorded = None
+    if guild_cfg.gregorian:
+        from nova_core.client.years import Year
+
+        recorded = await Year.get(guild_id, current_year)
     return {
+        'recorded_year': recorded.year if recorded and recorded.start_time == year_span.start_time else None,
         'current_year': current_year,
         'elapsed_days': elapsed_days,
-        'epoch_time': guild_cfg.epoch.time,
-        'epoch_year': guild_cfg.epoch.year,
+        'era': 'AD' if guild_cfg.gregorian else 'PC',
+        'epoch_time': year_span.start_time if guild_cfg.gregorian else guild_cfg.epoch.time,
+        'epoch_year': current_year if guild_cfg.gregorian else guild_cfg.epoch.year,
         'year_span_start': year_span.start_time,
         'year_span_end': year_span.end_time,
         'year_span_duration': year_span.duration,
@@ -480,6 +491,8 @@ async def ops_info_year_stats(guild_id: int) -> dict[str, Any]:
 @signed.get('/ops/info/epoch')
 async def ops_info_epoch(guild_id: int) -> dict[str, Any]:
     guild_cfg = config.guild(guild_id)
+    if guild_cfg.gregorian:
+        raise HTTPException(status_code=409, detail='calendar is automatic')
     epoch = guild_cfg.epoch
     return {
         'time': epoch.time,

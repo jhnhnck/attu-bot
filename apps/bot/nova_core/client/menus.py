@@ -21,6 +21,23 @@ def _clone(command, guild_id: int, parent=None):
     return clone
 
 
+def _reminder_menu(template, guild_id):
+    group = _clone(template, guild_id)
+    group.description = 'manage calendar reminders'
+    for child in group.subcommands:
+        if child.name == 'add':
+            child.description = 'set a reminder for a calendar date'
+            child.options = [copy(option) for option in child.options]
+            for option in child.options:
+                if option.name == 'year':
+                    option.description = 'choose a year (AD)'
+                    option.max_value = 9999
+                elif option.name == 'day':
+                    option.description = 'choose a day of the month (1-31)'
+                    option.max_value = 31
+    return group
+
+
 def guild_commands(templates: list, cfg: NovaConfig, guild_id: int) -> list:
     primary = cfg.get_guild_by_role('primary')
     full = primary is not None and primary.id == guild_id
@@ -46,12 +63,15 @@ def guild_commands(templates: list, cfg: NovaConfig, guild_id: int) -> list:
             group = _clone(template, guild_id)
             group.subcommands = [child for child in group.subcommands if child.name in {'random', 'lost', 'leaderboard'}]
             commands.append(group)
+        elif template.name == 'remind' and cfg.guild(guild_id).gregorian:
+            group = _reminder_menu(template, guild_id)
+            commands.append(group)
         elif template.name == 'year':
-            if year_lookup is False or (not full and not year_lookup):
+            if not (year_lookup if year_lookup is not None else full):
                 continue
             group = _clone(template, guild_id)
             if not full:
-                group.subcommands = [child for child in group.subcommands if child.name == 'check']
+                group.subcommands = [child for child in group.subcommands if child.name == 'check' or (cfg.guild(guild_id).gregorian and child.name == 'search')]
             commands.append(group)
         elif full:
             commands.append(_clone(template, guild_id))

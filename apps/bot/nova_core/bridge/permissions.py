@@ -113,7 +113,7 @@ class GuildAudit:
         t = self.targets
         self.channel('welcome', t.welcome, 'send_messages')
         self.channel('moderation', t.logs, 'send_messages', 'embed_links', 'read_message_history')
-        self.channel('announcement', t.announcements, 'send_messages')
+        self.channel('announcement', t.announcements, 'send_messages', 'read_message_history')
         self.channel('year voice', t.year_vc, 'manage_channels')
         self.channel('year links', t.year_links, 'read_message_history', 'send_messages')
         self.channel('wiki reactions', t.activity, 'read_message_history', 'add_reactions', 'external_emojis')

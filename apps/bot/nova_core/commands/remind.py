@@ -38,7 +38,7 @@ async def remind_add(ctx: ApplicationContext, year: int, month: int | None = Non
 
     guild_config = config.guild(ctx.guild.id)
 
-    if guild_config.epoch.paused:
+    if not guild_config.gregorian and guild_config.epoch.paused:
         await ctx.respond('time is paused', ephemeral=True)
         return
 
@@ -56,7 +56,7 @@ async def remind_add(ctx: ApplicationContext, year: int, month: int | None = Non
 
     fire_dt = await compute_fire_time(reminder)
     if fire_dt is None:
-        await ctx.respond("I couldn't work out when that date lands", ephemeral=True)
+        await ctx.respond('choose a valid Gregorian date' if guild_config.gregorian else "I couldn't work out when that date lands", ephemeral=True)
         return
 
     from datetime import datetime

@@ -470,3 +470,67 @@ def test_wiki_patch_validates_installation_without_echoing_secrets(client, sampl
         assert client.patch(url, headers=auth, json={'value': public}).status_code == 200
         mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)
         mock_bridge.invalidate_guild_cache.assert_awaited_once_with(111)
+
+
+def test_gregorian_patch(client, sample_doc, mock_bridge):
+    from freezegun import freeze_time
+
+    from attu_models.documents import GregorianCalendar
+
+    repo = _make_repo_mock(sample_doc)
+    url = '/api/admin/guilds/test-guild/config/'
+    value = {'timezone': 'America/New_York', 'initial_year': 2026}
+    with freeze_time('2026-12-31'), patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo), patch('attu_server.api.admin.config_routes._build_guild_slug_map', return_value={'test-guild': {'id': '111', 'role': 'secondary'}}):
+        assert client.patch(url + 'gregorian', headers=auth, json={'value': value}).status_code == 200
+        sample_doc.gregorian = GregorianCalendar(**value)
+        for key in ('epoch', 'epoch.year', 'gregorian', 'gregorian.initial_year', 'channels.year_links', 'users.markers'):
+            assert client.patch(url + key, headers=auth, json={'value': None}).status_code in (409, 422)
+        repo.update_guild_field.assert_awaited_once_with(111, 'gregorian', value)
+        mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)
+
+
+def test_playground_batch_through_admin_routes(client, sample_doc, mock_bridge, monkeypatch, capsys):
+    """exercise real slug resolution, validation and readback behind the offline bridge."""
+    import json
+    from pathlib import Path
+
+    from freezegun import freeze_time
+    from nova_admin import AdminCmd, _AdminSession
+
+    from attu_models.documents import GuildConfigDocument
+
+    client.app.state.config.guilds[0].role = 'secondary'
+    mock_bridge.get_guild_info.return_value = {'id': '111', 'name': "jhn's Playground"}
+    targets = json.loads((Path(__file__).parents[2] / 'fixtures/playground-permissions.json').read_text())
+    ids = {item for value in targets.values() for item in (value if isinstance(value, list) else [value]) if isinstance(item, str) and item.isdecimal()}
+    roles = {targets['announcement_role'], targets['bot_color']}
+    mock_bridge.get_guild_channels.return_value = [{'name': n, 'id': n, 'type': 'text_channel'} for n in ids - roles]
+    mock_bridge.get_guild_roles.return_value = [{'name': n, 'id': n} for n in roles]
+    mock_bridge.post_op = AsyncMock(return_value={'guild_id': '111', 'ok': True, 'reviewed': True, 'log_channel': targets['logs']})
+    mock_bridge.get_op = AsyncMock(return_value={'era': 'AD', 'recorded_year': 2026})
+    repo = _make_repo_mock(sample_doc)
+
+    async def save(guild, key, value):
+        data = repo.get_guild.return_value.model_dump()
+        node = data
+        parts = key.split('.')
+        for part in parts[:-1]:
+            node = node[part]
+        node[parts[-1]] = value
+        repo.get_guild.return_value = GuildConfigDocument.model_validate(data)
+
+    async def reset(guild, key):
+        repo.get_guild.return_value.messages.pop(key, None)
+
+    repo.reset_message.side_effect = reset
+    repo.update_guild_field.side_effect = save
+    answers = iter(['111', '30/90'])
+    monkeypatch.setattr('builtins.input', lambda _: next(answers))
+    with freeze_time('2026-12-31'), patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo):
+        AdminCmd(_AdminSession(api_key='valid-key', server_url='http://testserver'), client).onecmd('playground open')
+    assert 'settings verified' in capsys.readouterr().out
+    doc = repo.get_guild.return_value
+    assert doc.intake.enabled
+    assert doc.channels['lore_channels'] == list(map(int, targets['markers']))
+    assert doc.ccboard['enabled']
+    assert doc.gregorian.initial_year == 2026

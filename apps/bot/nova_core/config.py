@@ -14,7 +14,7 @@ import structlog
 import tomlkit
 from pydantic import BaseModel, Field, PrivateAttr, StrictBool, ValidationError, model_validator
 
-from attu_models.documents import AccountLinks, BoardDisplayNames, BoardExclusions, BoardOverrides, MessageIntake, NegativeThreshold, StandaloneBotPosts
+from attu_models.documents import AccountLinks, BoardDisplayNames, BoardExclusions, BoardOverrides, GregorianCalendar, MessageIntake, NegativeThreshold, StandaloneBotPosts
 from attu_models.personalities import Messages, Profile
 from attu_models.wiki import Installation, WikiBinding, WikiSettings
 from nova_core import __config_version__, __schema__
@@ -247,6 +247,7 @@ class GuildConfig(BaseModel):
     users: GuildUsers
     starboard: GuildStarboard = GuildStarboard()
     ccboard: GuildCCBoard = GuildCCBoard()
+    gregorian: GregorianCalendar | None = None
     wiki: WikiSettings | None = None
     profile: Profile | None = None
     messages: Messages = Field(default_factory=dict)
@@ -262,6 +263,8 @@ class GuildConfig(BaseModel):
         await _config.config_repo.save_guild(self)
 
     async def set_epoch(self, time, year: int):
+        if self.gregorian:
+            raise ValueError('Gregorian calendar boundaries are fixed')
         logger.warning(f'[{self.id}] epoch changed: old={self.epoch.time},{self.epoch.year} new={int(time)},{year}')
         self.epoch.time = int(time)
         self.epoch.year = year
@@ -269,16 +272,22 @@ class GuildConfig(BaseModel):
         await _config.config_repo.update_guild_field(self.id, 'epoch.year', year)
 
     async def set_year_length(self, length: int):
+        if self.gregorian:
+            raise ValueError('Gregorian calendar boundaries are fixed')
         logger.warning(f'[{self.id}] epoch length changed: old={self.epoch.length} new={length}')
         self.epoch.length = length
         await _config.config_repo.update_guild_field(self.id, 'epoch.length', length)
 
     async def pause_time(self):
+        if self.gregorian:
+            raise ValueError('Gregorian calendar boundaries are fixed')
         logger.warning(f'[{self.id}] epoch pause changed: old={self.epoch.paused} new=True')
         self.epoch.paused = True
         await _config.config_repo.update_guild_field(self.id, 'epoch.paused', True)
 
     async def resume_time(self):
+        if self.gregorian:
+            raise ValueError('Gregorian calendar boundaries are fixed')
         logger.warning(f'[{self.id}] epoch pause changed: old={self.epoch.paused} new=False')
         self.epoch.paused = False
         await _config.config_repo.update_guild_field(self.id, 'epoch.paused', False)
@@ -536,7 +545,7 @@ class NovaConfig:
         logger.info('starting post-ready config loading stage')
 
         async def _update_guild_markers(guild_id: int, guild: GuildConfig) -> int | None:
-            if bot.user.id not in guild.users.markers:
+            if not guild.gregorian and bot.user.id not in guild.users.markers:
                 logger.info(f'adding bot user to valid year marker authors for {guild_id}')
                 guild.users.markers.append(bot.user.id)
 
@@ -678,6 +687,7 @@ class NovaConfig:
                     users=GuildUsers(**doc.users),
                     starboard=GuildStarboard(**doc.starboard),
                     ccboard=GuildCCBoard(**doc.ccboard),
+                    gregorian=doc.gregorian,
                     wiki=doc.wiki,
                     profile=doc.profile,
                     messages=doc.messages,

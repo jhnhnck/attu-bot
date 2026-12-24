@@ -6,7 +6,7 @@ Opened on `phase/playground` in `.worktrees/playground` from trunk `b439d54`, Wi
 
 ## 2026-12-24 permission audit
 
-Implemented the first phase 1 task on the worktree branch. The [preview](permissions.json) binds the proposed destinations to the selected Playground slug. It preserves emoji hosting with egg gameplay omitted. Partial inventories block readiness. The audit covers configured destinations, text history, visible active threads and guild duties. Expand the inventory alongside the remaining feature gates. An audit pass alone does not authorize intake or prove audience safety.
+Implemented the first phase 1 task on the worktree branch. The [preview](../../tests/fixtures/playground-permissions.json) binds the proposed destinations to the selected Playground slug. It preserves emoji hosting with egg gameplay omitted. Partial inventories block readiness. The audit covers configured destinations, text history, visible active threads and guild duties. Expand the inventory alongside the remaining feature gates. An audit pass alone does not authorize intake or prove audience safety.
 
 - Tests yes. Full offline runner passed 1,418 unit, 202 component and 21 integration tests. After adding three more inventory and hierarchy cases, all 1,421 unit tests passed. The preview validated with seven distinct markers and eight distinct exclusions.
 - Mock compensation yes. Real Pycord channel overrides and role permissions supplement mocked transport. Signed bridge, authenticated admin and CLI tests exercise their own boundaries. No new extension or predicate.
@@ -81,3 +81,16 @@ Phase 2 published and verified on feature/playground at 82f00c9, Wiki c33b3a4. P
 ## 2026-12-24 phase 3 close
 
 Committed locally in `5ba30a5`, Wiki `e2a7325`. The installation path and account scope must travel with every saved search. The URL tests caught double encoding of previously escaped page keys. Keep the live guild menu and two-site pilot checks for rollout. Publish the Wiki first when authorized. Phase 4 remains unopened.
+
+## 2026-12-24 phase 4 start
+
+Published and verified phase 3 at 72acdeb and Wiki e2a7325. All dependencies are ancestors in .worktrees/playground. Phase 4 follows the calendar, reminders and offline batch checks in plan.md. Baseline 1,719 tests passed, 110 Ruff findings and two formatting differences. Operator gates remain pending.
+
+## 2026-12-24 phase 4 verification
+
+- Tests yes. The isolated offline runner passed all three suites with 1,489 unit, 221 component and 21 integration tests. After correcting the remaining PC suffix in the CLI epoch line the unit rerun passed 1,490 tests. Earlier failures came from mocks that supplied arbitrary calendar objects and cached channels before selection. The fixtures now select the calendar and reload names explicitly.
+- Mock compensation yes. Real pycord menu registration covers extension and feature loading together, including the duplicate registration fix from trunk 8ccfdc0. Predicate tests cover both guild modes. Offline bridge and CLI rehearsal covers real admin routes, failed selection, permissions, patch and readback. No Discord requests.
+- Storage and config yes. Real development MongoDB tests cover non-default calendar reload, delayed rollover, a crash before acknowledgement, seven receipts, the single greeting and recorded statistics. Migration and rollback not applicable, additive fields only.
+- Admin yes. Existing routes validate the calendar and reject fixed-time mutations. Cache invalidation and reload covered. No new route or slash command. Documentation yes. Updated README, Wiki specs, architecture, operator batch and notice. Seven changed Wiki links checked. New backlog items not applicable.
+- Lint and format on changes yes. All 32 changed Python files formatted and no new Ruff findings. Repository-wide clean no, 110 existing findings and formatting differences in docs/style/command_usage.md and docs/style/select_usage.md. Scope and diff checks yes.
+- Offline gate yes. Operator verification no. No live command transition, external wiki pilot, Discord access, deployment or opening. Branch publication and landing for phase 4 pending.

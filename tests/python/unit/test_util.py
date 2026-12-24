@@ -194,3 +194,21 @@ def test_current_wiki_command_gates(guild_pair, monkeypatch):
     assert is_current_command(ctx)
     ctx.author.guild_permissions.administrator = False
     assert not is_current_command(ctx)
+
+
+def test_calendar_commands(guild_pair):
+    from unittest.mock import MagicMock
+
+    from attu_models.documents import GregorianCalendar
+    from nova_core.client.util import _command_enabled
+
+    _, cfg = guild_pair
+    cfg.year_lookup = True
+    ctx = MagicMock()
+    ctx.interaction.data = {'options': [{'name': 'search'}]}
+    for enabled in (False, True):
+        cfg.gregorian = GregorianCalendar(timezone='America/New_York', initial_year=2026) if enabled else None
+        for name in ('year', 'remind'):
+            assert _command_enabled(ctx, 222, name) is enabled
+        for name in ('time', 'marker'):
+            assert not _command_enabled(ctx, 222, name)

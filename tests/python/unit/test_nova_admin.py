@@ -599,3 +599,68 @@ def test_profile_commands(capsys):
     shell.onecmd('profile reset welcome')
     assert client.request.call_args.args[1].endswith('/config/messages.welcome')
     assert client.request.call_args.kwargs['json'] == {'value': None}
+
+
+@pytest.mark.parametrize('failure', ['selection', 'preview', 'patch', 'readback', None])
+def test_opening_stops_on_failure(failure, monkeypatch, capsys):
+    from datetime import datetime
+    from pathlib import Path
+    from zoneinfo import ZoneInfo
+
+    session = _session()
+    session.current_guild = {'id': '111', 'slug': 'attu', 'role': 'primary'}
+    targets = json.loads((Path(__file__).parents[2] / 'fixtures/playground-permissions.json').read_text())
+    channels = [{'id': value, 'name': 'target'} for item in targets.values() for value in (item if isinstance(item, list) else [item])]
+
+    def select(client, slug):
+        assert slug == 'jhns-playground'
+        if failure == 'selection':
+            return False
+        session.channels = channels
+        session.current_guild = {'id': '222', 'slug': slug, 'role': 'secondary'}
+        return True
+
+    saved = {}
+    writes = []
+
+    def request(client, method, path, **kwargs):
+        assert 'jhns-playground' in path
+        if path.endswith('permissions'):
+            return {'guild_id': '222', 'ok': failure != 'preview'}
+        if path.endswith('/ops/jhns-playground/retention'):
+            return {'guild_id': '222', 'log_channel': targets['logs']}
+        if path.endswith('year-stats'):
+            return {'era': 'AD', 'recorded_year': datetime.now(ZoneInfo('America/New_York')).year}
+        key = path.split('/')[-1]
+        if method == 'PATCH':
+            writes.append(key)
+            if failure == 'patch':
+                return None
+            saved[key] = kwargs['json']['value']
+        return {'key': key, 'value': None if method == 'GET' and failure == 'readback' else saved[key]}
+
+    monkeypatch.setattr(session, 'select_guild', select)
+    monkeypatch.setattr(session, '_request', request)
+    answers = iter(['222', '30/90'])
+    monkeypatch.setattr('builtins.input', lambda _: next(answers))
+    AdminCmd(session, MagicMock()).onecmd('playground open')
+    if failure:
+        assert writes == ([] if failure in ('selection', 'preview') else ['intake'])
+        assert 'opening stopped' in capsys.readouterr().out
+    else:
+        assert writes[0] == writes[-1] == 'intake'
+        assert saved['intake'] == {'enabled': True, 'excluded': targets['excluded']}
+        assert saved['eggs'] is False
+        assert saved['retention'] == '30/90'
+        assert 'settings verified' in capsys.readouterr().out
+
+
+def test_year_stats_uses_the_guild_era(capsys):
+    session = _session()
+    session.current_guild = {'id': '222', 'slug': 'jhns-playground', 'role': 'secondary'}
+    client = MagicMock()
+    client.request.return_value = _resp({'current_year': 2027, 'era': 'AD', 'epoch_year': 2027, 'elapsed_days': 0, 'epoch_time': 1798779600, 'year_span_duration': 365, 'year_span_start': 1798779600, 'year_span_end': 1830315600})
+    AdminCmd(session, client).onecmd('info year-stats')
+    output = capsys.readouterr().out
+    assert output.count('2027 AD') == 2
+    assert ' PC' not in output

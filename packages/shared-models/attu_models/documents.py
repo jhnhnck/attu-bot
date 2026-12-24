@@ -2,6 +2,7 @@
 """attu_models.documents | pydantic models for MongoDB documents."""
 
 from typing import Annotated, Literal, NotRequired, TypedDict
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, TypeAdapter, field_validator, with_config
 
@@ -59,6 +60,27 @@ _board_exclusions = TypeAdapter(BoardExclusions)
 _standalone_bot_posts = TypeAdapter(StandaloneBotPosts)
 
 
+class GregorianCalendar(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True, frozen=True)
+
+    timezone: str
+    initial_year: int = Field(ge=1, le=9998)
+    reminder_hour: int = Field(default=12, ge=0, le=23)
+
+    @field_validator('timezone')
+    @classmethod
+    def validate_zone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError('unknown calendar timezone') from None
+        return value
+
+    @property
+    def zone(self) -> ZoneInfo:
+        return ZoneInfo(self.timezone)
+
+
 class MessageIntake(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
 
@@ -79,6 +101,7 @@ class GuildConfigDocument(BaseModel):
     starboard: dict = {}
     ccboard: dict = {}
     features: dict = {}
+    gregorian: GregorianCalendar | None = None
     wiki: WikiSettings | None = None
     profile: Profile | None = None
     messages: Messages = Field(default_factory=dict)

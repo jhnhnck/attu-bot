@@ -209,6 +209,9 @@ class TestConfigRepositoryGuild:
         first = _make_guild_config(111)
         second = _make_guild_config(222)
         first.year_lookup = True
+        from attu_models.documents import GregorianCalendar
+
+        second.gregorian = GregorianCalendar(timezone='America/New_York', initial_year=2026, reminder_hour=11)
         second.year_lookup = False
         second.retention = '30/90'
         from attu_models.wiki import WikiSettings
@@ -231,7 +234,7 @@ class TestConfigRepositoryGuild:
                 assert runtime.guild(cfg.id).intake == cfg.intake
                 assert runtime.guild(cfg.id).year_lookup == cfg.year_lookup
                 assert runtime.guild(cfg.id).retention == cfg.retention
-                for key in ('wiki', 'eggs', 'profile', 'messages', 'rotate_icon', 'rotate_logo_emoji'):
+                for key in ('gregorian', 'wiki', 'eggs', 'profile', 'messages', 'rotate_icon', 'rotate_logo_emoji'):
                     assert getattr(runtime.guild(cfg.id), key) == getattr(cfg, key)
             await repo.reset_message(222, 'welcome')
             assert await runtime.load_guild(222)
@@ -1014,3 +1017,72 @@ async def test_wiki_view_moves_only_with_original_identity(component_db):
     await repo.delete(55)
     assert not await repo.move(doc, 1)
     assert await repo.get(55) is None
+
+
+async def test_gregorian_restart(db, guild_pair, monkeypatch):
+    from unittest.mock import AsyncMock, MagicMock
+
+    from freezegun import freeze_time
+
+    from attu_models.documents import GregorianCalendar
+    from nova_core.bridge.router import ops_info_year_stats
+    from nova_core.client import years
+    from nova_core.tasks import gregorian
+
+    _, cfg = guild_pair
+    cfg.gregorian = GregorianCalendar(timezone='America/New_York', initial_year=2026)
+    cfg.profile = 'playground'
+    cfg.roles.announcements = 12
+    cfg.channels.announcements = 10
+    cfg.channels.year_vc = 11
+    cfg.channels.lore_channels = list(range(1, 8))
+    repo = YearRepository(db)
+    monkeypatch.setattr(years, '_year_repo', repo)
+    channels = {n: MagicMock(send=AsyncMock(return_value=MagicMock(id=n + 100)), edit=AsyncMock()) for n in range(1, 12)}
+    bot = MagicMock()
+    bot.get_guild.return_value.get_channel_or_thread.side_effect = channels.get
+    monkeypatch.setattr(gregorian, 'bot', bot)
+    with freeze_time('2027-01-01 04:59:59', real_asyncio=True):
+        await gregorian.reconcile(cfg)
+        assert await repo.get(222, 2026)
+        channels[1].send.assert_not_awaited()
+        channels[11].edit.assert_awaited_once_with(name='Current Year: 2026 AD')
+    with freeze_time('2027-01-03 00:00:00', real_asyncio=True):
+        original = repo.record_rollover
+
+        async def interrupt(guild, year, key, message):
+            if message:
+                raise SystemExit
+            await original(guild, year, key, message)
+
+        monkeypatch.setattr(repo, 'record_rollover', interrupt)
+        with pytest.raises(SystemExit):
+            await gregorian.reconcile(cfg)
+        monkeypatch.setattr(years, '_year_repo', YearRepository(db))
+
+        async def history(**kwargs):
+            yield MagicMock(id=101, author=bot.user, webhook_id=None, content='# <<< Year 2027 AD >>>')
+
+        channels[1].history = history
+        await gregorian.reconcile(cfg)
+        await gregorian.reconcile(cfg)
+        _assert_annual_posts(channels)
+        assert len(await repo.rollover_state(222, 2027)) == 8
+        assert (await repo.get(222, 2027)).start_time == 1798779600
+        from nova_core.client.markers import resolve_marker
+
+        stats = await ops_info_year_stats(222)
+        assert stats['era'] == 'AD'
+        assert stats['recorded_year'] == 2027
+        assert (await resolve_marker(222, 1, 2027)).message == 101
+        assert (await resolve_marker(222, 8, 2027)).message == 0
+        assert channels[11].edit.await_args.kwargs['name'] == 'Current Year: 2027 AD'
+        assert not await repo.get(111, 2027)
+
+
+def _assert_annual_posts(channels):
+    for n in range(1, 8):
+        assert channels[n].send.await_count == 1
+        assert channels[n].send.await_args.args == ('# <<< Year 2027 AD >>>',)
+    assert channels[10].send.await_count == 1
+    assert channels[10].send.await_args.args == ('<@&12> The year is now 2027 AD :fireworks:',)

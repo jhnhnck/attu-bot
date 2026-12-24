@@ -56,17 +56,9 @@ def init_repos(db) -> None:
     _task.add_done_callback(_bg_tasks.discard)
 
 
-def _setup_commands(bot) -> None:
-    """register egg slash commands; deferred import to avoid circular dependency with nova_core.eggs."""
-    from nova_core.commands.eggs import setup as _setup
-
-    _setup(bot)
-
-
 manifest = FeatureManifest(
     name='eggs',
     tasks=[egg_cleanup_task, presence_update_task],
-    setup=_setup_commands,
     document_classes=[EggDocument, EggUserDocument],
     repository_classes=[EggRepository, EggUserRepository],
 )

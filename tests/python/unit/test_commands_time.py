@@ -33,7 +33,7 @@ class TestTimeAdvanceCommand:
         mock_year.year = 5
 
         mock_coro = AsyncMock()()
-        mock_cfg = MagicMock()
+        mock_cfg = MagicMock(gregorian=None)
         mock_cfg.guild.id = test_guild
 
         with patch('nova_core.commands.time.Year') as mock_year_cls, patch('nova_core.commands.time.get_year_status', return_value=(10, 5)), patch('nova_core.commands.time.scheduler') as mock_scheduler, patch('nova_core.commands.time.nova_year_task') as mock_nova, patch('nova_core.commands.time.config') as mock_config:
@@ -65,7 +65,7 @@ class TestTimeAdvanceCommand:
         from nova_core.commands.time import time_advance
 
         mock_coro = AsyncMock()()
-        mock_cfg = MagicMock()
+        mock_cfg = MagicMock(gregorian=None)
         mock_cfg.guild.id = test_guild
 
         with patch('nova_core.commands.time.Year') as mock_year_cls, patch('nova_core.commands.time.get_year_status', return_value=(0, 1)), patch('nova_core.commands.time.scheduler') as mock_scheduler, patch('nova_core.commands.time.nova_year_task') as mock_nova, patch('nova_core.commands.time.config') as mock_config:

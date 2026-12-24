@@ -24,7 +24,7 @@ For edits, switch to `trunk` inside `docs/` and pull with `--ff-only` before mak
 
 ## commands
 
-`/ping` is global. The list below describes the primary guild. Other guilds start with only `/ping`. In nova-admin, `feature on year_lookup` adds `/year check` to the selected secondary guild. Use `feature off year_lookup` to remove it. The lookup uses the guild's configured epoch. Playground's Gregorian calendar is still pending.
+`/ping` is global. The list below describes the primary guild. Other guilds start with only `/ping`. In nova-admin, `feature on year_lookup` adds `/year check` to the selected secondary guild. Use `feature off year_lookup` to remove it. Gregorian guilds also get `/year search` with lookup enabled and `/remind` with real calendar dates. Playground uses Eastern time and local noon. Manual time controls and year links stay hidden.
 
 The existing Attu wiki login stays bound to the primary guild. To enable read-only English Wikipedia in a secondary guild, select it in nova-admin and use `config set wiki {"endpoint":"https://en.wikipedia.org/w/"}`. This adds `/wiki lookup` and `/wiki random`. See [wiki access](/jhn/doom-bot/-/wikis/features/playground#wiki-access) for session and reset behavior.
 
@@ -108,7 +108,7 @@ repair and diagnostic operations are no longer slash commands. they live on attu
 
 Production Compose publishes the API at `http://127.0.1.6:8080` on the host. Use that address as the local forwarding target.
 
-`scripts/nova_admin.py` is an interactive REPL over those routes (`guild`, `config`, `profile`, `feature`, `reload`, `backfill`, `ccboard`, `trigger`, `info`, `inspect`); `scripts/bridge_curl.py` signs raw bridge calls for manual use.
+`scripts/nova_admin.py` is an interactive REPL over those routes (`guild`, `config`, `profile`, `feature`, `reload`, `backfill`, `ccboard`, `trigger`, `info`, `inspect`, `playground`). `scripts/bridge_curl.py` signs raw bridge calls for manual use.
 
 Use `guild list` to find the exact slug. If channel or role lookup fails during selection, use `guild use <slug> --no-cache` to skip both lookups and clear the previous guild's cached lists. You can then run `config list epoch`, `info epoch` and `info year-stats`. Run `guild refresh` to load channels and roles when available. If Pycord encounters an unsupported channel type, the bot falls back to the available guild's cached channels and still requests active threads.
 
@@ -118,10 +118,12 @@ From the repository root, use this batch in nova-admin to preview Playground.
 
 ```text
 guild use jhns-playground --no-cache
-guild permissions --preview plans/playground/permissions.json
+guild permissions --preview tests/fixtures/playground-permissions.json
 ```
 
-Preview files require a matching `guild_slug` or string `guild_id`. See [the example](plans/playground/permissions.json) and [permission checks](/jhn/doom-bot/-/wikis/features/playground#permission-checks) for coverage and limits.
+Preview files require a matching `guild_slug` or string `guild_id`. See [the example](tests/fixtures/playground-permissions.json) and [permission checks](/jhn/doom-bot/-/wikis/features/playground#permission-checks) for coverage and limits.
+
+For the initial Playground setup, read the [opening checklist](/jhn/doom-bot/-/wikis/features/playground#opening-batch) before entering `playground open` in nova-admin. This command changes the selected community after confirmation. Use the same release for the CLI, server and bot.
 
 Use `guild retention` to preview the secondary guild's 30/90-day policy. It returns counts without deleting anything. Expiry defaults to `indefinite`. Review [retention and safeguards](/jhn/doom-bot/-/wikis/features/playground#retention-and-safeguards) before enabling it. The primary guild always keeps indefinite retention.
 

@@ -56,6 +56,7 @@ class ConfigRepository:
             'users': config.users.model_dump(),
             'starboard': config.starboard.model_dump(),
             'ccboard': config.ccboard.model_dump(),
+            'gregorian': config.gregorian.model_dump() if config.gregorian else None,
             'wiki': config.wiki.model_dump() if config.wiki else None,
             'profile': config.profile,
             'messages': config.messages,
@@ -256,6 +257,15 @@ class YearRepository:
             doc.pop('_id', None)
             return YearDocument(**doc)
         return None
+
+    async def rollover_state(self, guild: int, year: int) -> dict[str, int]:
+        row = await self.db[self.COLLECTION].find_one({'guild': guild, 'year': year}, {'rollover': 1})
+        return (row or {}).get('rollover', {})
+
+    async def record_rollover(self, guild: int, year: int, key: str, message: int):
+        result = await self.db[self.COLLECTION].update_one({'guild': guild, 'year': year}, {'$set': {f'rollover.{key}': message}})
+        if not result.matched_count:
+            raise RuntimeError('missing rollover year')
 
     async def update(self, guild: int, year: int, **kwargs):
         """update year fields."""

@@ -88,3 +88,38 @@ async def test_explicit_emoji_host_survives_feature_changes(guild_pair, monkeypa
     assert config.emoji_host() == 111
     config.bot.emoji_guild_id = 333
     assert config.emoji_host() is None
+
+
+async def test_automatic_calendar_rejects_manual_paths(guild_pair, monkeypatch):
+    from fastapi import HTTPException
+
+    from attu_models.documents import GregorianCalendar
+    from nova_core.client.calendar import move_epoch
+    from nova_core.commands import marker, time, year
+    from nova_core.tasks import nova_year
+
+    _, cfg = guild_pair
+    cfg.gregorian = GregorianCalendar(timezone='America/New_York', initial_year=2026)
+    ctx = MagicMock(guild=MagicMock(id=222), respond=AsyncMock())
+    for command, args in [(time.time_advance, ()), (time.time_pause, ()), (time.time_resume, ()), (time.time_dilate, (3,)), (marker.marker_set, (2025, 1)), (marker.marker_clear, (2025, None)), (marker.marker_save, (2025, 'https://discord.com/channels/222/1/2', False)), (year.year_link, (2025, None))]:
+        await command.callback(ctx, *args)
+        assert ctx.respond.await_args.kwargs['ephemeral']
+        ctx.respond.reset_mock()
+    with pytest.raises(ValueError, match='calendar boundaries are fixed'):
+        await move_epoch(7, 222)
+    with pytest.raises(HTTPException) as blocked:
+        await router.ops_trigger_year_links(router.TriggerYearLinksRequest(guild_id=222))
+    assert blocked.value.status_code == 409
+    cfg.channels.year_links = 123
+    client = MagicMock()
+    monkeypatch.setattr(nova_year, 'bot', client)
+    wiki = MagicMock()
+    monkeypatch.setattr('nova_core.wiki.get_wiki', wiki)
+    await nova_year.job_construct_year_links(222)
+    await nova_year.update_wiki_year(222, 2027)
+    client.get_guild.assert_not_called()
+    wiki.assert_not_called()
+    await year.year_check.callback(ctx, 2028)
+    assert '2028 AD has 366 days' in ctx.respond.await_args.args[0]
+    await year.year_search.callback(ctx, 2028)
+    assert 'after:2028-01-01 before:2029-01-01' in ctx.respond.await_args.args[0]

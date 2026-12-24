@@ -28,20 +28,12 @@ def init_repos(db) -> None:
     _task.add_done_callback(_bg_tasks.discard)
 
 
-def _setup_commands(bot) -> None:
-    """register reminder slash commands; deferred import to avoid circular dependency."""
-    from nova_core.commands.remind import setup as _setup
-
-    _setup(bot)
-
-
 from nova_core.reminders.task import reminder_task  # noqa: E402 - after module state
 
 
 manifest = FeatureManifest(
     name='reminders',
     tasks=[reminder_task],
-    setup=_setup_commands,
     document_classes=[ReminderDocument],
     repository_classes=[ReminderRepository],
 )

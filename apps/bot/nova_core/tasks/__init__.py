@@ -6,6 +6,7 @@ import structlog
 from nova_core.tasks.base import BaseTask
 from nova_core.tasks.db_backup import DatabaseBackupTask, db_backup_task
 from nova_core.tasks.error_hook import ErrorHookTask, error_hook_refresh, error_hook_task
+from nova_core.tasks.gregorian import gregorian_task
 from nova_core.tasks.logo_update import LogoUpdateTask, logo_update_task
 from nova_core.tasks.message_backfill import MessageBackfillTask, message_backfill_task
 from nova_core.tasks.nova_year import NovaYearTask, nova_year_task
@@ -28,6 +29,7 @@ def register_bot_tasks(s: TaskScheduler) -> None:
     # load_base(BASE_PACKAGE) in _do_ready_init(); removed here to avoid duplicate registration
     bot_tasks = (
         nova_year_task,
+        gregorian_task,
         logo_update_task,
         message_backfill_task,
         retention_task,

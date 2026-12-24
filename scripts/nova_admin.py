@@ -147,6 +147,103 @@ class AdminCmd(cmd.Cmd):
 
     prompt = 'nova-admin> '
 
+    def do_playground(self, arg: str) -> None:
+        """playground open: preview, confirm and apply the Playground opening settings."""
+        if arg.strip() != 'open':
+            print('usage: playground open')
+            return
+        try:
+            self._open_playground()
+        except (RuntimeError, KeyError, ValueError, OSError, EOFError, httpx.HTTPError):
+            print('opening stopped, inspect saved settings before retrying')
+            return
+        print('Playground settings verified')
+
+    def _open_playground(self) -> None:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        root = Path(__file__).resolve().parents[1] / 'tests/fixtures'
+        targets = json.loads((root / 'playground-permissions.json').read_text())
+        board = json.loads((root / 'playground-ccboard.json').read_text())
+        slug = 'jhns-playground'
+        session = self.session
+        session.current_guild = None
+        session.channels = []
+        session.roles = []
+        if targets.pop('guild_slug') != slug or not session.select_guild(self.client, slug):
+            raise RuntimeError
+        if not session.current_guild or session.current_guild['role'] != 'secondary' or session.guild_slug() != slug or board['channel_id'] != targets['ccboard']:
+            raise RuntimeError
+        gid = str(session.guild_id())
+        print(slug, gid)
+        targets['guild_id'] = gid
+        names = {str(row['id']): row['name'] for row in session.channels + session.roles}
+        for key, value in targets.items():
+            if key not in ('guild_id', 'emoji_host'):
+                for item in value if isinstance(value, list) else [value]:
+                    print(key, item, names[item])
+
+        def request(method, path, **kwargs):
+            result = session._request(self.client, method, '/api/admin/' + path, **kwargs)
+            if not isinstance(result, dict) or result.get('guild_id', gid) != gid:
+                raise RuntimeError
+            return result
+
+        def permissions(body):
+            report = request('POST', f'ops/{slug}/permissions', json=body)
+            print(report.get('counts', {}))
+            for check in report.get('checks', []):
+                if check['status'] in {'missing', 'unknown'}:
+                    print(check)
+            if report.get('guild_id') != gid or report.get('ok') is not True:
+                raise RuntimeError
+
+        def setting(key, value):
+            path = f'guilds/{slug}/config/{key}'
+            print('applying', key)
+            saved = request('PATCH', path, json={'value': value})
+            actual = request('GET', path)
+            if saved['key'] != key or actual['key'] != key or actual['value'] != saved['value']:
+                print('readback mismatch', key)
+                raise RuntimeError
+
+        permissions({'preview': targets})
+        if input('Verify guild, names, exclusions, board audience, private logs and published notice. Type the guild ID to apply: ').strip() != gid:
+            raise RuntimeError
+        intake = {'enabled': False, 'excluded': targets['excluded']}
+        setting('intake', intake)
+        for key in ('starboard.enabled', 'eggs', 'rotate_icon', 'rotate_logo_emoji', 'year_lookup'):
+            setting(key, False)
+        setting('ccboard', board)
+        setting('profile', 'playground')
+        for key in ('welcome', 'streak3', 'streak5', 'streak11', 'new_year'):
+            setting('messages.' + key, None)
+        for key in ('year_links', 'activity', 'meta_chat'):
+            setting('channels.' + key, 0)
+        setting('channels.canon_channels', [])
+        setting('users.markers', [])
+        for key, target in [('channels.general', 'welcome'), ('channels.logs', 'logs'), ('channels.announcements', 'announcements'), ('roles.announcements', 'announcement_role'), ('channels.year_vc', 'year_vc'), ('roles.bot_color', 'bot_color'), ('channels.lore_channels', 'markers')]:
+            setting(key, targets[target])
+        setting('wiki', {'endpoint': 'https://en.wikipedia.org/w/'})
+        zone = 'America/New_York'
+        year = datetime.now(ZoneInfo(zone)).year
+        setting('gregorian', {'timezone': zone, 'initial_year': year, 'reminder_hour': 12})
+        setting('year_lookup', True)
+        setting('ccboard.enabled', True)
+        permissions({})
+        report = request('POST', f'ops/{slug}/retention')
+        print(report)
+        if report.get('guild_id') != gid or report.get('log_channel') != targets['logs'] or input('Review counts and confirm 30/90 retention by typing 30/90: ').strip() != '30/90':
+            raise RuntimeError
+        stats = request('GET', f'ops/{slug}/info/year-stats')
+        print(stats)
+        if stats.get('era') != 'AD' or stats.get('recorded_year') != year:
+            raise RuntimeError
+        setting('retention', '30/90')
+        setting('intake', dict(intake, enabled=True))
+        permissions({})
+
     def __init__(self, session: _AdminSession, client: httpx.Client) -> None:
         super().__init__()
         self.session = session
@@ -679,9 +776,9 @@ class AdminCmd(cmd.Cmd):
             slug = self.session.guild_slug()
             result = self.session._request(self.client, 'GET', f'/api/admin/ops/{slug}/info/year-stats')
             if result is not None:
-                print(f'current year:  {result["current_year"]} PC')
+                print(f'current year:  {result["current_year"]} {result.get("era", "PC")}')
                 print(f'elapsed days:  {result["elapsed_days"]}')
-                print(f'epoch time:    {result["epoch_time"]} (year {result["epoch_year"]} PC)')
+                print(f'epoch time:    {result["epoch_time"]} (year {result["epoch_year"]} {result.get("era", "PC")})')
                 span_d = result['year_span_duration']
                 print(f'year span:     {result["year_span_start"]} - {result["year_span_end"]} ({span_d} days)')
 
@@ -694,7 +791,7 @@ class AdminCmd(cmd.Cmd):
                 rollover_h = result['rollover_minutes'] // 60
                 rollover_m = result['rollover_minutes'] % 60
                 print(f'time:     {result["time"]}')
-                print(f'year:     {result["year"]} PC')
+                print(f'year:     {result["year"]} {result.get("era", "PC")}')
                 print(f'length:   {result["length"]} days')
                 print(f'paused:   {result["paused"]}')
                 print(f'rollover: {rollover_h:02d}:{rollover_m:02d}')

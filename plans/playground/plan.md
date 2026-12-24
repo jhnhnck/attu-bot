@@ -10,7 +10,7 @@ Deliver four independently verifiable changes. Preserve Attu defaults and let Pl
 
 ## Playground launch settings
 
-Planning input for the eventual single paste into nova-admin. Keep IDs as decimal strings. Validate ownership, bot permissions and role mentionability before applying. No channels have been queried.
+The opening batch uses these settings from the repository checkout. Keep IDs as decimal strings. Validate ownership, bot permissions and role mentionability before applying. No channels have been queried.
 
 | Purpose | ID or setting |
 |---|---|
@@ -106,13 +106,23 @@ Use site information for names and links. Check summary, random and search reque
 
 **Exit** Mock both sites in one process. Alternate lookups, images, random articles and pagination across reload and restart. Assert exact request destinations, no credential or cookie crossover and zero unauthorized mutations, including stale commands and scheduled work. Confirm authorized Attu flows still work. If the target site's search route differs, verify a compatible read adapter before enabling search.
 
-## 4. Gregorian calendar, reminders and opening (not started)
+## 4. Gregorian calendar, reminders and opening (in progress)
 
 Depends on 1 and 3 for rollover routing. Opening also requires 2. Compute each Gregorian span from consecutive local January 1 midnights in the chosen IANA zone. Store the true boundary even after a delay. Preserve Attu PC/TT formatting, manual controls and Haracalnde reminders. Hide Gregorian time controls and reject advance, pause, dilation and epoch edits through commands, admin patches and bridge operations.
 
 Render AD throughout lookups, statistics, search, markers and voice channel names. Test `# <<< Year 2026 AD >>>` and `Current Year: 2026 AD` exactly. Skip Playground year-link jobs, including forced rebuilds. Preserve Attu links. Reconcile partial rollover by guild, year and destination before retrying. Send the annual greeting once with the configured role. Validate actual reminder dates and use local noon by default.
 
 **Exit** With controlled time, cover December 31, delayed startup, restart after the first marker, February 29 in 2000 and 2028, rejection in 2100, day 31 and noon on both sides of Eastern daylight saving transitions. Verify seven automatic markers, no manual markers or year-link posts, correct year record, announcement, statistics, voice name, reminders and zero Playground wiki writes. Repeat Attu regressions alongside Playground.
+
+### Operator batch
+
+After deploying matching bot and admin versions, check the live menu, wiki pilot and [storage notice](../../docs/features/playground.md#opening-batch). In the matching nova-admin checkout enter this once.
+
+```text
+playground open
+```
+
+Review names, permissions, the private log audience, board visibility and exclusions before entering the guild ID. Review expiry counts before confirming `30/90`. Each write persists immediately. Inspect saved state before retrying. Verify the final report, initial recorded year, live permissions and menu in both guilds. No live steps have been run here.
 
 ## Decisions and rollout gates
 

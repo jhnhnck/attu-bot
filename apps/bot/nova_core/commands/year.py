@@ -23,6 +23,14 @@ logger = structlog.stdlib.get_logger(__name__)
 year_group = SlashCommandGroup('year', description='look up current, past and future years')
 
 
+async def _gregorian_check(ctx, year):
+    if not 1 <= year <= 9998:
+        await ctx.respond('choose a year from 1 to 9998 AD', ephemeral=True)
+        return
+    span = await get_year_span(year, ctx.guild.id)
+    await ctx.respond(f'{year} AD has {span.duration} days, from <t:{span.start_time}:f> until <t:{span.end_time}:f>')
+
+
 @year_group.command(name='check', description='show what happens in a year (defaults to next year)')
 @discord.commands.option(name='year', required=False, description='which year to check (defaults to next)', input_type=int, min_value=1)
 async def year_check(ctx: ApplicationContext, year: int):
@@ -30,7 +38,9 @@ async def year_check(ctx: ApplicationContext, year: int):
     elapsed_days, current_year = get_year_status(guild=guild_config.id)
     year = year if year is not None else (current_year + 1)
 
-    if year <= 0:
+    if guild_config.gregorian:
+        await _gregorian_check(ctx, year)
+    elif year <= 0:
         await ctx.respond('years start at 1 PC', ephemeral=True)
 
     elif year < current_year:
@@ -70,6 +80,12 @@ async def year_check(ctx: ApplicationContext, year: int):
 @discord.commands.option(name='year', required=True, description='which year to build the query for (1 or later)', input_type=int, min_value=1)
 async def year_search(ctx: ApplicationContext, year: int):
     guild_config = config.guild(ctx.guild.id)
+    if guild_config.gregorian:
+        if not 1 <= year <= 9998:
+            await ctx.respond('choose a year from 1 to 9998 AD', ephemeral=True)
+            return
+        await ctx.respond(f'{year} AD\n```\nafter:{year:04}-01-01 before:{year + 1:04}-01-01\n```')
+        return
     _, current_year = get_year_status(guild_config.id)
     year_span = await get_year_span(year, guild=guild_config.id)
     msg = []
@@ -118,6 +134,9 @@ async def find_marker_link(year: int, channel: TextChannel) -> str:
 @discord.commands.option(name='channel', required=False, description='which lore channel to link in (defaults to #lore-news)', input_type=TextChannel)
 async def year_link(ctx: ApplicationContext, year: int, channel: TextChannel | None):
     cfg = config.guild(ctx.guild.id)
+    if cfg.gregorian:
+        await ctx.respond('year links are disabled here', ephemeral=True)
+        return
     _, current_year = get_year_status(guild=cfg.id)
 
     canon_channels = [*cfg.channels.lore_channels, cfg.channels.meta_chat, *cfg.channels.canon_channels]

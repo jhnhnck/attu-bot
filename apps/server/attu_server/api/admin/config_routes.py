@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """attu_server.api.admin.config_routes | guild config get/set via dot-path key."""
 
+from datetime import datetime
 from typing import Annotated, Any
 
 import httpx
@@ -8,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ValidationError
 
 from attu_models.connection import MongoStorage
-from attu_models.documents import GuildConfigDocument, MessageIntake
+from attu_models.documents import GregorianCalendar, GuildConfigDocument, MessageIntake
 from attu_models.personalities import PROFILES, templates
 from attu_models.repositories import ConfigRepository
 from attu_models.wiki import WikiSettings, permitted
@@ -165,6 +166,24 @@ def _check_wiki(key: str, body: ConfigPatch, guild_id: int, config: ServerConfig
             body.value = settings.model_dump()
 
 
+def _check_calendar(key: str, body: ConfigPatch, doc: GuildConfigDocument, role: str):
+    if key.partition('.')[0] == 'gregorian':
+        if key != 'gregorian' or role != 'secondary':
+            raise HTTPException(status_code=422, detail='set the full calendar for a secondary guild')
+        try:
+            calendar = GregorianCalendar.model_validate(body.value)
+        except ValidationError:
+            raise HTTPException(status_code=422, detail='invalid Gregorian settings') from None
+        if doc.gregorian and calendar != doc.gregorian:
+            raise HTTPException(status_code=409, detail='calendar already configured')
+        if not doc.gregorian and calendar.initial_year != datetime.now(calendar.zone).year:
+            raise HTTPException(status_code=422, detail='initialize with the current local year')
+    protected = key.partition('.')[0] == 'epoch' or key in {'channels', 'users'}
+    manual = (key == 'channels.year_links' and body.value != 0) or (key == 'users.markers' and body.value != [])
+    if doc.gregorian and (protected or manual):
+        raise HTTPException(status_code=409, detail='calendar is automatic')
+
+
 @router.patch('/guilds/{slug}/config/{key}')
 async def patch_guild_config(
     slug: str,
@@ -185,6 +204,7 @@ async def patch_guild_config(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='guild config not found')
 
     segments = key.split('.')
+    _check_calendar(key, body, doc, slug_map[slug]['role'])
     _check_wiki(key, body, guild_id, config, primary=slug_map[slug]['role'] == 'primary')
     await _check_intake(key, body.value, guild_id, bridge)
     await _check_retention(key, body.value, guild_id, bridge)

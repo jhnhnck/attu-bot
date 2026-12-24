@@ -153,3 +153,19 @@ async def test_secondary_wiki_has_only_reads(setup_menus):
     assert {child['name'] for child in wiki['options']} == {'lookup', 'random'}
     primary = next(cmd for cmd in menus.applied[first.id] if cmd['name'] == 'wiki')
     assert 'block' in {child['name'] for child in primary['options']}
+
+
+async def test_calendar_menu(setup_menus):
+    from attu_models.documents import GregorianCalendar
+
+    menus, _, second, _ = setup_menus
+    second.gregorian = GregorianCalendar(timezone='America/New_York', initial_year=2026)
+    second.year_lookup = True
+    await menus.sync()
+    secondary = {cmd['name']: cmd for cmd in menus.applied[222]}
+    assert set(secondary) == {'year', 'remind'}
+    assert {child['name'] for child in secondary['year']['options']} == {'check', 'search'}
+    for guild, maximum in [(111, 30), (222, 31)]:
+        group = next(cmd for cmd in menus.applied[guild] if cmd['name'] == 'remind')
+        add = next(child for child in group['options'] if child['name'] == 'add')
+        assert next(opt for opt in add['options'] if opt['name'] == 'day')['max_value'] == maximum
