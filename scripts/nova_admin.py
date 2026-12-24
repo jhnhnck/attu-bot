@@ -410,8 +410,6 @@ class AdminCmd(cmd.Cmd):
             print(f'{key} = {value:,}')
         if result.get('reason'):
             print(result['reason'])
-        if result.get('state') == 'running':
-            print('check progress with ccboard status')
         if result.get('dry_run'):
             print('preview only - verify the backup and pause both boards before --confirm')
 

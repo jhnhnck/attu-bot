@@ -354,10 +354,11 @@ def test_board_progress(command, operation, capsys):
     for invalid in ('regen --resume', 'regen --linked', 'convert --resume', 'status --confirm'):
         shell.do_ccboard(invalid)
     client.request.assert_not_called()
+    capsys.readouterr()
     shell.do_ccboard(command)
     assert client.request.call_args.args[1].endswith(f'/ccboard/{operation}')
     assert client.request.call_args.kwargs['json']['resume'] == (operation != 'status')
-    assert '20/123 processed' in capsys.readouterr().out
+    assert capsys.readouterr().out.splitlines() == ['linked running - 20/123 processed', 'edited = 19']
 
 
 def test_guild_use_no_cache_can_read_epoch_without_channel_or_role_access(capsys):
