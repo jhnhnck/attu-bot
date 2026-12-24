@@ -13,7 +13,7 @@ from nova_core.bridge.permissions import audit_permissions
 pytestmark = pytest.mark.unit
 
 
-def make_inventory(deny=False):
+def make_inventory(deny=False, *, extra_permissions=0):
     state = MagicMock()
     state.self_id = state.user.id = state.store_user.return_value.id = 222
     state.http.get_active_threads = AsyncMock(return_value={'threads': [], 'members': []})
@@ -22,7 +22,7 @@ def make_inventory(deny=False):
         'id': '111',
         'name': 'Guild',
         'owner_id': '999',
-        'roles': [{'id': '111', 'name': '@everyone', 'colors': {'primary_color': 0}, 'permissions': str(discord.Permissions.all_channel().value)}],
+        'roles': [{'id': '111', 'name': '@everyone', 'colors': {'primary_color': 0}, 'permissions': str(discord.Permissions.all_channel().value | extra_permissions)}],
         'members': [{'user': {'id': '222'}, 'roles': [], 'flags': 0}],
         'channels': [{'type': 0, 'name': 'marker', 'id': str(i), 'position': i, 'permission_overwrites': [override] if deny and i == 337 else []} for i in range(331, 338)],
     }
@@ -100,3 +100,14 @@ async def test_color_role_must_be_editable(managed, above):
     result = await audit_permissions(guild, PermissionTargets(guild_id='111', bot_color='555'))
     assert not result['ok']
     assert any(row['feature'] == 'role color' and row['status'] == 'missing' for row in result['checks'])
+
+
+@pytest.mark.parametrize(('bits', 'hosting', 'logo'), [(1 << 43, 'pass', 'missing'), (1 << 30, 'missing', 'pass'), (1 << 3, 'pass', 'pass')])
+async def test_emoji_creation_and_logo_management_are_separate(bits, hosting, logo):
+    guild = make_inventory(extra_permissions=bits)
+    report = await audit_permissions(guild, PermissionTargets(guild_id='111', emoji_host=True, rotate_logo_emoji=True))
+    checks = {row['feature']: row for row in report['checks']}
+    assert checks['emoji hosting']['status'] == hosting
+    assert checks['logo emoji']['status'] == logo
+    if hosting == 'missing':
+        assert checks['emoji hosting']['detail'] == 'grant Create Expressions'

@@ -10,6 +10,10 @@ from attu_models.permissions import PermissionTargets
 from nova_core.config import GuildConfig
 
 
+# pycord 2.8.1 exposes manage_emojis but has no accessor for CREATE_GUILD_EXPRESSIONS
+_CREATE_GUILD_EXPRESSIONS = 1 << 43
+
+
 def configured_targets(cfg: GuildConfig, *, primary: bool, emoji_host: bool) -> PermissionTargets:
     channels = cfg.channels
     roles = cfg.roles
@@ -129,12 +133,15 @@ class GuildAudit:
             self.channel('year search', source, 'read_message_history')
         for active, feature, permission in (
             (t.logs, 'audit attribution', 'view_audit_log'),
-            (t.emoji_host, 'emoji hosting', 'manage_emojis'),
             (t.rotate_icon, 'server icon', 'manage_guild'),
             (t.rotate_logo_emoji, 'logo emoji', 'manage_emojis'),
         ):
             if active:
                 self.require(feature, t.guild_id, self.guild.me.guild_permissions, permission)
+        if t.emoji_host:
+            permissions = self.guild.me.guild_permissions
+            allowed = permissions.administrator or bool(permissions.value & _CREATE_GUILD_EXPRESSIONS)
+            self.record('emoji hosting', t.guild_id, 'pass' if allowed else 'missing', 'Create Expressions' if allowed else 'grant Create Expressions')
         self.roles()
 
     def sources(self) -> None:
