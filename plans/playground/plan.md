@@ -6,7 +6,7 @@ Planning only, 2026-12-24. Based on the [Playground proposal](../../docs/feature
 
 Use the proposed shared bot account with guild-specific command definitions and shared handlers. A second deployment isolates clients but needs another identity and duplicates operations. A single global menu with callback checks is cheaper but exposes the wrong options and descriptions. Keep the account-wide avatar, rotation schedule and egg-count presence shared. Scope content, permissions, destinations and persistent state by guild. Treat each feature flag as a runtime gate for handlers, listeners, scheduled jobs and admin operations. Reconcile guild menus when settings change and retire overlapping global registrations.
 
-Deliver four independently verifiable changes. Preserve Attu defaults and let Playground records age out under the agreed retention policy. Gate Playground collection and publication separately from emoji hosting. Require explicit opt-in after policy review, including for an already authorized Playground guild. The Rust delivery queue, moderation webhooks, bulk summaries and historical deletion are outside this plan.
+Deliver four independently verifiable changes. Preserve Attu defaults and let Playground records age out under the agreed retention policy. Gate Playground collection and publication separately from emoji hosting. Require explicit opt-in after policy review, including for an already authorized Playground guild. The Rust delivery queue, moderation webhooks, bulk summaries and a one-off historical purge are outside this plan.
 
 ## Playground launch settings
 
@@ -53,7 +53,7 @@ Exclude the following eight channels and their threads from message storage. No 
 
 ### Voting and wording
 
-CCBoard needs six positive points. Use `#f3c430`, no negative votes or negative threshold, empty account links and display names. Confirm the super bonus (existing +1 permits one super five-point vote to qualify). Proposed label is `points`.
+CCBoard needs six positive points. Use `#f3c430`, no negative votes or negative threshold, empty account links and display names. Set `super_bonus` to 1 and `points_label` to `<:common_egg:1487504164119380170>`. A single eligible super ⭐ or super mythical egg qualifies. Test that a regular five-point vote falls short and that a qualifying post renders the common egg after the score.
 
 | Points | Reaction keys |
 |---|---|
@@ -107,10 +107,11 @@ Render AD throughout lookups, statistics, search, markers and voice channel name
 ## Decisions and rollout gates
 
 - Retention decision, 2026-12-24. Playground keeps ordinary message records for 30 days and moderation logs for 90 days. Attu keeps both indefinitely. The operator cleared Playground channels. Let existing stored history age out through normal cleanup without a separate purge. Leave database backup rotation unchanged.
-- Proposed enforcement for phase 1. Measure age from original creation or moderation event time. Edits and backfills cannot restart the clock. Bound backfills to the retained window and test both cutoffs, replays and guild isolation with controlled time. Review a dry-run inventory before enabling expiry. Exempt key CCBoard messages from routine expiry. Test that featured source messages, retained board snapshots and board posts survive the cutoff while unfeatured history expires. Confirm the exact exemption boundary, explicit deletion behavior and whether the 90-day rule covers bot-authored Discord log posts. Do not remove ordinary Discord messages.
+- Phase 1 enforcement. Measure age from original creation or moderation event time. Edits and backfills cannot restart the clock. Bound backfills to the retained window and test both cutoffs, replays and guild isolation with controlled time. Review a dry-run inventory before enabling expiry. Ordinary expiry removes database records only. Keep featured source records and CCBoard snapshots indefinitely unless explicitly purged or the original is deleted. Test both events and prevent backfill from restoring purged snapshots. No age-based deletion of Discord originals or board posts.
+- The only Discord retention action is deleting DoomBot's own moderation log posts in Playground's configured log channel after 90 days. Track log post IDs independently of ordinary message storage, which excludes the log channel. Verify guild, channel, bot author and log provenance before deletion. Skip uncertain matches. Test that member messages, other bots, unrelated DoomBot posts, Attu logs and younger logs survive. Expire stored moderation records at 90 days as well.
 - Before opening, deliver one pasteable block of nova-admin commands. No dedicated import command required. Validate names and permissions, select and verify `jhns-playground`, set restrictions and destinations before enabling features, then read back the effective values. Rehearse a failed guild selection and a failed setting offline. Stop before subsequent writes on failure. Do not assume a multi-command batch is atomic.
 - Verify the exclusions, board audience and restricted log channel before intake. Publish the notice before enabling collection.
-- Before opening, resolve the remaining settings above and confirm the initial recorded year. Verify actual Wiki compatibility and the command transition with the operator. No live Discord interaction, Wiki write, publication or deployment without explicit authorization.
+- Before opening, verify the settings above and confirm the initial recorded year. Verify actual Wiki compatibility and the command transition with the operator. No live Discord interaction, Wiki write, publication or deployment without explicit authorization.
 - For each change, follow [AGENTS.md](../../AGENTS.md) for unit, component, config roundtrip, permission, extension registration, migration rollback, documentation and full offline checks. Record implementation commits, landing and operator evidence separately. After authorization, compare both guild menus and outputs with the baseline in a restricted pilot. Stop on cross-guild effects. Disable Playground intake, jobs and commands, restore prior config and command registrations, and verify Attu plus emoji hosting before retrying.
 
 ## Pre-mortem
