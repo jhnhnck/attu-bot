@@ -156,13 +156,14 @@ class AdminCmd(cmd.Cmd):
             print('usage: playground open')
             return
         try:
-            self._open_playground()
+            if not self._open_playground():
+                return
         except (RuntimeError, KeyError, ValueError, OSError, EOFError, httpx.HTTPError):
             print('opening stopped, inspect saved settings before retrying')
             return
         print('Playground settings verified')
 
-    def _open_playground(self) -> None:
+    def _open_playground(self) -> bool:
         from datetime import datetime
         from zoneinfo import ZoneInfo
 
@@ -182,10 +183,20 @@ class AdminCmd(cmd.Cmd):
         print(slug, gid)
         targets['guild_id'] = gid
         names = {str(row['id']): row['name'] for row in session.channels + session.roles}
+        unresolved = []
         for key, value in targets.items():
             if key not in ('guild_id', 'emoji_host'):
                 for item in value if isinstance(value, list) else [value]:
+                    if item not in names:
+                        unresolved.append((key, item))
+                        continue
                     print(key, item, names[item])
+        if unresolved:
+            for key, item in unresolved:
+                print(f'unresolved {key} [{item}]')
+            print('opening stopped before any settings were saved. check the IDs and bot visibility')
+            print(f'guild permissions --preview {root / "playground-permissions.json"}')
+            return False
 
         def request(method, path, **kwargs):
             result = session._request(self.client, method, '/api/admin/' + path, **kwargs)
@@ -246,6 +257,7 @@ class AdminCmd(cmd.Cmd):
         setting('retention', '30/90')
         setting('intake', dict(intake, enabled=True))
         permissions({})
+        return True
 
     def __init__(self, session: _AdminSession, client: httpx.Client) -> None:
         super().__init__()

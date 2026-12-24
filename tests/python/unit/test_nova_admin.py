@@ -704,6 +704,25 @@ def test_opening_stops_on_failure(failure, monkeypatch, capsys):
         assert 'settings verified' in capsys.readouterr().out
 
 
+def test_opening_lists_all_unresolved_targets_before_any_writes(capsys):
+    from pathlib import Path
+
+    targets = json.loads((Path(__file__).parents[2] / 'fixtures/playground-permissions.json').read_text())
+    missing = {targets['excluded'][3], targets['excluded'][5], targets['bot_color']}
+    ids = {value for item in targets.values() for value in (item if isinstance(item, list) else [item]) if isinstance(value, str)}
+    channels = [{'id': value, 'name': 'target'} for value in ids - missing]
+    client = MagicMock()
+    client.request.side_effect = [_resp([{'id': '222', 'slug': targets['guild_slug'], 'role': 'secondary'}]), _resp(channels), _resp([])]
+    AdminCmd(_session(), client).onecmd('playground open')
+    output = capsys.readouterr().out
+    for item in missing:
+        assert f'[{item}]' in output
+    assert 'before any settings were saved' in output
+    assert 'settings verified' not in output
+    assert 'guild permissions --preview' in output
+    assert [call.args[0] for call in client.request.call_args_list] == ['GET'] * 3
+
+
 def test_year_stats_uses_the_guild_era(capsys):
     session = _session()
     session.current_guild = {'id': '222', 'slug': 'jhns-playground', 'role': 'secondary'}
