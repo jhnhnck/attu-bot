@@ -754,3 +754,18 @@ def test_shared_leaderboard_credit_is_per_person_and_bot_specific():
     assert leaderboard_recipients(cfg, 103, is_bot=True, effective_author_id=201) == {202}
     assert leaderboard_recipients(cfg, 101, is_bot=False, effective_author_id=201) == {202}
     assert cfg.counted_votes({101: 5, 201: 2}, 201) == {101: 5}
+
+
+async def test_manager_suppresses_previously_queued_nested_post(monkeypatch):
+    from nova_core import ccboard
+
+    entry = _make_entry()
+    entry.snapshot.author.bot = True
+    repo = _patched_repo()
+    repo.get_by_starboard_message = AsyncMock(return_value=_make_entry(starboard_message_id=message_id))
+    monkeypatch.setattr(ccboard, '_entry_repo', repo)
+    task = ManagerTask()
+    with patch.object(task, '_create_post') as create:
+        await task._sync_post(entry, _make_cfg())
+        create.assert_not_awaited()
+    repo.get_by_starboard_message.assert_awaited_once_with(message_id)

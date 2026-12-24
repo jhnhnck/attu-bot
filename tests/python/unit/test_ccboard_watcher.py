@@ -85,7 +85,6 @@ def reaction_repo():
     repo.upsert_active = AsyncMock(return_value=None)
     repo.soft_delete = AsyncMock(return_value=None)
     repo.soft_delete_all_for_message = AsyncMock(return_value=0)
-    repo.soft_delete_emoji = AsyncMock(return_value=0)
     repo.aggregate_points = AsyncMock(return_value=(0, 0))
     return repo
 
@@ -609,3 +608,40 @@ async def test_linked_author_reaction_removed_from_actual_account(make_guild_ccb
     await watcher.handle_reaction_add(test_guild, channel_id, message_id, reactor_id, emoji_star, False, False)
     remove.assert_awaited_once_with(channel_id, message_id, reactor_id, emoji_star)
     reaction_repo.upsert_active.assert_not_awaited()
+
+
+@pytest.mark.parametrize('score', ['30 points', '**-6 <:cc:123>**', '⭐ **3**'])
+def test_only_recognize_own_same_guild_board_headers(score):
+    content = f'{score} | https://discord.com/channels/{test_guild}/{channel_id}/{message_id}'
+    assert watcher.board_header_target(content, test_guild, author_id, author_id) == (channel_id, message_id)
+    assert watcher.board_header_target(content, test_guild + 1, author_id, author_id) is None
+    assert watcher.board_header_target(content, test_guild, reactor_id, author_id) is None
+    assert watcher.board_header_target(content.replace(score, 'ordinary post'), test_guild, author_id, author_id) is None
+
+
+async def test_nested_post_sends_vote_to_original_and_keeps_physical_source(make_guild_ccboard, entry_doc, entry_repo, reaction_repo):
+    nested = entry_doc.model_copy(deep=True)
+    nested.snapshot.author.bot = True
+    nested.channel_id = ccboard_channel_id
+    nested.message_id = 101
+    entry_repo.get_by_starboard_message.side_effect = {102: nested, 101: entry_doc}.get
+    await watcher.handle_reaction_add(test_guild, ccboard_channel_id, 102, reactor_id, emoji_star, False, False)
+    vote = reaction_repo.upsert_active.await_args.args[0]
+    assert (vote.message_id, vote.source_message_id) == (message_id, 102)
+    reaction_repo.get_active.return_value = vote
+    await watcher.handle_reaction_remove(test_guild, ccboard_channel_id, 101, reactor_id, emoji_star)
+    reaction_repo.soft_delete.assert_not_awaited()
+    await watcher.handle_reaction_clear(test_guild, ccboard_channel_id, 102)
+    assert reaction_repo.soft_delete_all_for_message.await_args.kwargs['source_message_id'] == 102
+    await watcher.handle_reaction_clear_emoji(test_guild, ccboard_channel_id, 102, emoji_star)
+    assert reaction_repo.soft_delete_all_for_message.await_args.kwargs['emoji_str'] == emoji_star
+
+
+async def test_circular_and_foreign_redirects_do_not_mutate_votes(make_guild_ccboard, entry_doc, entry_repo, reaction_repo):
+    entry_doc.snapshot.author.bot = True
+    entry_doc.channel_id = ccboard_channel_id
+    entry_repo.get_by_starboard_message.return_value = entry_doc
+    await watcher.handle_reaction_clear(test_guild, ccboard_channel_id, message_id)
+    entry_doc.guild_id += 1
+    await watcher.handle_reaction_clear(test_guild, ccboard_channel_id, message_id)
+    reaction_repo.soft_delete_all_for_message.assert_not_awaited()

@@ -574,3 +574,19 @@ def test_permission_audit_not_ready(capsys):
     output = capsys.readouterr().out
     assert 'check bot startup and guild readiness' in output
     assert 'private' not in output
+
+
+def test_duplicate_audit_is_read_only(capsys):
+    session = _session()
+    session.current_guild = {'slug': 'test-guild', 'id': '111'}
+    client = MagicMock()
+    shell = AdminCmd(session, client)
+    report = {'duplicates': [{'original': 'original-url', 'source': 'source-url', 'post': None, 'votes': {'additional': {'123': 5}, 'overlap': 0, 'ignored': 0, 'conflicts': {}}}]}
+    client.request.return_value = _resp(report)
+    shell.onecmd('ccboard duplicates --confirm')
+    client.request.assert_not_called()
+    shell.onecmd('ccboard duplicates')
+    assert '1 additional' in capsys.readouterr().out
+    assert client.request.call_args.args == ('GET', 'http://localhost:8000/api/admin/ops/test-guild/ccboard/duplicates')
+    shell.onecmd('ccboard duplicates --json')
+    assert json.loads(capsys.readouterr().out) == report

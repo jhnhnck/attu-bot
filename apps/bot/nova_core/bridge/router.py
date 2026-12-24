@@ -314,6 +314,18 @@ async def ops_ccboard_recount(req: CcboardRecountRequest) -> dict[str, Any]:
     return {'summary': result.summary, 'mutated': result.mutated, 'dry_run': result.dry_run, 'details': result.details}
 
 
+@signed.get('/ops/ccboard/duplicates')
+async def ops_ccboard_duplicates(guild_id: Snowflake) -> dict[str, Any]:
+    from nova_core import ccboard
+    from nova_core.ccboard.auditor import duplicate_report
+
+    if int(guild_id) not in config.authorized_guilds:
+        raise HTTPException(status_code=404, detail='guild not found')
+    if not bot.user or int(guild_id) not in config.valid_guilds or ccboard._entry_repo is None or ccboard._reaction_repo is None:
+        raise HTTPException(status_code=503, detail='ccboard unavailable')
+    return await duplicate_report(config.guild(int(guild_id)), bot.user.id)
+
+
 @signed.get('/ops/ccboard/reactions')
 async def ops_ccboard_reactions(guild_id: int, message_id: int) -> dict[str, Any]:
     from nova_core import ccboard

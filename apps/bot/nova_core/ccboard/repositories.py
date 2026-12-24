@@ -89,20 +89,14 @@ class ReactionRepository:
         result.pop('_id', None)
         return ReactionDocument(**result)
 
-    async def soft_delete_all_for_message(self, message_id: int, *, now: int) -> int:
-        """soft-delete every active reaction on this message; returns the number affected."""
-        result = await self.db[self.COLLECTION].update_many(
-            {'message_id': message_id, 'removed': False},
-            {'$set': {'removed': True, 'removed_at': now}},
-        )
-        return result.modified_count
-
-    async def soft_delete_emoji(self, message_id: int, emoji_str: str, *, now: int) -> int:
-        """soft-delete every active reaction with this emoji on this message."""
-        result = await self.db[self.COLLECTION].update_many(
-            {'message_id': message_id, 'emoji_str': emoji_str, 'removed': False},
-            {'$set': {'removed': True, 'removed_at': now}},
-        )
+    async def soft_delete_all_for_message(self, message_id: int, *, now: int, source_message_id: int | None = None, emoji_str: str | None = None) -> int:
+        """limit Discord clears to the physical source, leaving purge free to remove all votes."""
+        match: dict = {'message_id': message_id, 'removed': False}
+        if source_message_id is not None:
+            match['source_message_id'] = source_message_id
+        if emoji_str is not None:
+            match['emoji_str'] = emoji_str
+        result = await self.db[self.COLLECTION].update_many(match, {'$set': {'removed': True, 'removed_at': now}})
         return result.modified_count
 
     async def linked_points(self, entry: BoardEntryDocument, cfg: GuildCCBoard) -> tuple[int, int]:
@@ -334,6 +328,12 @@ class EntryRepository:
         cursor = self.db[self.COLLECTION].find({'guild_id': guild_id})
         docs = await cursor.to_list(length=None)
         return [BoardEntryDocument(**{k: v for k, v in doc.items() if k != '_id'}) for doc in docs]
+
+    async def duplicate_audit_rows(self, guild_id: int) -> dict[int, dict]:
+        """load only the links and attribution needed to match outputs against originals."""
+        fields = ('message_id', 'channel_id', 'author_id', 'effective_author_id', 'starboard_message_id', 'display_message_ids', 'snapshot.content.text', 'snapshot.refs.starboard_post')
+        cursor = self.db[self.COLLECTION].find({'guild_id': guild_id}, dict.fromkeys(fields, 1))
+        return {row['message_id']: row async for row in cursor}
 
     async def distinct_channel_ids(self, guild_id: int) -> list[int]:
         """return distinct channel_ids of entries in this guild; used to scope recovery scans."""

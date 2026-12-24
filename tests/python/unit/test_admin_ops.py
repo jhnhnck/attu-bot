@@ -236,3 +236,12 @@ def test_permission_audit_readiness_error(client, mock_bridge, upstream, status)
     response = client.post('/api/admin/ops/test-guild/permissions', json={}, headers=auth)
     assert response.status_code == status
     assert 'private' not in response.text
+
+
+def test_ccboard_duplicate_audit(client, mock_bridge):
+    path = '/api/admin/ops/test-guild/ccboard/duplicates'
+    assert client.get(path).status_code in (401, 403)
+    mock_bridge.get_op.return_value = {'duplicates': []}
+    assert client.get(path, headers=auth).json() == {'duplicates': []}
+    mock_bridge.get_op.assert_awaited_once_with('/bridge/ops/ccboard/duplicates', params={'guild_id': '111'}, timeout=120.0)
+    mock_bridge.post_op.assert_not_awaited()

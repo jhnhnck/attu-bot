@@ -61,6 +61,69 @@ def _get_bot():
     return bot
 
 
+def _duplicate_targets(rows: dict[int, dict], guild_id: int, bot_id: int) -> dict[int, int]:
+    """map nested entries to their parent, preferring saved links over rendered headers."""
+    from nova_core.ccboard.watcher import board_header_target
+
+    owners = {}
+    for original, row in rows.items():
+        for output in [row.get('starboard_message_id'), *row.get('display_message_ids', [])]:
+            if output in rows and output != original:
+                owners[output] = original
+    for message_id, row in rows.items():
+        if message_id in owners or row['author_id'] != bot_id:
+            continue
+        snapshot = row.get('snapshot', {})
+        target = snapshot.get('refs', {}).get('starboard_post')
+        if target is None:
+            link = board_header_target(snapshot.get('content', {}).get('text', ''), guild_id, bot_id, bot_id)
+            if link and rows.get(link[1], {}).get('channel_id') == link[0]:
+                target = link[1]
+        if target in rows and target != message_id:
+            owners[message_id] = target
+    return owners
+
+
+def _duplicate_votes(cfg: GuildCCBoard, author: int, original: dict[int, int], duplicate: dict[int, int]) -> dict:
+    """compare active votes per person without changing either set of stored reactions."""
+    existing = cfg.counted_votes(original, author)
+    incoming = cfg.counted_votes(duplicate, author)
+    return {
+        'additional': {str(user): points for user, points in incoming.items() if user not in existing},
+        'conflicts': {str(user): {'original': existing[user], 'duplicate': points} for user, points in incoming.items() if user in existing and points != existing[user]},
+        'overlap': sum(existing.get(user) == points for user, points in incoming.items()),
+        'ignored': len(duplicate) - len(incoming),
+    }
+
+
+async def duplicate_report(guild: GuildConfig, bot_id: int) -> dict:
+    """inspect stored entries only, including unposted and multi-level duplicates."""
+    from nova_core.ccboard import migration
+    from nova_core.client.util import format_message_link
+
+    rows = await migration._get_entry_repo().duplicate_audit_rows(guild.id)
+    parents = _duplicate_targets(rows, guild.id, bot_id)
+    votes = await migration._get_reaction_repo().guild_votes(guild.id) if parents else {}
+    duplicates = []
+    for message_id in sorted(parents):
+        root = message_id
+        visited = set()
+        while root in parents and root not in visited:
+            visited.add(root)
+            root = parents[root]
+        source = rows[message_id]
+        post = source.get('starboard_message_id')
+        original = rows[root]
+        author = original.get('effective_author_id') or original['author_id']
+        duplicates.append({
+            'source': format_message_link(guild.id, source['channel_id'], message_id),
+            'post': format_message_link(guild.id, guild.ccboard.channel_id, post) if post else None,
+            'original': None if root in visited else format_message_link(guild.id, original['channel_id'], root),
+            'votes': None if root in visited else _duplicate_votes(guild.ccboard, author, votes.get(root, {}), votes.get(message_id, {})),
+        })
+    return {'duplicates': duplicates}
+
+
 async def _fetch_discord_message(guild_id: int, channel_id: int, message_id: int) -> discord.Message | None:
     """fetch one discord message; return None on any expected failure mode."""
     from nova_core.client.core import bot
@@ -555,7 +618,7 @@ class AuditorTask(BaseTask):
     async def discover_page(self, guild: GuildConfig, channel_id: int, *, after: int, before: int, dry_run: bool, stats: dict[str, int]) -> int | None:
         """scan one history page, returning the exclusive cursor for the next page."""
         from nova_core.ccboard import migration
-        from nova_core.ccboard.watcher import _ensure_entry, _recompute_and_mark
+        from nova_core.ccboard.watcher import _ensure_entry, _recompute_and_mark, is_board_output
 
         bot = _get_bot()
         cfg = guild.ccboard
@@ -580,6 +643,9 @@ class AuditorTask(BaseTask):
             stats['scanned'] += 1
             async with ccboard.get_lock(message.id):
                 if await entries.get(message.id) is not None:
+                    continue
+                if await is_board_output(guild.id, message.id, message.author.id, message.content):
+                    stats['skipped_displays'] = stats.get('skipped_displays', 0) + 1
                     continue
                 stats['untracked'] += 1
                 logger.info(f'[{guild!s}] ccboard recovery found untracked message {message.id} in channel {channel_id}')

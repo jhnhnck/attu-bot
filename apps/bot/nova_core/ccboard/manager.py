@@ -166,9 +166,13 @@ class ManagerTask(BaseTask):
 
     async def _sync_post(self, entry: BoardEntryDocument, cfg: GuildCCBoard) -> Literal['requeue'] | None:  # noqa: PLR0911, PLR0912 - branchy create/update/replace logic with multiple discord error cases
         """return requeue to keep a missing post dirty for chronological publication."""
+        from nova_core.ccboard.watcher import is_board_output
         from nova_core.client.core import bot
 
         entry_repo = _get_entry_repo()
+        if entry.snapshot.author.bot and (entry.snapshot.refs.starboard_post or await is_board_output(entry.guild_id, entry.message_id, entry.author_id, entry.snapshot.content.text)):
+            logger.warning(f'[{entry.guild_id}] ccboard skipped nested entry {entry.message_id}')
+            return None
 
         qualifies = cfg.qualifies_for_post(positive_points=entry.positive_points, net_points=entry.net_points)
         if entry.starboard_message_id is None and not qualifies:

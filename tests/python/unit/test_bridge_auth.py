@@ -237,6 +237,7 @@ def test_stale_checkpoint_and_private_status():
         ('GET', 'info/scheduler'),
         ('GET', 'inspect/message'),
         ('GET', 'ccboard/reactions'),
+        ('GET', 'ccboard/duplicates'),
         ('POST', 'ccboard/cleanup'),
         ('POST', 'ccboard/purge'),
         ('POST', 'backfill/channel'),
@@ -342,3 +343,27 @@ def test_signed_permission_audit(client, bridge_config, make_guild, monkeypatch)
     assert not current['ok']
     assert current['checks'][0]['feature'] == 'ccboard'
     assert cfg.ccboard.channel_id == 0
+
+
+def test_signed_duplicate_audit(client, bridge_config, make_guild, monkeypatch):
+    from unittest.mock import MagicMock
+
+    from nova_core import ccboard
+    from nova_core.bridge import router
+    from nova_core.ccboard import auditor
+
+    cfg = make_guild(guild_id=111)
+    monkeypatch.setattr(router.config, 'authorized_guilds', {111})
+    monkeypatch.setattr(router.config, 'valid_guilds', [111])
+    monkeypatch.setattr(router, 'bot', MagicMock())
+    router.bot.user.id = 123
+    monkeypatch.setattr(ccboard, '_entry_repo', MagicMock())
+    monkeypatch.setattr(ccboard, '_reaction_repo', MagicMock())
+    path = '/bridge/ops/ccboard/duplicates'
+    signature = _sign(bridge_config.secret, 'GET', path, b'', int(time.time()))
+    with patch.object(auditor, 'duplicate_report', return_value={'duplicates': []}) as audit:
+        headers = {'x-bridge-signature': signature}
+        assert client.get(path, params={'guild_id': '112'}, headers=headers).status_code == 404
+        audit.assert_not_awaited()
+        assert client.get(path, params={'guild_id': '111'}, headers=headers).json() == {'duplicates': []}
+        audit.assert_awaited_once_with(cfg, 123)

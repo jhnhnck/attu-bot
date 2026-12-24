@@ -94,7 +94,7 @@ repair and diagnostic operations are no longer slash commands. they live on attu
 |---|---|
 | guilds | list guilds, channels, roles; read and patch per-guild config keys; enable or disable features |
 | reload | guild, theme, or system reload signals |
-| ops | guild permission audit (`POST /api/admin/ops/{slug}/permissions`), message backfill (channel or guild), [ccboard conversion](/jhn/doom-bot/-/wikis/features/ccboard#starboard-cutover) (`POST /api/admin/ops/{slug}/ccboard/convert`, `POST /api/admin/ops/{slug}/ccboard/regen-linked` and `POST /api/admin/ops/{slug}/ccboard/status`), background recovery (`POST /api/admin/ops/{slug}/ccboard/recover`), ccboard regen/purge/cleanup/recount, logo and emoji-sync and year-links triggers, version/scheduler/year-stats/epoch info, message inspection |
+| ops | guild permission audit (`POST /api/admin/ops/{slug}/permissions`), message backfill (channel or guild), [ccboard conversion](/jhn/doom-bot/-/wikis/features/ccboard#starboard-cutover) (`POST /api/admin/ops/{slug}/ccboard/convert`, `POST /api/admin/ops/{slug}/ccboard/regen-linked` and `POST /api/admin/ops/{slug}/ccboard/status`), background recovery (`POST /api/admin/ops/{slug}/ccboard/recover`), read-only duplicate audit (`GET /api/admin/ops/{slug}/ccboard/duplicates`), ccboard regen/purge/cleanup/recount, logo and emoji-sync and year-links triggers, version/scheduler/year-stats/epoch info, message inspection |
 
 Production Compose publishes the API at `http://127.0.1.6:8080` on the host. Use that address as the local forwarding target.
 

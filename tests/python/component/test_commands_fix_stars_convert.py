@@ -1036,3 +1036,40 @@ async def test_recovery_resumes_within_channel(convert_repos, monkeypatch, dry_r
     else:
         assert recovered.is_dirty
         assert recovered.net_points == recovered.positive_points == 2
+
+
+async def test_duplicate_audit_preserves_entries_and_active_votes(convert_repos):
+    from nova_core.ccboard.auditor import duplicate_report
+    from nova_core.ccboard.migration import job_convert_starboard_to_ccboard
+
+    await convert_repos['sb'].upsert(_starred(msg_id))
+    await convert_repos['sb'].upsert(_starred(sb_post_id, starboard_message_id=sb_post_id + 1, reactions={'⭐': [user_1, user_2]}))
+    for key in (msg_id, sb_post_id):
+        await convert_repos['msg'].upsert(_message(key))
+    await job_convert_starboard_to_ccboard(test_guild)
+    entries = convert_repos['entry']
+    votes = convert_repos['reaction']
+    before = await entries.all_for_guild(test_guild)
+    active = await votes.guild_votes(test_guild)
+    report = await duplicate_report(convert_repos['cfg'], author_a)
+    assert len(report['duplicates']) == 1
+    assert report['duplicates'][0]['votes'] == {'additional': {str(user_2): 1}, 'overlap': 1, 'conflicts': {}, 'ignored': 0}
+    assert await entries.all_for_guild(test_guild) == before
+    assert await votes.guild_votes(test_guild) == active
+    assert await entries.duplicate_audit_rows(test_guild + 1) == {}
+
+
+async def test_clearing_copy_keeps_votes_from_original(convert_repos):
+    from nova_core.ccboard.migration import job_convert_starboard_to_ccboard
+
+    await convert_repos['sb'].upsert(_starred(msg_id, reactions={'⭐': [user_1, user_2]}))
+    await convert_repos['msg'].upsert(_message(msg_id))
+    await job_convert_starboard_to_ccboard(test_guild)
+    repo = convert_repos['reaction']
+    vote = await repo.get_active(msg_id, user_2)
+    vote.source_message_id = sb_post_id
+    await repo.upsert_active(vote)
+    assert await repo.soft_delete_all_for_message(msg_id, source_message_id=sb_post_id, emoji_str='💀', now=_now()) == 0
+    assert await repo.soft_delete_all_for_message(msg_id, source_message_id=sb_post_id, now=_now()) == 1
+    assert await repo.get_active(msg_id, user_1) is not None
+    assert await repo.soft_delete_all_for_message(msg_id, now=_now()) == 1

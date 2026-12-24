@@ -235,6 +235,19 @@ async def ops_ccboard_recount(
     )
 
 
+@router.get('/ops/{slug}/ccboard/duplicates')
+async def ops_ccboard_duplicates(
+    slug: str,
+    config: Annotated[ServerConfig, Depends(get_config)],
+    bridge: Annotated[BridgeClient, Depends(get_bridge)],
+) -> Any:
+    guild_id = await _resolve_guild(slug, config, bridge)
+    try:
+        return await bridge.get_op('/bridge/ops/ccboard/duplicates', params={'guild_id': str(guild_id)}, timeout=120.0)
+    except (BridgeError, httpx.HTTPError) as err:
+        raise HTTPException(status_code=502, detail='ccboard duplicate audit unavailable') from err
+
+
 @router.get('/ops/{slug}/ccboard/reactions')
 async def ops_ccboard_reactions(
     slug: str,

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """nova_core.ccboard.watcher | reaction event handlers for the ccboard system."""
 
+import re
 import time
 
 import discord
@@ -169,29 +170,52 @@ async def _safe_remove_reaction(channel_id: int, message_id: int, user_id: int, 
 # --- redirect ---
 
 
-async def _resolve_redirect(channel_id: int, message_id: int, ccboard_channel_id: int) -> tuple[int, int, int, int]:
-    """resolve reaction location through any redirect to the original message.
+def board_header_target(content: str, guild_id: int, author_id: int, bot_id: int | None) -> tuple[int, int] | None:
+    """recognize our own score headers even after a display drops out of the redirect list."""
+    if not bot_id or author_id != bot_id:
+        return None
+    prefix, _, link = content.rpartition(' | ')
+    match = re.fullmatch(rf'https://discord\.com/channels/{guild_id}/([0-9]{{1,20}})/([0-9]{{1,20}})', link)
+    if not match:
+        return None
+    if not re.fullmatch(r'(?:\*\*)?-?\d+ .+|.+ \*\*\d+\*\*', prefix):
+        return None
+    return int(match[1]), int(match[2])
 
-    returns (real_message_id, real_channel_id, source_message_id, source_channel_id)
-    where the source_* fields preserve the physical discord location and the real_*
-    fields point at the original message after redirect resolution.
-    """
-    entry_repo = _get_entry_repo()
-    source_message_id = message_id
-    source_channel_id = channel_id
 
-    # reaction on the ccboard channel itself - look up by starboard_message_id
-    if ccboard_channel_id and channel_id == ccboard_channel_id:
-        entry = await entry_repo.get_by_starboard_message(message_id)
-        if entry is not None:
-            return entry.message_id, entry.channel_id, source_message_id, source_channel_id
+async def is_board_output(guild_id: int, message_id: int, author_id: int, content: str) -> bool:
+    """exclude board copies and command displays from independent discovery and publication."""
+    entries = _get_entry_repo()
+    owner = await entries.get_by_starboard_message(message_id) or await entries.get_by_display_message(message_id)
+    if owner and owner.guild_id == guild_id:
+        return True
+    return _own_board_header(guild_id, author_id, content)
 
-    # reaction on a /stars random/lost display message
-    entry = await entry_repo.get_by_display_message(message_id)
-    if entry is not None:
-        return entry.message_id, entry.channel_id, source_message_id, source_channel_id
 
-    return message_id, channel_id, source_message_id, source_channel_id
+def _own_board_header(guild_id: int, author_id: int, content: str) -> bool:
+    from nova_core.client.core import bot
+
+    return board_header_target(content, guild_id, author_id, bot.user.id if bot.user else None) is not None
+
+
+async def _resolve_redirect(guild_id: int, channel_id: int, message_id: int, ccboard_channel_id: int) -> tuple[int, int] | None:
+    """follow stored copies to their original, rejecting cycles and cross-guild links."""
+    entries = _get_entry_repo()
+    seen = set()
+    while message_id not in seen:
+        seen.add(message_id)
+        owner = await entries.get_by_starboard_message(message_id) if channel_id == ccboard_channel_id else None
+        if owner is None:
+            owner = await entries.get_by_display_message(message_id)
+        if owner is None:
+            return message_id, channel_id
+        if owner.guild_id != guild_id:
+            return None
+        message_id, channel_id = owner.message_id, owner.channel_id
+        if not owner.snapshot.author.bot:
+            return message_id, channel_id
+    logger.warning(f'[{guild_id}] circular ccboard redirect for message {message_id}')
+    return None
 
 
 # --- backfill ---
@@ -290,6 +314,9 @@ async def _ensure_entry(
         logger.debug(f'ccboard: cannot snapshot {real_message_id}; skipping')
         return None
 
+    if snapshot.author.bot and (snapshot.refs.starboard_post or _own_board_header(guild_id, snapshot.author.id, snapshot.content.text)):
+        return None
+
     standalone = snapshot.author.bot and str(real_message_id) in cfg.standalone_bot_posts
     reply_snapshot = None if standalone else await _resolve_reply_snapshot(snapshot, guild_id)
 
@@ -380,7 +407,11 @@ async def handle_reaction_add(  # noqa: PLR0911 - early returns mirror the 10-st
         return
 
     # step 4 - redirect to the original message; preserve physical location
-    real_message_id, real_channel_id, source_message_id, source_channel_id = await _resolve_redirect(channel_id, message_id, cfg.channel_id)
+    target = await _resolve_redirect(guild_id, channel_id, message_id, cfg.channel_id)
+    if target is None:
+        return
+    real_message_id, real_channel_id = target
+    source_message_id, source_channel_id = message_id, channel_id
 
     # step 5 - acquire the per-message lock keyed on the resolved message id
     lock = ccboard.get_lock(real_message_id)
@@ -494,7 +525,10 @@ async def handle_reaction_remove(  # noqa: PLR0911 - early returns mirror the 4-
         return
 
     # step 2 - redirect to the original message
-    real_message_id, _real_channel_id, _src_message_id, _src_channel_id = await _resolve_redirect(channel_id, message_id, cfg.channel_id)
+    target = await _resolve_redirect(guild_id, channel_id, message_id, cfg.channel_id)
+    if target is None:
+        return
+    real_message_id, _ = target
 
     # step 3 - lock on the resolved message
     lock = ccboard.get_lock(real_message_id)
@@ -506,8 +540,8 @@ async def handle_reaction_remove(  # noqa: PLR0911 - early returns mirror the 4-
         existing = await reaction_repo.get_active(real_message_id, user_id)
         if existing is None:
             return
-        if existing.emoji_str != emoji_str:
-            # stale echo from a vote change that already superseded this emoji
+        if existing.emoji_str != emoji_str or existing.source_message_id != message_id:
+            # another emoji or physical copy now owns this vote
             return
 
         deleted = await reaction_repo.soft_delete(real_message_id, user_id, expected_emoji=emoji_str, now=now)
@@ -526,13 +560,16 @@ async def handle_reaction_clear(guild_id: int, channel_id: int, message_id: int)
     if not cfg.enabled:
         return
 
-    real_message_id, _real_channel_id, _src_message_id, _src_channel_id = await _resolve_redirect(channel_id, message_id, cfg.channel_id)
+    target = await _resolve_redirect(guild_id, channel_id, message_id, cfg.channel_id)
+    if target is None:
+        return
+    real_message_id, _ = target
 
     lock = ccboard.get_lock(real_message_id)
     async with lock:
         now = int(time.time())
         reaction_repo = _get_reaction_repo()
-        affected = await reaction_repo.soft_delete_all_for_message(real_message_id, now=now)
+        affected = await reaction_repo.soft_delete_all_for_message(real_message_id, source_message_id=message_id, now=now)
         if affected == 0:
             return
         await _recompute_and_mark(real_message_id, now=now, cfg=cfg)
@@ -550,13 +587,16 @@ async def handle_reaction_clear_emoji(guild_id: int, channel_id: int, message_id
     if emoji_str not in cfg.emojis:
         return
 
-    real_message_id, _real_channel_id, _src_message_id, _src_channel_id = await _resolve_redirect(channel_id, message_id, cfg.channel_id)
+    target = await _resolve_redirect(guild_id, channel_id, message_id, cfg.channel_id)
+    if target is None:
+        return
+    real_message_id, _ = target
 
     lock = ccboard.get_lock(real_message_id)
     async with lock:
         now = int(time.time())
         reaction_repo = _get_reaction_repo()
-        affected = await reaction_repo.soft_delete_emoji(real_message_id, emoji_str, now=now)
+        affected = await reaction_repo.soft_delete_all_for_message(real_message_id, source_message_id=message_id, emoji_str=emoji_str, now=now)
         if affected == 0:
             return
         await _recompute_and_mark(real_message_id, now=now, cfg=cfg)

@@ -500,16 +500,41 @@ class AdminCmd(cmd.Cmd):
         if not recovery and result.get('dry_run'):
             print('preview only - verify the backup and pause both boards before --confirm')
 
+    def _board_duplicates(self, flags: list[str]) -> None:
+        if flags and flags != ['--json']:
+            print('usage: ccboard duplicates [--json]')
+            return
+        if not self.session.require_guild():
+            return
+        slug = self.session.guild_slug()
+        report = self.session._request(self.client, 'GET', f'/api/admin/ops/{slug}/ccboard/duplicates', timeout=120.0)
+        if report is None:
+            return
+        if flags:
+            print(json.dumps(report, indent=2))
+            return
+        print(f'{len(report["duplicates"])} duplicate entries')
+        for row in report['duplicates']:
+            print(f'original   {row["original"] or "circular reference"}')
+            print(f'source     {row["source"]}')
+            print(f'duplicate  {row["post"] or "unposted"}')
+            votes = row['votes']
+            if votes is not None:
+                print(f'votes      {len(votes["additional"])} additional, {len(votes["conflicts"])} conflicting, {votes["overlap"]} matching, {votes["ignored"]} ignored')
+
     def do_ccboard(self, arg: str) -> None:
-        """ccboard convert [--confirm [--resume]] | regen --linked-only [--resume] | regen | status | purge <id> | recover [--confirm] [--resume] | cleanup [--confirm] | recount [<id>] [--confirm] | reactions <id>."""
+        """ccboard convert [--confirm [--resume]] | regen --linked-only [--resume] | regen | status | duplicates [--json] | purge <id> | recover [--confirm] [--resume] | cleanup [--confirm] | recount [<id>] [--confirm] | reactions <id>."""
         parts = arg.split()
         if not parts:
-            print('usage: ccboard convert [--confirm [--resume]] | regen --linked-only [--resume] | regen | status | purge <id> | recover [--confirm] [--resume] | cleanup [--confirm] | recount [<id>] [--confirm] | reactions <id>')
+            print('usage: ccboard convert [--confirm [--resume]] | regen --linked-only [--resume] | regen | status | duplicates [--json] | purge <id> | recover [--confirm] [--resume] | cleanup [--confirm] | recount [<id>] [--confirm] | reactions <id>')
             return
         sub = parts[0]
 
         if sub in ('convert', 'regen', 'recover', 'status'):
             self._board_maintenance(sub, parts[1:])
+
+        elif sub == 'duplicates':
+            self._board_duplicates(parts[1:])
 
         elif sub == 'purge':
             if len(parts) < 2:
@@ -589,7 +614,7 @@ class AdminCmd(cmd.Cmd):
                         print(f'  {r["emoji_str"]} by {r["user_id"]} {r["point_value"]:+d}{super_tag}{removed}')
 
         else:
-            print('usage: ccboard convert [--confirm [--resume]] | regen --linked-only [--resume] | regen | status | purge <id> | recover [--confirm] [--resume] | cleanup [--confirm] | recount [<id>] [--confirm] | reactions <id>')
+            print('usage: ccboard convert [--confirm [--resume]] | regen --linked-only [--resume] | regen | status | duplicates [--json] | purge <id> | recover [--confirm] [--resume] | cleanup [--confirm] | recount [<id>] [--confirm] | reactions <id>')
 
     # --- trigger ---
 

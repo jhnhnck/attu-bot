@@ -94,7 +94,6 @@ def reaction_repo():
     repo.upsert_active = AsyncMock(return_value=None)
     repo.soft_delete = AsyncMock(return_value=None)
     repo.soft_delete_all_for_message = AsyncMock(return_value=0)
-    repo.soft_delete_emoji = AsyncMock(return_value=0)
     repo.list_for_message = AsyncMock(return_value=[])
     repo.aggregate_points = AsyncMock(return_value=(3, 3))
     return repo
@@ -104,6 +103,8 @@ def reaction_repo():
 def entry_repo(entry_doc):
     repo = MagicMock()
     repo.get = AsyncMock(return_value=entry_doc)
+    repo.get_by_starboard_message = AsyncMock(return_value=None)
+    repo.get_by_display_message = AsyncMock(return_value=None)
     repo.set_points = AsyncMock(return_value=None)
     repo.mark_dirty = AsyncMock(return_value=None)
     return repo
@@ -1056,3 +1057,55 @@ def test_linked_author_recount_strips_the_actual_voter(cfg):
     diff = _compute_diff(live_rows=live, db_active={}, credited_author_id=author_id, partial=False, cfg=cfg)
     assert diff.to_strip_from_discord == live[:1]
     assert diff.to_add == live[1:]
+
+
+@pytest.mark.parametrize('dry_run', [True, False])
+async def test_discovery_skips_board_outputs_but_keeps_ordinary_posts(recover, entry_repo, entry_doc, monkeypatch, dry_run):
+    from nova_core.client import core
+
+    entry_repo.distinct_channel_ids = AsyncMock(return_value=[ccboard_channel_id])
+    entry_repo.get.return_value = None
+    entry_repo.get_by_starboard_message.side_effect = lambda key: entry_doc if key == 101 else None
+    entry_repo.get_by_display_message.side_effect = lambda key: entry_doc if key == 102 else None
+    messages = [_make_discord_msg_with_reactions(key, [emoji_star]) for key in range(101, 105)]
+    for message in messages:
+        message.author.id = bot_user_id
+        message.content = f'**30 points** | https://discord.com/channels/{guild_id}/{channel_id}/{message_id}'
+    messages[-1].author.id = author_id
+    bot = MagicMock()
+    bot.user.id = bot_user_id
+    bot.get_channel.return_value = _FakeChannel(messages)
+    monkeypatch.setattr(core, 'bot', bot)
+    create = AsyncMock(return_value=entry_doc)
+    monkeypatch.setattr(watcher_mod, '_ensure_entry', create)
+    stats = (await recover(dry_run=dry_run))['stats']
+    assert stats['skipped_displays'] == 3
+    assert stats['untracked'] == 1
+    if dry_run:
+        create.assert_not_awaited()
+    else:
+        assert create.await_count == 1
+        assert create.await_args.kwargs['real_message_id'] == 104
+
+
+async def test_duplicate_report_traces_chains_and_preserves_votes(make_guild_ccboard, entry_repo, reaction_repo):
+    cfg = make_guild_ccboard.ccboard
+    cfg.account_links = {'20': '2'}
+    rows = {key: {'channel_id': channel_id, 'author_id': bot_user_id} for key in range(101, 108)}
+    rows[101].update(author_id=1, starboard_message_id=102, display_message_ids=[104])
+    rows[102]['starboard_message_id'] = 103
+    rows[103]['starboard_message_id'] = 999
+    rows[105]['snapshot'] = {'content': {'text': f'⭐ **3** | https://discord.com/channels/{guild_id}/{channel_id}/101'}}
+    rows[106]['starboard_message_id'] = 107
+    rows[107]['starboard_message_id'] = 106
+    entry_repo.duplicate_audit_rows = AsyncMock(return_value=rows)
+    reaction_repo.guild_votes = AsyncMock(return_value={101: {2: 5, 3: 2}, 102: {1: 5, 20: 5, 3: -2, 4: 6}})
+    report = await auditor_mod.duplicate_report(make_guild_ccboard, bot_user_id)
+    duplicate, nested, display, legacy, cycle_a, cycle_b = report['duplicates']
+    assert duplicate['votes'] == {'ignored': 1, 'overlap': 1, 'additional': {'4': 6}, 'conflicts': {'3': {'original': 2, 'duplicate': -2}}}
+    assert nested['post'] == f'https://discord.com/channels/{guild_id}/{ccboard_channel_id}/999'
+    assert display['post'] is None
+    assert all(row['original'].endswith('/101') for row in (duplicate, nested, display, legacy))
+    assert cycle_a['original'] is cycle_b['votes'] is None
+    entry_repo.set_points.assert_not_awaited()
+    reaction_repo.upsert_active.assert_not_awaited()
