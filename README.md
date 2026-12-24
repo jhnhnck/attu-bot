@@ -166,20 +166,35 @@ uv run python scripts/deploy.py patch --release
 
 The script tests locally, bumps the version and atomically pushes trunk and the tag. It leaves the prod branch and running services alone. If the push is interrupted, inspect origin and use the printed retry command. A failed tag pipeline leaves the tag in Git. Retry transient failures on that tag or commit a fix and cut a new version.
 
-Download both files from the successful **publish** job. Keep each pair for rollback. `release.env` records the tag, commit and exact core and server image digests. A partial push never produces a successful release artifact. Use the artifact even if version tags are visible in the registry.
+A single protected Git tag such as `91.2.3` runs one tag pipeline. The publish job builds each runtime image once. After both exact versions pass their checks, the job updates the Docker tags `91.2` and `91` on both repositories. These are registry aliases, so they create no additional Git tags or pipelines. A late patch on an older minor line can advance that line without moving the major tag backward. Keep the short tags mutable and restrict registry writes to trusted publishers.
 
-On the host, keep `docker-compose.release.yml` and `release.env` beside the existing `.env` and `.secrets/attu-bot.toml`. Preserve the existing backup directory, external `doom-bot_postgres_data` volume and TOML ownership (uid/gid 1000, mode 0660). Use a read-only registry login. No source tree is needed. Before replacing an existing release, save its two files and a private copy of its matching TOML. Confirm database recovery is possible before a schema change.
+Copy `docker-compose.release.yml` to the host once. Set the project registry path (without a service name) and version in the host's existing `.env`. Use the real registry path and a major with a successful publish job.
 
-For an existing running database stack, use the following commands. On a newly provisioned host, bring up postgres and ferret with the same Compose project first. Never start a second live bot against the same account.
-
-```sh
-unset CORE_IMAGE SERVER_IMAGE
-docker compose --env-file .env --env-file release.env -f docker-compose.release.yml config --quiet
-docker compose --env-file .env --env-file release.env -f docker-compose.release.yml pull core server
-docker compose --env-file .env --env-file release.env -f docker-compose.release.yml up -d --wait --no-build --no-deps core server
+```dotenv
+IMAGE_REPOSITORY=registry.example.com/jhn/doom-bot
+RELEASE_TAG=91
 ```
 
-Check core readiness and the server health endpoint before recording the deployed tag. If rollout fails, restore the previous Compose file, release file and matching config, then repeat the pull and startup after verifying schema compatibility. An image rollback cannot undo a database migration. Keep the legacy deployment available until the first staging pull and rollback succeed.
+Choose `91` for all 91.x updates, `91.2` for patches in that minor line or `91.2.3` for an exact release. The running services change only when you pull and recreate them. For exact digest pins, the optional `release.env` job artifact still works by adding `--env-file .env --env-file release.env` to each Compose command. Leave `CORE_IMAGE` and `SERVER_IMAGE` unset when following a tag.
+
+Keep `.secrets/attu-bot.toml`, the backup directory, external `doom-bot_postgres_data` volume and TOML ownership (uid/gid 1000, mode 0660). Use a read-only registry login. Save the previous exact version and its matching config privately before rollout. Confirm database recovery is possible before a schema change.
+
+With postgres and ferret running in the same Compose project, wait for publication to finish and pull both images. Registry updates across two repositories are sequential. Check that both revision labels show the same intended commit before recreating either service. If they differ, leave production running and retry the publish job or pull the previous exact version.
+
+```sh
+docker compose -f docker-compose.release.yml pull core server
+docker compose -f docker-compose.release.yml config --images |
+  grep -E '/(core|server)[:@]' |
+  xargs docker image inspect --format '{{.RepoTags}} {{index .Config.Labels "org.opencontainers.image.revision"}}'
+```
+
+After checking the revisions, run
+
+```sh
+docker compose -f docker-compose.release.yml up -d --wait --no-build --no-deps core server
+```
+
+Check core readiness and server health before recording the deployed version. For rollback, restore the previous exact tag and matching config, then repeat the commands after verifying schema compatibility. An image rollback cannot undo a database migration. Keep the legacy deployment available until the first staging pull and rollback succeed.
 
 ### legacy worktree deployment
 

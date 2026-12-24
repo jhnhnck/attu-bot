@@ -11,21 +11,27 @@ core="${CI_REGISTRY_IMAGE:?}/core:$CI_COMMIT_TAG"
 server="$CI_REGISTRY_IMAGE/server:$CI_COMMIT_TAG"
 label=org.opencontainers.image.revision
 
+pull_existing() {
+    if output=$(docker pull "$1" 2>&1); then
+        return 0
+    fi
+    case "$output" in
+        *"manifest unknown"*|*"manifest for "*" not found"*|*": not found") return 1 ;;
+        *) echo "$output" >&2; exit 1 ;;
+    esac
+}
+
 prepare_image() {
     image=$1
     shift
     built=false
-    if output=$(docker pull "$image" 2>&1); then
+    if pull_existing "$image"; then
         test "$(docker image inspect --format "{{index .Config.Labels \"$label\"}}" "$image")" = "$CI_COMMIT_SHA" || {
             echo "conflicting release image $image" >&2
             exit 1
         }
     else
-        case "$output" in
-            *"manifest unknown"*|*"manifest for "*" not found"*|*": not found") ;;
-            *) echo "$output" >&2; exit 1 ;;
-        esac
-        docker build --label "$label=$CI_COMMIT_SHA" --tag "$image" "$@" .
+        docker build --label "org.opencontainers.image.version=$CI_COMMIT_TAG" --label "$label=$CI_COMMIT_SHA" --tag "$image" "$@" .
         built=true
     fi
 }
@@ -55,4 +61,40 @@ publish_image() {
 printf 'RELEASE_TAG=%s\nRELEASE_SHA=%s\n' "$CI_COMMIT_TAG" "$CI_COMMIT_SHA" > release.env.tmp
 publish_image CORE_IMAGE "$core" "$built_core"
 publish_image SERVER_IMAGE "$server" "$built_server"
+
+# check both repositories before moving either alias, including after a partial push
+promote_pair() {
+    alias_tag=$1
+    pending=''
+    for source in "$core" "$server"; do
+        target="${source%:*}:$alias_tag"
+        if pull_existing "$target"; then
+            current=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$target")
+            printf '%s\n' "$current" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'
+            if [ "$current" = "$CI_COMMIT_TAG" ]; then
+                test "$(docker image inspect --format "{{index .Config.Labels \"$label\"}}" "$target")" = "$CI_COMMIT_SHA"
+                continue
+            fi
+            if awk -v old="$current" -v new="$CI_COMMIT_TAG" 'BEGIN {
+                split(old, a, /[.]/)
+                split(new, b, /[.]/)
+                for (i = 1; i <= 3; i++)
+                    if (a[i]+0 != b[i]+0) exit (a[i]+0 > b[i]+0 ? 0 : 1)
+                exit 1
+            }'; then
+                echo "keeping $alias_tag at newer release $current"
+                return 0
+            fi
+        fi
+        pending="$pending $source"
+    done
+    for source in $pending; do
+        target="${source%:*}:$alias_tag"
+        docker tag "$source" "$target"
+        docker push "$target"
+    done
+}
+
+promote_pair "${CI_COMMIT_TAG%.*}"
+promote_pair "${CI_COMMIT_TAG%%.*}"
 mv release.env.tmp release.env

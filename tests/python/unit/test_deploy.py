@@ -606,7 +606,7 @@ def test_registry_release_without_production_checkout(tmp_path, monkeypatch, mod
         assert git(['ls-remote', '--refs', 'origin']) == before
 
 
-@pytest.mark.parametrize('mode', ['success', 'retry', 'partial', 'conflict', 'denied', 'unprotected'])
+@pytest.mark.parametrize('mode', ['success', 'retry', 'partial', 'conflict', 'denied', 'unprotected', 'backport', 'older', 'upgrade', 'alias-failure', 'resume-alias'])
 def test_image_publication(tmp_path, monkeypatch, mode):
     """exercise the shell script with a fake registry. live digest pulls remain a staging gate."""
     docker = tmp_path / 'docker'
@@ -617,19 +617,29 @@ case "$1" in
     login) cat >/dev/null ;;
     pull)
         if [ "$MODE" = denied ]; then echo denied >&2; exit 1; fi
+        case "$MODE:$2" in
+            resume-alias:*:1.2.3|resume-alias:*/core:1.2|backport:*:1|older:*:1|older:*:1.2|upgrade:*:1|upgrade:*:1.2) exit 0 ;;
+        esac
         if [ "$MODE" != retry ] && [ "$MODE" != conflict ] && ! grep -q "^push $2$" calls; then
             echo "manifest unknown" >&2
             exit 1
         fi ;;
     push)
+        if [ "$MODE" = alias-failure ] && [ "$2" = registry/project/server:1.2 ]; then exit 1; fi
         if [ "$MODE" = partial ] && [ "$2" = registry/project/server:1.2.3 ]; then exit 1; fi ;;
     image)
         case "$4" in
             *RepoDigests*) echo "${5%:*}@sha256:$(printf '%064d' 1)" ;;
+            *version*) case "$MODE:$5" in
+                backport:*|older:*:1) echo 1.10.0 ;;
+                older:*:1.2) echo 1.2.10 ;;
+                upgrade:*) echo 1.2.2 ;;
+                *) echo 1.2.3 ;;
+            esac ;;
             *revision*) if [ "$MODE" = conflict ]; then echo other; else echo abc; fi ;;
             *) exit 1 ;;
         esac ;;
-    build|run) ;;
+    build|run|tag) ;;
     *) exit 1 ;;
 esac
 """)
@@ -647,12 +657,22 @@ esac
     result = subprocess.run(['/bin/sh', str(script)], cwd=tmp_path, check=False)  # noqa: S603 - fixed repository script and isolated fake docker client
     artifact = tmp_path / 'release.env'
     calls = (tmp_path / 'calls').read_text() if mode != 'unprotected' else ''
-    if mode in {'success', 'retry'}:
+    if mode == 'resume-alias':
         assert result.returncode == 0
-        assert calls.count('push ') == (0 if mode == 'retry' else 2)
+        assert artifact.exists()
+        assert 'build ' not in calls
+        assert [line for line in calls.splitlines() if line.startswith('push ')] == ['push registry/project/server:1.2', 'push registry/project/core:1', 'push registry/project/server:1']
+    elif mode in {'success', 'retry', 'backport', 'older', 'upgrade'}:
+        assert result.returncode == 0
+        tags = {'retry': [], 'backport': ['1.2.3', '1.2'], 'older': ['1.2.3']}.get(mode, ['1.2.3', '1.2', '1'])
+        assert [line for line in calls.splitlines() if line.startswith('push ')] == [f'push registry/project/{service}:{tag}' for tag in tags for service in ('core', 'server')]
+        assert calls.count('build ') == (0 if mode == 'retry' else 2)
+        for tag in tags[1:]:
+            for service in ('core', 'server'):
+                assert f'tag registry/project/{service}:1.2.3 registry/project/{service}:{tag}' in calls
         assert calls.count('--network none') == 2
         assert artifact.read_text().splitlines() == ['RELEASE_TAG=1.2.3', 'RELEASE_SHA=abc', f'CORE_IMAGE=registry/project/core@sha256:{1:064d}', f'SERVER_IMAGE=registry/project/server@sha256:{1:064d}']
     else:
         assert result.returncode != 0
         assert not artifact.exists()
-        assert calls.count('push ') == (2 if mode == 'partial' else 0)
+        assert calls.count('push ') == {'partial': 2, 'alias-failure': 4}.get(mode, 0)

@@ -1,9 +1,9 @@
-# pull-only deployment with the verified release.env artifact
+# pull-only deployment using a shared tag or optional release.env digest pins
 name: doom-bot
 
 services:
   core:
-    image: ${CORE_IMAGE:?select a verified release}
+    image: ${CORE_IMAGE:-${IMAGE_REPOSITORY:?set IMAGE_REPOSITORY}/core:${RELEASE_TAG:?set RELEASE_TAG}}
     command: python -u apps/bot/doom-bot.py
     environment:
       ATTU_CONFIG_FILE: /home/doom/.secrets/attu-bot.toml
@@ -25,7 +25,7 @@ services:
       start_period: 30s
 
   server:
-    image: ${SERVER_IMAGE:?select a verified release}
+    image: ${SERVER_IMAGE:-${IMAGE_REPOSITORY:?set IMAGE_REPOSITORY}/server:${RELEASE_TAG:?set RELEASE_TAG}}
     command: uvicorn attu_server.main:app --host 0.0.0.0 --port 5000
     environment:
       ATTU_CONFIG_FILE: /home/attu/.secrets/attu-bot.toml
