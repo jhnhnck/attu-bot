@@ -225,7 +225,7 @@ compare each flagged original with its board post. record the decision and reaso
 
 after backing up and selecting the guild, read `config get ccboard.migration_exclusions`. merge approved exclusions with existing ones before replacing the whole map. for example, `config set ccboard.migration_exclusions {"111111111111111111":"222222222222222222","333333333333333333":null}` preserves the first historical post and skips a second original that has no board post. verify the saved value after reload.
 
-for reviewed standalone bot posts, set `ccboard.standalone_bot_posts` before conversion. use original message IDs, for example `config set ccboard.standalone_bot_posts ["333333333333333333"]`. merge with existing IDs first. keep these posts out of the exclusion map. compare `reviewed_standalone_posts` with the number of reviewed IDs and investigate any difference before applying.
+bot posts without a reply target receive no credit automatically. reserve the list for reviewed exceptions where a stored reference could otherwise grant credit if the target becomes available. for these posts, set `ccboard.standalone_bot_posts` before conversion. use original message IDs, for example `config set ccboard.standalone_bot_posts ["333333333333333333"]`. merge with existing IDs first. keep these posts out of the exclusion map. compare `reviewed_standalone_posts` with the number of reviewed IDs and investigate any difference before applying.
 
 preview and confirmation check the reviewed pairs against the current guild before copying. missing originals, changed links or a protected post shared with an included entry block conversion. investigate the mismatch and repeat preview. excluded entries contribute no votes or scores and remain untouched in legacy storage. keep the map after cutover so discovery, reaction tracking and orphan cleanup continue to respect the exclusions. changing this setting does not undo an earlier import.
 
@@ -248,6 +248,8 @@ each key is the original ID in the legacy collection. use decimal strings for ev
 | `reply_to` | replace the reply with a stored same-guild target, or clear it with `null`. credit and self-vote filtering follow the corrected reply. the original must be stored too |
 | `post_id` | associate an unused stored bot post in the configured board channel that links to the corrected original. `null` detaches the post without editing or deleting it |
 | `votes` | map voter IDs to `{"emoji":"⭐"}`, optionally with `"is_super":true`, to add or replace a vote. use `null` to remove an existing vote. configured weights determine points |
+
+a changed post blocks preview and confirmation. the report lists the original, expected post ID and current link for each mismatch. check the current board post and votes before changing a correction. a duplicate with a live post cannot be merged by simply updating its expected ID.
 
 the converter applies exclusions first. when merging, matching votes by the same account count once. if two records disagree on emoji or super status, specify that voter's decision on the retained entry. normal self-vote and linked account rules apply afterward. the preview and confirmed copy use the same corrections. resume checks the settings and source records including the merged duplicates.
 

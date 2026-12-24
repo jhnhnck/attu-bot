@@ -156,3 +156,9 @@ the operator reported ccboard off and starboard on. the production status reques
 the private setup command now includes the operator's account pair. offline preview on the same backup yielded 6,288 entries, 18,700 imported reactions, 111 self-votes skipped, five linked votes suppressed, 5,109 linked posts and 16 qualifying unlinked entries. no live settings changed.
 
 checks before commit - unit yes (1,345), component yes (196), integration yes (21), bridge request regression yes, private setup parsing and backup preview yes, docs and diff yes, touched formatting yes, new lint findings no. repository lint and formatting clean no (118 existing findings and three unrelated format differences). new commands, routes, schema and config fields n/a. live Discord, deployment and remote landing no.
+
+### 2026-12-24 - changed post during production preview
+
+the operator reported a 409. their read-only check found the expected unlinked sources for both merges. review item #159 now has a board post and the missing regular star. removed the redundant vote override from the prepared private settings and preserved the original rehearsal settings separately. using the backup with just these two reported changes gives 5,110 linked posts, 15 qualifying unlinked entries, two merges and no manual vote edits. production settings update and repeat preview remain pending.
+
+the converter now reports each mismatched source, expected post and current post before writing. checks before commit - unit yes (1,346), component yes (196), integration yes (21), private fixture check yes, docs and diff yes, touched formatting and lint yes. repository lint and formatting clean no (118 existing findings, three unrelated format differences). new config, schema, API routes and commands n/a. live configuration changes, Discord access, push and deployment no.

@@ -129,6 +129,23 @@ def _combine_votes(row: CorrectedEntry, sources: list[StarredMessageDocument], e
     row.total_reactions = len(ballots)
 
 
+def _check_source_posts(changes: dict[str, BoardOverride], rows: dict[str, StarredMessageDocument], cfg: GuildCCBoard) -> None:
+    conflicts = []
+    for key, change in changes.items():
+        row = rows.get(key)
+        if not row or cfg.is_excluded(row.message_id):
+            raise ConversionBlockedError(f'override source missing or excluded: {key}')
+        post = str(row.starboard_message_id) if row.starboard_message_id else None
+        expected = change['expected_post_id']
+        if post == expected:
+            continue
+        original = format_message_link(row.guild_id, row.channel_id, row.message_id)
+        current = format_message_link(row.guild_id, cfg.channel_id, int(post)) if post and cfg.channel_id else post or 'unlinked'
+        conflicts.append(f'original {original} expected {expected or "unlinked"}, found {current}')
+    if conflicts:
+        raise ConversionBlockedError('override source post changed, review before converting\n' + '\n'.join(conflicts))
+
+
 async def apply_overrides(rows: list[StarredMessageDocument], cfg: GuildCCBoard, repo: MessageRepository, stats: dict[str, int]) -> list[StarredMessageDocument]:
     """validate all references before any destination write, regardless of source order."""
     changes = cfg.migration_overrides
@@ -136,17 +153,13 @@ async def apply_overrides(rows: list[StarredMessageDocument], cfg: GuildCCBoard,
         return rows
     by_id = {str(row.message_id): row for row in rows}
     reserved = {row.message_id for row in rows} | {row.starboard_message_id for row in rows if row.starboard_message_id}
+    _check_source_posts(changes, by_id, cfg)
     merged = defaultdict(list)
     for key, change in changes.items():
-        row = by_id.get(key)
-        if not row or cfg.is_excluded(row.message_id):
-            raise ConversionBlockedError('override source missing or excluded')
-        post = str(row.starboard_message_id) if row.starboard_message_id else None
-        if post != change['expected_post_id']:
-            raise ConversionBlockedError('override source post changed, review the correction')
+        row = by_id[key]
         if 'merge_into' in change:
             target = change['merge_into']
-            if post or target not in by_id or 'merge_into' in changes.get(target, {}):
+            if row.starboard_message_id or target not in by_id or 'merge_into' in changes.get(target, {}):
                 raise ConversionBlockedError('merge an unlinked duplicate directly into a retained original')
             merged[target].append(row)
             stats['merged_entries'] += 1

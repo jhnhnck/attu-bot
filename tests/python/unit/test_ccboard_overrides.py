@@ -64,3 +64,25 @@ async def test_detach_post_only_changes_import():
 def test_merge_must_point_directly_to_retained_entry(target):
     with pytest.raises(ValidationError):
         GuildCCBoard(migration_overrides={'1': {'expected_post_id': None, 'merge_into': '2'}, '2': {'expected_post_id': None, 'merge_into': target}})
+
+
+async def test_changed_post_report_lists_all_conflicts_before_merge_or_vote_edits():
+    rows = [_entry(i, {}) for i in (1, 2, 3)]
+    rows[0].starboard_message_id = 42
+    rows[2].starboard_message_id = 43
+    cfg = GuildCCBoard(
+        channel_id=11,
+        migration_overrides={
+            '1': {'expected_post_id': None, 'merge_into': '3'},
+            '2': {'expected_post_id': '44', 'votes': {'5': None}},
+            '3': {'expected_post_id': '43', 'reply_to': None},
+        },
+    )
+    repo = AsyncMock()
+    with pytest.raises(ConversionBlockedError) as blocked:
+        await apply_overrides(rows, cfg, repo, _empty_stats())
+    assert blocked.value.reason.splitlines()[1:] == [
+        'original https://discord.com/channels/20/10/1 expected unlinked, found https://discord.com/channels/20/11/42',
+        'original https://discord.com/channels/20/10/2 expected 44, found unlinked',
+    ]
+    repo.get.assert_not_awaited()
