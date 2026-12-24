@@ -1,6 +1,6 @@
 # AttuBot / Doom Bot
 
-Project overrides for the global Codex skills. The GitLab Wiki is canonical. Keep the tracked `docs/` snapshot aligned with Wiki `trunk`. Check for upstream edits before reconciling changes. Wiki pushes require explicit permission. Architecture is in `docs/architecture.md`, configuration in `docs/config-system.md`, style guides in `docs/style/`, feature specs in `docs/features/`, backlog in `docs/to-do.md`, and bug log in `docs/bugs.md`.
+Project overrides for the global Codex skills. The GitLab Wiki is canonical. Initialize the `docs/` submodule with `git submodule update --init -- docs` if absent. Check Wiki `trunk` for upstream edits before editing. Commit documentation in the submodule and stage its pointer in the parent. Publish the Wiki commit before sharing the parent commit. Wiki pushes require explicit permission. Architecture is in `docs/architecture.md`, configuration in `docs/config-system.md`, style guides in `docs/style/`, feature specs in `docs/features/`, backlog in `docs/to-do.md`, and bug log in `docs/bugs.md`.
 
 ## rules
 

@@ -1,0 +1,4 @@
+[submodule "docs"]
+	path = docs
+	url = git@gitlab-ssh.xffxe4.lol:jhn/doom-bot.wiki.git
+	branch = trunk

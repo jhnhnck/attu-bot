@@ -4,14 +4,13 @@ A Discord bot for the Attu Project that automates in-universe timekeeping, year-
 
 ## documentation
 
-The [GitLab Wiki](/jhn/doom-bot/-/wikis/home) holds the project handbook and API reference. `docs/` is a tracked snapshot for offline use. Its links use GitLab Wiki page paths.
-
-To update the snapshot, clone the project Wiki beside this checkout and compare its default branch (`trunk`) with `docs/`. Reconcile any local changes before copying pages. Keep `home.md` and `_sidebar.md` in sync and update the static API reference when signatures change. Wiki publication requires a separate push.
+The [GitLab Wiki](/jhn/doom-bot/-/wikis/home) holds the project handbook and API reference. The `docs/` submodule pins a revision of Wiki `trunk`. Clone with `--recurse-submodules` or run this after pulling to check out the pinned pages with GitLab SSH access.
 
 ```sh
-git clone git@gitlab-ssh.xffxe4.lol:jhn/doom-bot.wiki.git ../doom-bot.wiki
-diff -ru --exclude=.git docs ../doom-bot.wiki
+git submodule update --init -- docs
 ```
+
+For edits, switch to `trunk` inside `docs/` and pull with `--ff-only` before making changes. Keep `home.md` and `_sidebar.md` in sync and update the static API reference when signatures change. Publish the Wiki commit before sharing the parent commit that updates the `docs/` pointer.
 
 ## features
 
