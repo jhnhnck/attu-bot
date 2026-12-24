@@ -1109,3 +1109,107 @@ async def test_duplicate_report_traces_chains_and_preserves_votes(make_guild_ccb
     assert cycle_a['original'] is cycle_b['votes'] is None
     entry_repo.set_points.assert_not_awaited()
     reaction_repo.upsert_active.assert_not_awaited()
+
+
+@pytest.fixture
+def duplicate_case(make_guild_ccboard, entry_repo, reaction_repo, entry_doc, monkeypatch):
+    from nova_core.ccboard import duplicates
+
+    guild = make_guild_ccboard
+    guild.ccboard.enabled = guild.starboard.enabled = False
+    entry_doc.starboard_message_id = 222
+    duplicate = entry_doc.model_copy(deep=True)
+    duplicate.message_id = duplicate.snapshot.message_id = 222
+    duplicate.author_id = duplicate.snapshot.author.id = bot_user_id
+    duplicate.channel_id = duplicate.snapshot.channel_id = ccboard_channel_id
+    duplicate.snapshot.author.bot = True
+    duplicate.starboard_message_id = 333
+    rows = {doc.message_id: doc.model_dump() for doc in (entry_doc, duplicate)}
+    entry_repo.duplicate_audit_rows = AsyncMock(return_value=rows)
+    entry_repo.get.side_effect = {222: duplicate, message_id: entry_doc}.get
+    entry_repo.delete_duplicate = AsyncMock(return_value=True)
+    reaction_repo.guild_votes = AsyncMock(return_value={message_id: {reactor_a: 1}})
+    reaction_repo.list_for_message.side_effect = lambda key, **_: [_db_reaction(reactor_a, emoji_star)] if key == message_id else []
+    bot = MagicMock()
+    bot.user.id = bot_user_id
+    channel = _FakeChannel([])
+    message = MagicMock(id=333, reactions=[], content=f'**10 points** | https://discord.com/channels/{guild_id}/{ccboard_channel_id}/222')
+    message.channel.id = ccboard_channel_id
+    message.guild = channel.guild
+    message.author.id = bot_user_id
+    message.delete = AsyncMock()
+    channel.fetch_message = AsyncMock(return_value=message)
+    bot.get_channel.return_value = channel
+    monkeypatch.setattr(duplicates, 'bot', bot)
+    monkeypatch.setattr(maintenance, 'status', AsyncMock(return_value={'state': 'interrupted'}))
+    return guild, rows, channel, message
+
+
+@pytest.mark.parametrize('case', ['shared', 'cycle', 'author', 'link', 'live', 'partial', 'forbidden', 'stored', 'new_vote'])
+async def test_duplicate_removal_skips_unsafe_targets(duplicate_case, case, entry_repo, reaction_repo, monkeypatch):
+    from nova_core.ccboard import duplicates
+
+    guild, rows, channel, message = duplicate_case
+    if case == 'shared':
+        rows[message_id]['display_message_ids'] = [333]
+    elif case == 'cycle':
+        rows[222]['starboard_message_id'] = message_id
+    elif case == 'author':
+        message.author.id += 1
+    elif case == 'link':
+        message.content = message.content.replace('/222', '/223')
+    elif case in ('live', 'partial'):
+        message.reactions = [MagicMock(emoji=emoji_star, count=1)]
+        monkeypatch.setattr(auditor_mod, 'collect_live_reactions', AsyncMock(return_value=([_live(reactor_b, emoji_star)], case == 'partial')))
+    elif case == 'forbidden':
+        channel.fetch_message.side_effect = discord.Forbidden(MagicMock(status=403), 'private')
+    elif case == 'stored':
+        reaction_repo.guild_votes.return_value[222] = {reactor_b: 1}
+        reaction_repo.list_for_message.side_effect = lambda key, **_: [_db_reaction(reactor_b if key == 222 else reactor_a, emoji_star)]
+    elif case == 'new_vote':
+        reaction_repo.list_for_message.side_effect = lambda key, **_: [_db_reaction(reactor_b, emoji_star)]
+
+    revision = (await auditor_mod.duplicate_report(guild, bot_user_id))['revision']
+    result = await duplicates.remove_duplicates(guild, revision)
+    assert result['skipped']
+    entry_repo.delete_duplicate.assert_not_awaited()
+    reaction_repo.soft_delete_all_for_message.assert_not_awaited()
+    message.delete.assert_not_awaited()
+
+
+async def test_duplicate_removal_requires_pause_and_fresh_review(duplicate_case, entry_repo):
+    from nova_core.ccboard import duplicates
+
+    guild, rows, channel, message = duplicate_case
+    revision = (await auditor_mod.duplicate_report(guild, bot_user_id))['revision']
+    guild.ccboard.enabled = True
+    with pytest.raises(migration.ConversionBlockedError, match='disable both'):
+        await duplicates.remove_duplicates(guild, revision)
+    guild.ccboard.enabled = False
+    maintenance.status.return_value = {'state': 'running'}
+    with pytest.raises(migration.ConversionBlockedError, match='still running'):
+        await duplicates.remove_duplicates(guild, revision)
+    maintenance.status.return_value = {'state': 'complete'}
+    rows[222]['starboard_message_id'] = 444
+    with pytest.raises(migration.ConversionBlockedError, match='report changed'):
+        await duplicates.remove_duplicates(guild, revision)
+    assert guild.id not in migration._converting
+    entry_repo.delete_duplicate.assert_not_awaited()
+    channel.fetch_message.assert_not_awaited()
+    message.delete.assert_not_awaited()
+
+
+@pytest.mark.parametrize('missing', [True, False])
+async def test_duplicate_removal_deletes_only_nested_post(duplicate_case, entry_repo, reaction_repo, missing):
+    from nova_core.ccboard import duplicates
+
+    guild, _, channel, message = duplicate_case
+    if missing:
+        channel.fetch_message.side_effect = discord.NotFound(MagicMock(status=404), {'code': 10008, 'message': 'unknown message'})
+    revision = (await auditor_mod.duplicate_report(guild, bot_user_id))['revision']
+    result = await duplicates.remove_duplicates(guild, revision)
+    assert result['missing' if missing else 'deleted'] == 1
+    channel.fetch_message.assert_awaited_once_with(333)
+    assert message.delete.await_count == int(not missing)
+    assert entry_repo.delete_duplicate.await_args.args[0].message_id == 222
+    assert reaction_repo.soft_delete_all_for_message.await_args.args == (222,)

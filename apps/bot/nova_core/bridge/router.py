@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 import structlog
 from fastapi import APIRouter, Depends, FastAPI, HTTPException
-from pydantic import BaseModel, StrictBool
+from pydantic import BaseModel, Field, StrictBool
 
 from attu_models.permissions import PermissionTargets, Snowflake
 from nova_core import __config_version__, __schema__
@@ -314,16 +314,42 @@ async def ops_ccboard_recount(req: CcboardRecountRequest) -> dict[str, Any]:
     return {'summary': result.summary, 'mutated': result.mutated, 'dry_run': result.dry_run, 'details': result.details}
 
 
+class DuplicateRemovalRequest(BaseModel, extra='forbid'):
+    guild_id: Snowflake
+    confirm: StrictBool
+    revision: str = Field(pattern='^[a-f0-9]{64}$')
+
+
+def _check_duplicate_guild(guild_id: int) -> None:
+    from nova_core import ccboard
+
+    if guild_id not in config.authorized_guilds:
+        raise HTTPException(status_code=404, detail='guild not found')
+    if not bot.user or guild_id not in config.valid_guilds or ccboard._entry_repo is None or ccboard._reaction_repo is None:
+        raise HTTPException(status_code=503, detail='ccboard unavailable')
+
+
 @signed.get('/ops/ccboard/duplicates')
 async def ops_ccboard_duplicates(guild_id: Snowflake) -> dict[str, Any]:
-    from nova_core import ccboard
     from nova_core.ccboard.auditor import duplicate_report
 
-    if int(guild_id) not in config.authorized_guilds:
-        raise HTTPException(status_code=404, detail='guild not found')
-    if not bot.user or int(guild_id) not in config.valid_guilds or ccboard._entry_repo is None or ccboard._reaction_repo is None:
-        raise HTTPException(status_code=503, detail='ccboard unavailable')
+    _check_duplicate_guild(int(guild_id))
     return await duplicate_report(config.guild(int(guild_id)), bot.user.id)
+
+
+@signed.post('/ops/ccboard/duplicates')
+async def ops_ccboard_remove_duplicates(req: DuplicateRemovalRequest) -> dict[str, Any]:
+    from nova_core.ccboard.duplicates import remove_duplicates
+    from nova_core.ccboard.migration import ConversionBlockedError
+
+    _check_duplicate_guild(int(req.guild_id))
+    if not req.confirm:
+        return {'blocked': 'duplicate removal requires confirmation'}
+    try:
+        return await remove_duplicates(config.guild(int(req.guild_id)), req.revision)
+    except ConversionBlockedError as err:
+        logger.warning(f'ccboard duplicate removal blocked for guild {req.guild_id}', exc_info=True)
+        return {'blocked': err.reason}
 
 
 @signed.get('/ops/ccboard/reactions')

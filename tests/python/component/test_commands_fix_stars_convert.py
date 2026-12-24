@@ -1073,3 +1073,43 @@ async def test_clearing_copy_keeps_votes_from_original(convert_repos):
     assert await repo.soft_delete_all_for_message(msg_id, source_message_id=sb_post_id, now=_now()) == 1
     assert await repo.get_active(msg_id, user_1) is not None
     assert await repo.soft_delete_all_for_message(msg_id, now=_now()) == 1
+
+
+async def test_duplicate_removal_retains_original_votes_and_checkpoint(convert_repos, monkeypatch):
+    """use real repositories for removal, retaining the legitimate board link for future redirects."""
+    from unittest.mock import MagicMock
+
+    from nova_core.ccboard import auditor, duplicates, maintenance
+    from nova_core.ccboard.documents import BoardEntryDocument
+    from nova_core.ccboard.migration import ConversionBlockedError, job_convert_starboard_to_ccboard
+
+    guild = convert_repos['cfg']
+    await convert_repos['sb'].upsert(_starred(msg_id))
+    await convert_repos['msg'].upsert(_message(msg_id))
+    await job_convert_starboard_to_ccboard(test_guild)
+    entries = convert_repos['entry']
+    votes = convert_repos['reaction']
+    original = await entries.get(msg_id)
+    nested = BoardEntryDocument(message_id=sb_post_id, channel_id=sb_channel, author_id=author_bot, guild_id=test_guild, snapshot=_message(sb_post_id, author_id=author_bot, bot=True))
+    await entries.upsert(nested)
+    assert not await entries.delete_duplicate(nested.model_copy(update={'starboard_message_id': 999}))
+    vote = await votes.get_active(msg_id, user_1)
+    await votes.upsert_active(vote.model_copy(update={'message_id': sb_post_id, 'author_id': author_bot}))
+    guild.ccboard.enabled = guild.starboard.enabled = False
+    bot = MagicMock()
+    bot.user.id = author_bot
+    monkeypatch.setattr(duplicates, 'bot', bot)
+    checkpoint = maintenance.Progress(operation='recover', state='interrupted', fingerprint='test', total=64, completed=25, stats={})
+    await maintenance._save(test_guild, checkpoint)
+    report = await auditor.duplicate_report(guild, author_bot)
+    result = await duplicates.remove_duplicates(guild, report['revision'])
+    assert result == {'unposted': 1, 'deleted': 0, 'missing': 0, 'skipped': []}
+    bot.get_channel.assert_not_called()
+    assert await entries.get_by_starboard_message(sb_post_id) == original
+    assert await entries.get(sb_post_id) is None
+    assert await votes.get_active(msg_id, user_1) == vote
+    assert await votes.get_active(sb_post_id, user_1) is None
+    assert (await votes.list_for_message(sb_post_id))[0].removed
+    assert (await maintenance.status(test_guild)) == checkpoint.report()
+    with pytest.raises(ConversionBlockedError, match='report changed'):
+        await duplicates.remove_duplicates(guild, report['revision'])

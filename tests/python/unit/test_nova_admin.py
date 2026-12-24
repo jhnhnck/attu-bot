@@ -590,3 +590,25 @@ def test_duplicate_audit_is_read_only(capsys):
     assert client.request.call_args.args == ('GET', 'http://localhost:8000/api/admin/ops/test-guild/ccboard/duplicates')
     shell.onecmd('ccboard duplicates --json')
     assert json.loads(capsys.readouterr().out) == report
+
+
+def test_duplicate_removal_uses_single_guild_preview_once(capsys):
+    session = _session()
+    session.current_guild = {'slug': 'test-guild', 'id': '111'}
+    client = MagicMock()
+    shell = AdminCmd(session, client)
+    preview = _resp({'duplicates': [], 'revision': 'a' * 64})
+    client.request.side_effect = [preview, preview, _resp({'deleted': 18, 'unposted': 159, 'missing': 0, 'skipped': [{'source': '9', 'reason': 'unmatched live vote'}]})]
+    shell.onecmd('ccboard duplicates --json')
+    session.current_guild = {'slug': 'other', 'id': '222'}
+    shell.onecmd('ccboard duplicates --confirm')
+    assert client.request.call_count == 1
+    shell.onecmd('ccboard duplicates')
+    shell.onecmd('ccboard duplicates --confirm')
+    assert client.request.call_args.args == ('POST', 'http://localhost:8000/api/admin/ops/other/ccboard/duplicates')
+    assert client.request.call_args.kwargs['json'] == {'confirm': True, 'revision': 'a' * 64}
+    output = capsys.readouterr().out
+    assert 'deleted 18 posts' in output
+    assert 'skipped source 9 - unmatched live vote' in output
+    shell.onecmd('ccboard duplicates --confirm')
+    assert client.request.call_count == 3

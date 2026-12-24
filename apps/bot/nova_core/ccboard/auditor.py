@@ -10,6 +10,8 @@ design notes (see docs/features/ccboard.md for the full correctness invariants):
   * dry_run=True is the default for any pass that mutates discord state
 """
 
+import hashlib
+import json
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -84,7 +86,7 @@ def _duplicate_targets(rows: dict[int, dict], guild_id: int, bot_id: int) -> dic
     return owners
 
 
-def _duplicate_votes(cfg: GuildCCBoard, author: int, original: dict[int, int], duplicate: dict[int, int]) -> dict:
+def duplicate_votes(cfg: GuildCCBoard, author: int, original: dict[int, int], duplicate: dict[int, int]) -> dict:
     """compare active votes per person without changing either set of stored reactions."""
     existing = cfg.counted_votes(original, author)
     incoming = cfg.counted_votes(duplicate, author)
@@ -96,14 +98,33 @@ def _duplicate_votes(cfg: GuildCCBoard, author: int, original: dict[int, int], d
     }
 
 
-async def duplicate_report(guild: GuildConfig, bot_id: int) -> dict:
-    """inspect stored entries only, including unposted and multi-level duplicates."""
+@dataclass
+class DuplicateReview:
+    rows: dict[int, dict]
+    parents: dict[int, int]
+    votes: dict[int, dict[int, int]]
+    revision: str
+
+
+async def review_duplicates(guild: GuildConfig, bot_id: int) -> DuplicateReview:
     from nova_core.ccboard import migration
-    from nova_core.client.util import format_message_link
 
     rows = await migration._get_entry_repo().duplicate_audit_rows(guild.id)
     parents = _duplicate_targets(rows, guild.id, bot_id)
     votes = await migration._get_reaction_repo().guild_votes(guild.id) if parents else {}
+    cfg = guild.ccboard
+    reviewed = {key: (rows[key], votes.get(key, {})) for key in parents.keys() | set(parents.values())}
+    data = (guild.id, bot_id, cfg.channel_id, cfg.account_links, cfg.emojis, cfg.super_bonus, cfg.migration_exclusions, parents, reviewed)
+    revision = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+    return DuplicateReview(rows, parents, votes, revision)
+
+
+async def duplicate_report(guild: GuildConfig, bot_id: int) -> dict:
+    """inspect stored entries only, including unposted and multi-level duplicates."""
+    from nova_core.client.util import format_message_link
+
+    review = await review_duplicates(guild, bot_id)
+    rows, parents, votes = review.rows, review.parents, review.votes
     duplicates = []
     for message_id in sorted(parents):
         root = message_id
@@ -119,9 +140,9 @@ async def duplicate_report(guild: GuildConfig, bot_id: int) -> dict:
             'source': format_message_link(guild.id, source['channel_id'], message_id),
             'post': format_message_link(guild.id, guild.ccboard.channel_id, post) if post else None,
             'original': None if root in visited else format_message_link(guild.id, original['channel_id'], root),
-            'votes': None if root in visited else _duplicate_votes(guild.ccboard, author, votes.get(root, {}), votes.get(message_id, {})),
+            'votes': None if root in visited else duplicate_votes(guild.ccboard, author, votes.get(root, {}), votes.get(message_id, {})),
         })
-    return {'duplicates': duplicates}
+    return {'duplicates': duplicates, 'revision': review.revision}
 
 
 async def _fetch_discord_message(guild_id: int, channel_id: int, message_id: int) -> discord.Message | None:

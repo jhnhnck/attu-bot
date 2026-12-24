@@ -5,7 +5,7 @@ from typing import Annotated, Any
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, StrictBool, ValidationError
+from pydantic import BaseModel, Field, StrictBool, ValidationError
 
 from attu_models.permissions import PermissionTargets
 from attu_server.api.admin.guilds import _build_guild_slug_map
@@ -246,6 +246,30 @@ async def ops_ccboard_duplicates(
         return await bridge.get_op('/bridge/ops/ccboard/duplicates', params={'guild_id': str(guild_id)}, timeout=120.0)
     except (BridgeError, httpx.HTTPError) as err:
         raise HTTPException(status_code=502, detail='ccboard duplicate audit unavailable') from err
+
+
+class DuplicateRemovalBody(BaseModel, extra='forbid'):
+    confirm: StrictBool
+    revision: str = Field(pattern='^[a-f0-9]{64}$')
+
+
+@router.post('/ops/{slug}/ccboard/duplicates')
+async def ops_ccboard_remove_duplicates(
+    slug: str,
+    body: DuplicateRemovalBody,
+    config: Annotated[ServerConfig, Depends(get_config)],
+    bridge: Annotated[BridgeClient, Depends(get_bridge)],
+) -> Any:
+    guild_id = await _resolve_guild(slug, config, bridge)
+    if not body.confirm:
+        raise HTTPException(status_code=409, detail='duplicate removal requires confirmation')
+    try:
+        result = await bridge.post_op('/bridge/ops/ccboard/duplicates', {'guild_id': str(guild_id), **body.model_dump()}, timeout=3600.0)
+    except (BridgeError, httpx.HTTPError) as err:
+        raise HTTPException(status_code=502, detail='check duplicate report before retrying') from err
+    if 'blocked' in result:
+        raise HTTPException(status_code=409, detail=result['blocked'])
+    return result
 
 
 @router.get('/ops/{slug}/ccboard/reactions')

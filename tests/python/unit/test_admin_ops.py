@@ -245,3 +245,18 @@ def test_ccboard_duplicate_audit(client, mock_bridge):
     assert client.get(path, headers=auth).json() == {'duplicates': []}
     mock_bridge.get_op.assert_awaited_once_with('/bridge/ops/ccboard/duplicates', params={'guild_id': '111'}, timeout=120.0)
     mock_bridge.post_op.assert_not_awaited()
+
+
+def test_duplicate_removal_requires_explicit_review(client, mock_bridge):
+    path = '/api/admin/ops/test-guild/ccboard/duplicates'
+    body = {'confirm': True, 'revision': 'a' * 64}
+    assert client.post(path, json=body).status_code in (401, 403)
+    for invalid in ({}, {'confirm': True}, {**body, 'confirm': 'true'}, {**body, 'guild_id': '222'}, {**body, 'revision': 'invalid'}):
+        assert client.post(path, json=invalid, headers=auth).status_code == 422
+    assert client.post(path, json={**body, 'confirm': False}, headers=auth).status_code == 409
+    mock_bridge.post_op.assert_not_awaited()
+    mock_bridge.post_op.return_value = {'blocked': 'duplicate report changed'}
+    assert client.post(path, json=body, headers=auth).status_code == 409
+    mock_bridge.post_op.assert_awaited_once_with('/bridge/ops/ccboard/duplicates', {'guild_id': '111', **body}, timeout=3600.0)
+    mock_bridge.post_op.return_value = {'deleted': 18}
+    assert client.post(path, json=body, headers=auth).json() == {'deleted': 18}

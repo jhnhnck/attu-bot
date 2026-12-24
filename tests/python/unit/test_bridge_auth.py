@@ -367,3 +367,32 @@ def test_signed_duplicate_audit(client, bridge_config, make_guild, monkeypatch):
         audit.assert_not_awaited()
         assert client.get(path, params={'guild_id': '111'}, headers=headers).json() == {'duplicates': []}
         audit.assert_awaited_once_with(cfg, 123)
+
+
+def test_signed_duplicate_removal(client, bridge_config, make_guild, monkeypatch):
+    import json
+    from unittest.mock import MagicMock
+
+    from nova_core import ccboard
+    from nova_core.bridge import router
+    from nova_core.ccboard import duplicates
+
+    guild = make_guild(guild_id=111)
+    monkeypatch.setattr(router, 'bot', MagicMock())
+    monkeypatch.setattr(ccboard, '_entry_repo', MagicMock())
+    monkeypatch.setattr(ccboard, '_reaction_repo', MagicMock())
+    path = '/bridge/ops/ccboard/duplicates'
+
+    def send(guild_id, confirm):
+        body = json.dumps({'guild_id': guild_id, 'revision': 'a' * 64, 'confirm': confirm}).encode()
+        signature = _sign(bridge_config.secret, 'POST', path, body, int(time.time()))
+        return client.post(path, content=body, headers={'x-bridge-signature': signature, 'content-type': 'application/json'})
+
+    with patch.object(duplicates, 'remove_duplicates', return_value={'deleted': 1}) as remove:
+        assert client.post(path, json={}).status_code == 401
+        assert send('222', True).status_code == 404
+        assert send('111', 'true').status_code == 422
+        assert 'blocked' in send('111', False).json()
+        remove.assert_not_awaited()
+        assert send('111', True).json() == {'deleted': 1}
+        remove.assert_awaited_once_with(guild, 'a' * 64)

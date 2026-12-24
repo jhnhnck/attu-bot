@@ -89,9 +89,11 @@ class ReactionRepository:
         result.pop('_id', None)
         return ReactionDocument(**result)
 
-    async def soft_delete_all_for_message(self, message_id: int, *, now: int, source_message_id: int | None = None, emoji_str: str | None = None) -> int:
+    async def soft_delete_all_for_message(self, message_id: int, *, now: int, guild_id: int | None = None, source_message_id: int | None = None, emoji_str: str | None = None) -> int:
         """limit Discord clears to the physical source, leaving purge free to remove all votes."""
         match: dict = {'message_id': message_id, 'removed': False}
+        if guild_id is not None:
+            match['guild_id'] = guild_id
         if source_message_id is not None:
             match['source_message_id'] = source_message_id
         if emoji_str is not None:
@@ -329,10 +331,16 @@ class EntryRepository:
         docs = await cursor.to_list(length=None)
         return [BoardEntryDocument(**{k: v for k, v in doc.items() if k != '_id'}) for doc in docs]
 
+    async def delete_duplicate(self, entry: BoardEntryDocument) -> bool:
+        """remove the verified source row only if its ownership and post have not changed."""
+        match = entry.model_dump(include={'guild_id', 'message_id', 'channel_id', 'author_id', 'starboard_message_id'})
+        result = await self.db[self.COLLECTION].delete_one(match)
+        return result.deleted_count == 1
+
     async def duplicate_audit_rows(self, guild_id: int) -> dict[int, dict]:
         """load only the links and attribution needed to match outputs against originals."""
         fields = ('message_id', 'channel_id', 'author_id', 'effective_author_id', 'starboard_message_id', 'display_message_ids', 'snapshot.content.text', 'snapshot.refs.starboard_post')
-        cursor = self.db[self.COLLECTION].find({'guild_id': guild_id}, dict.fromkeys(fields, 1))
+        cursor = self.db[self.COLLECTION].find({'guild_id': guild_id}, {'_id': 0, **dict.fromkeys(fields, 1)})
         return {row['message_id']: row async for row in cursor}
 
     async def distinct_channel_ids(self, guild_id: int) -> list[int]:
