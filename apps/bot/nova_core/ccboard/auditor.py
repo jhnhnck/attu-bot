@@ -20,7 +20,7 @@ import structlog
 from nova_core import ccboard
 from nova_core.ccboard.documents import ReactionDocument
 from nova_core.client.core import config
-from nova_core.config import GuildCCBoard, UnauthorizedGuild
+from nova_core.config import GuildCCBoard, GuildConfig, UnauthorizedGuild
 from nova_core.tasks.base import BaseTask
 
 
@@ -548,128 +548,53 @@ class AuditorTask(BaseTask):
             details=result.details,
         )
 
-    async def discover_guild(self, guild_id: int, *, dry_run: bool = True, lookback_days: int = 30) -> PassResult:  # noqa: PLR0912, PLR0915 - channel-history scan with per-channel and per-message error/skip branches
-        """scan recently-active channels for missed reactions.
+    async def discover_page(self, guild: GuildConfig, channel_id: int, *, after: int, before: int, dry_run: bool, stats: dict[str, int]) -> int | None:
+        """scan one history page, returning the exclusive cursor for the next page."""
+        from nova_core.ccboard import migration
+        from nova_core.ccboard.watcher import _ensure_entry
 
-        scoped to channels that already have ccboard entries - never performs
-        an unbounded guild-wide scan (the pre-mortem flagged that as a
-        high-severity performance risk). for each channel, walks the last
-        `lookback_days` days of message history; messages with configured-emoji
-        reactions that have no BoardEntryDocument are counted (dry_run=True)
-        or created via the watcher's _ensure_entry backfill path (dry_run=False).
-
-        rate-limit waits are logged; scan respects a 90s time budget and
-        reports when exhausted so callers know to re-run.
-        """
-        if ccboard._entry_repo is None or ccboard._reaction_repo is None:
-            return PassResult(kind='discover_guild', dry_run=dry_run, summary='Failed: ccboard repos not initialized')
-        try:
-            guild_cfg = config.guild(guild_id)
-        except UnauthorizedGuild:
-            return PassResult(kind='discover_guild', dry_run=dry_run, summary=f'Failed: guild {guild_id} unauthorized')
-        cfg = guild_cfg.ccboard
-        if not cfg.enabled:
-            return PassResult(kind='discover_guild', dry_run=dry_run, summary='Failed: ccboard disabled for this guild')
-        if not cfg.emojis:
-            return PassResult(kind='discover_guild', dry_run=dry_run, summary='Failed: ccboard.emojis is empty; configure weights first')
-
-        channel_ids = await ccboard._entry_repo.distinct_channel_ids(guild_id)
-        if not channel_ids:
-            return PassResult(kind='discover_guild', dry_run=dry_run, summary=f'guild={guild_id} no channels with ccboard entries; nothing to discover')
-
-        _BUDGET_SECONDS = 90.0
-        cutoff = datetime.now(tz=UTC) - timedelta(days=lookback_days)
-        configured = set(cfg.emojis)
         bot = _get_bot()
+        cfg = guild.ccboard
+        entries = migration._get_entry_repo()
+        page_size = 100
+        try:
+            channel = bot.get_channel(channel_id) or await bot.fetch_channel(channel_id)
+            if not isinstance(channel, discord.abc.Messageable) or getattr(channel, 'guild', None) is None or channel.guild.id != guild.id:
+                stats['skipped_channels'] += 1
+                return None
+            history = channel.history(limit=page_size, after=discord.Object(id=after), before=discord.Object(id=before), oldest_first=True)
+            messages = [message async for message in history]
+        except (discord.NotFound, discord.Forbidden):
+            logger.warning(f'[{guild!s}] ccboard recovery skipped inaccessible channel {channel_id}', exc_info=True)
+            stats['skipped_channels'] += 1
+            return None
 
-        start = time.monotonic()
-        channels_scanned = scanned = found = created = 0
-        budget_exhausted = False
-
-        for channel_id in channel_ids:
-            if time.monotonic() - start >= _BUDGET_SECONDS:
-                budget_exhausted = True
-                break
-
-            channel = bot.get_channel(channel_id)
-            if channel is None:
-                try:
-                    channel = await bot.fetch_channel(channel_id)
-                except (discord.NotFound, discord.Forbidden) as err:
-                    logger.debug(f'ccboard auditor: discovery channel {channel_id} unavailable guild={guild_id}: {err}')
+        stats['messages'] += len(messages)
+        for message in messages:
+            if cfg.is_excluded(message.id) or not any(str(reaction.emoji) in cfg.emojis for reaction in message.reactions):
+                continue
+            stats['scanned'] += 1
+            async with ccboard.get_lock(message.id):
+                if await entries.get(message.id) is not None:
                     continue
-                except discord.HTTPException as err:
-                    retry = getattr(err, 'retry_after', None)
-                    if retry:
-                        logger.info(f'ccboard auditor: discovery rate-limited fetching channel {channel_id} guild={guild_id}; retry_after={retry:.1f}s')
-                    else:
-                        logger.warning(f'ccboard auditor: discovery fetch channel {channel_id} failed guild={guild_id}: {err}')
+                stats['untracked'] += 1
+                logger.info(f'[{guild!s}] ccboard recovery found untracked message {message.id} in channel {channel_id}')
+                if dry_run:
+                    stats['would_create'] += 1
                     continue
-            if not isinstance(channel, discord.abc.Messageable):
-                continue
+                migration._check_board_settings(guild)
+                entry = await _ensure_entry(
+                    real_message_id=message.id,
+                    real_channel_id=channel_id,
+                    guild_id=guild.id,
+                    cfg=cfg,
+                    skip_user=0,
+                    skip_emoji='',
+                    now=int(time.time()),
+                )
+                stats['created' if entry is not None else 'unavailable'] += 1
 
-            channels_scanned += 1
-            try:
-                async for message in channel.history(limit=None, after=cutoff, oldest_first=True):
-                    if time.monotonic() - start >= _BUDGET_SECONDS:
-                        budget_exhausted = True
-                        break
-
-                    if cfg.is_excluded(message.id) or not any(str(r.emoji) in configured for r in message.reactions):
-                        continue
-
-                    scanned += 1
-                    if await ccboard._entry_repo.get(message.id) is not None:
-                        continue  # already tracked
-
-                    found += 1
-                    logger.info(f'ccboard auditor: discovery untracked message={message.id} ch={channel_id} guild={guild_id}')
-                    if not dry_run:
-                        from nova_core.ccboard.watcher import _ensure_entry
-
-                        now = int(time.time())
-                        lock = ccboard.get_lock(message.id)
-                        async with lock:
-                            entry = await _ensure_entry(
-                                real_message_id=message.id,
-                                real_channel_id=channel_id,
-                                guild_id=guild_id,
-                                cfg=cfg,
-                                skip_user=0,
-                                skip_emoji='',
-                                now=now,
-                            )
-                        if entry is not None:
-                            created += 1
-                            logger.info(f'ccboard auditor: discovery created entry for {message.id} guild={guild_id}')
-
-            except discord.Forbidden as err:
-                logger.warning(f'ccboard auditor: discovery history forbidden ch={channel_id} guild={guild_id}: {err}')
-                continue
-            except discord.HTTPException as err:
-                retry = getattr(err, 'retry_after', None)
-                if retry:
-                    logger.info(f'ccboard auditor: discovery rate-limited history ch={channel_id} guild={guild_id}; retry_after={retry:.1f}s')
-                else:
-                    logger.warning(f'ccboard auditor: discovery history failed ch={channel_id} guild={guild_id}: {err}')
-                continue
-
-            if budget_exhausted:
-                break
-
-        elapsed = time.monotonic() - start
-        mode = 'dry_run' if dry_run else 'applied'
-        extra = ' (budget exhausted - re-run to continue)' if budget_exhausted else ''
-        action = 'would_create' if dry_run else 'created'
-        summary = f'guild={guild_id} channels={channels_scanned} scanned={scanned} untracked={found} {action}={created} elapsed={elapsed:.1f}s [{mode}]{extra}'
-        logger.info(f'ccboard auditor: discover_guild {summary}')
-        return PassResult(
-            kind='discover_guild',
-            dry_run=dry_run,
-            mutated=created > 0,
-            summary=summary,
-            details={'channels': channels_scanned, 'scanned': scanned, 'found': found, 'created': created, 'elapsed_s': round(elapsed, 1), 'budget_exhausted': budget_exhausted},
-        )
+        return messages[-1].id if len(messages) == page_size else None
 
     async def cleanup_orphans(self, guild_id: int, *, dry_run: bool = True, grace_days: int = 7) -> PassResult:  # noqa: PLR0911, PLR0912 - channel-scan with per-precondition early returns and per-failure-mode error branches
         """scan the ccboard channel for bot-authored posts with no DB twin.

@@ -193,14 +193,17 @@ def test_ccboard_recovery_forwards_string_ids(client, mock_bridge, operation):
         body['message_id'] = '123456789123456789'
     response = client.post(f'/api/admin/ops/test-guild/ccboard/{operation}', json=body, headers=auth)
     assert response.status_code == 200
-    mock_bridge.post_op.assert_awaited_once_with(f'/bridge/ops/ccboard/{operation}', {'guild_id': '111', **body}, timeout=120.0)
+    if operation == 'recover':
+        body['resume'] = False
+    mock_bridge.post_op.assert_awaited_once_with(f'/bridge/ops/ccboard/{operation}', {'guild_id': '111', **body}, timeout=120.0 if operation == 'recount' else 3600.0)
 
 
-@pytest.mark.parametrize('operation', ['convert', 'regen-linked', 'status'])
+@pytest.mark.parametrize('operation', ['convert', 'regen-linked', 'recover', 'status'])
 def test_board_maintenance_forwarding(client, mock_bridge, operation):
     path = f'/api/admin/ops/test-guild/ccboard/{operation}'
     body = {'resume': operation != 'status'}
-    if operation == 'convert':
+    if operation in ('convert', 'recover'):
+        assert client.post(path, json={'dry_run': 'false'}, headers=auth).status_code == 422
         body['dry_run'] = False
     if operation != 'status':
         assert client.post(path, json={'resume': 'true'}, headers=auth).status_code == 422

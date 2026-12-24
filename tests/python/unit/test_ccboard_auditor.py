@@ -10,6 +10,7 @@ import pytest
 from attu_models import MessageAuthor, MessageContent, MessageDocument, MessageRefs
 from nova_core import ccboard
 from nova_core.ccboard import auditor as auditor_mod
+from nova_core.ccboard import maintenance, migration
 from nova_core.ccboard import watcher as watcher_mod
 from nova_core.ccboard.auditor import (
     AuditorTask,
@@ -678,7 +679,7 @@ class TestReconcileGuild:
         assert received_dry_run == [False]
 
 
-# --- discover_guild tests ---
+# --- recovery tests ---
 
 
 def _make_discord_msg_with_reactions(msg_id: int, emoji_strs: list[str]) -> MagicMock:
@@ -704,10 +705,11 @@ def _make_board_msg(msg_id: int, author_id_val: int) -> MagicMock:
 
 
 class _FakeChannel(discord.abc.Messageable):
-    """minimal discord.abc.Messageable subclass for discover_guild tests."""
+    """minimal discord.abc.Messageable subclass for recovery tests."""
 
     def __init__(self, messages: list):
         self._messages = messages
+        self.guild = MagicMock(id=guild_id)
 
     async def _get_channel(self):  # required by Messageable ABC
         return self
@@ -720,33 +722,40 @@ class _FakeChannel(discord.abc.Messageable):
         return _gen()
 
 
+@pytest.fixture
+def recover(make_guild_ccboard, monkeypatch):
+    """component tests exercise the durable repository and real history pagination."""
+    repo = AsyncMock()
+    repo.load.return_value = None
+    repo.save.return_value = True
+    monkeypatch.setattr(maintenance, '_repo', lambda: repo)
+
+    async def run(*, dry_run=True):
+        return await maintenance.start(guild_id, 'recover', resume=False, background=False, dry_run=dry_run)
+
+    return run
+
+
 class TestDiscoverGuild:
-    @pytest.mark.asyncio
-    async def test_repos_not_initialized(self, task, monkeypatch):
+    async def test_repos_not_initialized(self, recover, monkeypatch):
         monkeypatch.setattr(ccboard, '_entry_repo', None)
         monkeypatch.setattr(ccboard, '_reaction_repo', None)
-        result = await task.discover_guild(guild_id)
-        assert result.kind == 'discover_guild'
-        assert result.mutated is False
-        assert 'repos not initialized' in result.summary
+        with pytest.raises(migration.ConversionBlockedError, match='repos not initialized'):
+            await recover()
 
-    @pytest.mark.asyncio
-    async def test_disabled_config(self, task, make_guild_ccboard):
+    async def test_disabled_config(self, recover, make_guild_ccboard):
         make_guild_ccboard.ccboard.enabled = False
-        result = await task.discover_guild(guild_id)
-        assert result.mutated is False
-        assert 'disabled' in result.summary
+        with pytest.raises(migration.ConversionBlockedError, match='disabled'):
+            await recover()
 
-    @pytest.mark.asyncio
-    async def test_no_channels(self, task, make_guild_ccboard, entry_repo):
+    async def test_no_channels(self, recover, entry_repo):
         entry_repo.distinct_channel_ids = AsyncMock(return_value=[])
-        result = await task.discover_guild(guild_id)
-        assert result.kind == 'discover_guild'
-        assert result.mutated is False
-        assert 'no channels' in result.summary
+        result = await recover()
+        assert result['total'] == 0
+        assert result['state'] == 'complete'
 
     @pytest.mark.asyncio
-    async def test_dry_run_counts_untracked_without_creating(self, task, make_guild_ccboard, entry_repo, monkeypatch):
+    async def test_dry_run_counts_untracked_without_creating(self, recover, entry_repo, monkeypatch):
         """channel has one message with configured emoji and no db entry: dry_run reports found=1, mutated=False"""
         entry_repo.distinct_channel_ids = AsyncMock(return_value=[channel_id])
         entry_repo.get = AsyncMock(return_value=None)  # no existing entry
@@ -757,20 +766,17 @@ class TestDiscoverGuild:
         mock_bot.get_channel = MagicMock(return_value=mock_channel)
         monkeypatch.setattr(auditor_mod, '_get_bot', lambda: mock_bot)
 
-        result = await task.discover_guild(guild_id, dry_run=True)
-        assert result.kind == 'discover_guild'
-        assert result.dry_run is True
-        assert result.mutated is False
-        assert 'untracked=1' in result.summary
-        assert 'would_create=0' in result.summary
+        result = await recover(dry_run=True)
+        assert result['dry_run'] is True
+        assert 'created' not in result['stats']
+        assert result['stats']['untracked'] == 1
+        assert result['stats']['would_create'] == 1
 
     @pytest.mark.asyncio
-    async def test_dry_run_skips_already_tracked_messages(self, task, make_guild_ccboard, entry_repo, monkeypatch):
+    async def test_dry_run_skips_already_tracked_messages(self, recover, entry_repo, monkeypatch):
         """message already in db: not counted as untracked"""
-        from unittest.mock import MagicMock as MM
-
         entry_repo.distinct_channel_ids = AsyncMock(return_value=[channel_id])
-        existing_entry = MM()
+        existing_entry = MagicMock()
         entry_repo.get = AsyncMock(return_value=existing_entry)
 
         msg = _make_discord_msg_with_reactions(message_id, [emoji_star])
@@ -779,12 +785,12 @@ class TestDiscoverGuild:
         mock_bot.get_channel = MagicMock(return_value=mock_channel)
         monkeypatch.setattr(auditor_mod, '_get_bot', lambda: mock_bot)
 
-        result = await task.discover_guild(guild_id, dry_run=True)
-        assert 'untracked=0' in result.summary
-        assert result.mutated is False
+        result = await recover(dry_run=True)
+        assert result['stats']['untracked'] == 0
+        assert 'created' not in result['stats']
 
     @pytest.mark.asyncio
-    async def test_dry_run_skips_messages_without_configured_emoji(self, task, make_guild_ccboard, entry_repo, monkeypatch):
+    async def test_dry_run_skips_messages_without_configured_emoji(self, recover, entry_repo, monkeypatch):
         """message has an emoji not in cfg.emojis: not counted"""
         entry_repo.distinct_channel_ids = AsyncMock(return_value=[channel_id])
         entry_repo.get = AsyncMock(return_value=None)
@@ -795,11 +801,11 @@ class TestDiscoverGuild:
         mock_bot.get_channel = MagicMock(return_value=mock_channel)
         monkeypatch.setattr(auditor_mod, '_get_bot', lambda: mock_bot)
 
-        result = await task.discover_guild(guild_id, dry_run=True)
-        assert 'untracked=0' in result.summary
+        result = await recover(dry_run=True)
+        assert result['stats']['untracked'] == 0
 
     @pytest.mark.asyncio
-    async def test_apply_creates_entry_via_ensure_entry(self, task, make_guild_ccboard, entry_repo, monkeypatch):
+    async def test_apply_creates_entry_via_ensure_entry(self, recover, entry_repo, monkeypatch):
         """dry_run=False: calls _ensure_entry for untracked messages; created=1"""
         entry_repo.distinct_channel_ids = AsyncMock(return_value=[channel_id])
         entry_repo.get = AsyncMock(return_value=None)
@@ -821,15 +827,14 @@ class TestDiscoverGuild:
 
         monkeypatch.setattr(watcher_mod_ref, '_ensure_entry', fake_ensure_entry)
 
-        result = await task.discover_guild(guild_id, dry_run=False)
-        assert result.mutated is True
-        assert 'created=1' in result.summary
+        result = await recover(dry_run=False)
+        assert result['stats']['created'] == 1
         assert len(ensure_calls) == 1
         assert ensure_calls[0]['real_message_id'] == message_id + 50
         assert ensure_calls[0]['guild_id'] == guild_id
 
     @pytest.mark.asyncio
-    async def test_unavailable_channel_is_skipped(self, task, make_guild_ccboard, entry_repo, monkeypatch):
+    async def test_unavailable_channel_is_skipped(self, recover, entry_repo, monkeypatch):
         """channel fetch fails: channel is skipped, scan continues with the next one"""
         entry_repo.distinct_channel_ids = AsyncMock(return_value=[channel_id, channel_id + 1])
         entry_repo.get = AsyncMock(return_value=None)
@@ -851,11 +856,11 @@ class TestDiscoverGuild:
         mock_bot.fetch_channel = AsyncMock(side_effect=fetch_channel_side_effect)
         monkeypatch.setattr(auditor_mod, '_get_bot', lambda: mock_bot)
 
-        result = await task.discover_guild(guild_id, dry_run=True)
+        result = await recover(dry_run=True)
         # only the good channel was scanned; one untracked message found
-        assert result.kind == 'discover_guild'
-        assert 'channels=1' in result.summary
-        assert 'untracked=1' in result.summary
+        assert result['stats']['skipped_channels'] == 1
+        assert result['completed'] == 2
+        assert result['stats']['untracked'] == 1
 
 
 class TestCleanupOrphans:
@@ -986,7 +991,7 @@ async def test_recount_rejects_another_guild(make_guild_ccboard, entry_doc, monk
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('dry_run', [True, False])
-async def test_excluded_pair_survives_discovery_and_cleanup(task, make_guild_ccboard, entry_repo, monkeypatch, dry_run):
+async def test_excluded_pair_survives_discovery_and_cleanup(task, recover, make_guild_ccboard, entry_repo, monkeypatch, dry_run):
     historical = _make_board_msg(message_id + 1, bot_user_id)
     original = _make_discord_msg_with_reactions(message_id, [emoji_star])
     make_guild_ccboard.ccboard.migration_exclusions = {str(message_id): str(historical.id)}
@@ -998,9 +1003,9 @@ async def test_excluded_pair_survives_discovery_and_cleanup(task, make_guild_ccb
     bot.get_channel.side_effect = [_FakeChannel([original]), _FakeChannel([historical])]
     monkeypatch.setattr(auditor_mod, '_get_bot', lambda: bot)
 
-    discovery = await task.discover_guild(guild_id, dry_run=dry_run)
+    discovery = await recover(dry_run=dry_run)
     cleanup = await task.cleanup_orphans(guild_id, dry_run=dry_run)
-    assert 'untracked=0' in discovery.summary
+    assert discovery['stats']['untracked'] == 0
     assert cleanup.details['orphans'] == 0
     historical.delete.assert_not_awaited()
 

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""nova_core.ccboard.maintenance | resumable conversion and linked post edits."""
+"""nova_core.ccboard.maintenance | resumable conversion, linked edits and recovery."""
 
 import asyncio
 import hashlib
@@ -7,7 +7,9 @@ import json
 import time
 from asyncio import sleep
 from collections import deque
-from typing import Literal
+from collections.abc import Coroutine
+from datetime import UTC, datetime, timedelta
+from typing import Any, Literal
 from uuid import uuid4
 
 import discord
@@ -25,7 +27,7 @@ from nova_core.starboard.documents import StarredMessageDocument
 
 
 logger = structlog.stdlib.get_logger(__name__)
-Operation = Literal['convert', 'linked']
+Operation = Literal['convert', 'linked', 'recover']
 # reserve capacity for interactive traffic across all guilds
 _edit_starts: deque[float] = deque(maxlen=10)
 _LEASE_SECONDS = 120
@@ -37,6 +39,13 @@ class PendingCopy(BaseModel):
     stats: dict[str, int]
 
 
+class RecoveryCursor(BaseModel):
+    dry_run: bool
+    cutoff: int
+    before: int
+    after: int | None = None
+
+
 class Progress(BaseModel):
     operation: Operation
     fingerprint: str
@@ -44,13 +53,16 @@ class Progress(BaseModel):
     stats: dict[str, int]
     completed: int = 0
     pending: PendingCopy | None = None
+    recovery: RecoveryCursor | None = None
     state: Literal['running', 'interrupted', 'complete'] = 'running'
     updated_at: int = 0
     revision: str | None = None
     reason: str | None = None
 
     def report(self) -> dict:
-        result = self.model_dump(exclude={'pending', 'revision', 'fingerprint'})
+        result = self.model_dump(exclude={'pending', 'revision', 'fingerprint', 'recovery'})
+        if self.recovery:
+            result['dry_run'] = self.recovery.dry_run
         if self.expired():
             result['state'] = 'interrupted'
         return result
@@ -113,15 +125,20 @@ async def _wait_for_capacity() -> None:
 async def _linked_edit(guild: GuildConfig, progress: Progress, original: int, post: int) -> str:
     await _wait_for_capacity()
     migration._check_board_settings(guild)
-    edit = asyncio.create_task(_edit_one(guild, original, post))
+    return await _with_lease(guild.id, progress, _edit_one(guild, original, post))
+
+
+async def _with_lease[T](guild_id: int, progress: Progress, work: Coroutine[Any, Any, T]) -> T:
+    """keep ownership during Discord waits without advancing the saved cursor."""
+    task = asyncio.create_task(work)
     try:
-        while not (await asyncio.wait({edit}, timeout=_LEASE_SECONDS / 3))[0]:
-            await _save(guild.id, progress)
-        return edit.result()
+        while not (await asyncio.wait({task}, timeout=_LEASE_SECONDS / 3))[0]:
+            await _save(guild_id, progress)
+        return task.result()
     finally:
-        if not edit.done():
-            edit.cancel()
-            await asyncio.gather(edit, return_exceptions=True)
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
 
 async def _edit_one(guild: GuildConfig, original: int, post: int) -> str:
@@ -143,6 +160,28 @@ async def _edit_one(guild: GuildConfig, original: int, post: int) -> str:
         return 'edited'
 
 
+async def _recover_channel(guild: GuildConfig, progress: Progress, channel_id: int) -> dict[str, int]:
+    from nova_core.ccboard.auditor import auditor_task
+
+    cursor = progress.recovery
+    if cursor is None:
+        raise ConversionBlockedError('missing recovery cursor')
+    while True:
+        migration._check_board_settings(guild)
+        stats = progress.stats.copy()
+        page = auditor_task.discover_page(guild, channel_id, after=cursor.after or cursor.cutoff, before=cursor.before, dry_run=cursor.dry_run, stats=stats)
+        after = await _with_lease(guild.id, progress, page)
+        migration._check_board_settings(guild)
+        if after is None:
+            cursor.after = None
+            return stats
+        if not (cursor.after or cursor.cutoff) < after < cursor.before:
+            raise ConversionBlockedError('history cursor did not advance')
+        cursor.after = after
+        progress.stats = stats
+        await _save(guild.id, progress)
+
+
 async def _process(guild: GuildConfig, progress: Progress, rows: list[StarredMessageDocument], targets: list) -> None:
     for index in range(progress.completed, progress.total):
         if progress.operation == 'convert':
@@ -150,6 +189,8 @@ async def _process(guild: GuildConfig, progress: Progress, rows: list[StarredMes
         migration._check_board_settings(guild)
         if progress.operation == 'convert':
             stats = await _convert_one(guild, rows[index], progress)
+        elif progress.operation == 'recover':
+            stats = await _recover_channel(guild, progress, targets[index])
         else:
             outcome = await _linked_edit(guild, progress, *targets[index])
             stats = progress.stats.copy()
@@ -222,7 +263,18 @@ def _check_previous(previous: Progress | None, operation: Operation, *, resume: 
         raise ConversionBlockedError('checkpoint already contains partial work, inspect status and resume')
 
 
-async def _prepare(guild: GuildConfig, operation: Operation, *, resume: bool) -> tuple[Progress, list[StarredMessageDocument], list]:
+async def _resume(guild: GuildConfig, previous: Progress, rows: list[StarredMessageDocument], targets: list, fingerprint: str, *, dry_run: bool) -> None:
+    if previous.fingerprint != fingerprint or previous.total != len(rows) + len(targets):
+        raise ConversionBlockedError('board settings or source changed since the checkpoint')
+    if previous.operation == 'convert':
+        await _verify_copy(guild, rows, previous)
+    if previous.operation == 'recover' and (previous.recovery is None or previous.recovery.dry_run != dry_run):
+        raise ConversionBlockedError('resume recovery with the original confirmation mode')
+    previous.state = 'running'
+    previous.reason = None
+
+
+async def _prepare(guild: GuildConfig, operation: Operation, *, resume: bool, dry_run: bool) -> tuple[Progress, list[StarredMessageDocument], list]:
     stored = await _repo().load(guild.id)
     previous = Progress.model_validate(stored) if stored else None
     _check_previous(previous, operation, resume=resume)
@@ -250,38 +302,46 @@ async def _prepare(guild: GuildConfig, operation: Operation, *, resume: bool) ->
                 raise ConversionBlockedError('configure weights for historical emoji before converting')
             fingerprint.update(row.model_dump_json().encode())
         stats['excluded_entries'] = len(guild.ccboard.migration_exclusions)
+    elif operation == 'recover':
+        targets = stored['targets'] if resume and stored else sorted(await entries.distinct_channel_ids(guild.id))
+        stats = dict.fromkeys(('messages', 'scanned', 'untracked', 'skipped_channels'), 0)
+        stats.update({'would_create': 0} if dry_run else {'created': 0, 'unavailable': 0})
     else:
         targets = stored['targets'] if resume and stored else await entries.linked_posts(guild.id)
         stats = dict.fromkeys(('edited', 'changed', 'missing', 'forbidden', 'excluded'), 0)
 
     if resume and previous is not None:
-        if previous.fingerprint != fingerprint.hexdigest() or previous.total != len(rows) + len(targets):
-            raise ConversionBlockedError('board settings or source changed since the checkpoint')
-        if operation == 'convert':
-            await _verify_copy(guild, rows, previous)
-        previous.state = 'running'
-        previous.reason = None
+        await _resume(guild, previous, rows, targets, fingerprint.hexdigest(), dry_run=dry_run)
         progress = previous
     else:
         progress = Progress(operation=operation, fingerprint=fingerprint.hexdigest(), total=len(rows) + len(targets), stats=stats, revision=previous.revision if previous else None)
+        if operation == 'recover':
+            now = datetime.now(UTC)
+            progress.recovery = RecoveryCursor(dry_run=dry_run, cutoff=discord.utils.time_snowflake(now - timedelta(days=30), high=True), before=discord.utils.time_snowflake(now))
     migration._check_board_settings(guild)
     await _save(guild.id, progress, targets=None if resume else targets)
     return progress, rows, targets
 
 
-async def start(guild_id: int, operation: Operation, *, resume: bool, background: bool = True) -> dict:
+async def start(guild_id: int, operation: Operation, *, resume: bool, dry_run: bool = True, background: bool = True) -> dict:
+    from nova_core import ccboard
     from nova_core.tasks import scheduler
 
     guild = config.guild(guild_id).model_copy(deep=True)
     if operation == 'convert':
         migration.check_conversion(guild_id, dry_run=False)
+    elif operation == 'recover':
+        if ccboard._entry_repo is None or ccboard._reaction_repo is None:
+            raise ConversionBlockedError('ccboard repos not initialized')
+        if not guild.ccboard.enabled or not guild.ccboard.emojis:
+            raise ConversionBlockedError('ccboard is disabled or has no configured emojis')
     elif guild.starboard.enabled or not guild.ccboard.channel_id:
         raise ConversionBlockedError('disable starboard and configure the ccboard channel first')
     if guild_id in migration._converting:
         raise ConversionBlockedError('maintenance already running for this guild')
     migration._converting.add(guild_id)
     try:
-        progress, rows, targets = await _prepare(guild, operation, resume=resume)
+        progress, rows, targets = await _prepare(guild, operation, resume=resume, dry_run=dry_run)
         if background:
             scheduler.add_job(_run(guild, progress, rows, targets), 'Job', 'ccboard', operation, guild_id)
         else:

@@ -339,7 +339,7 @@ class EntryRepository:
         return [BoardEntryDocument(**{k: v for k, v in doc.items() if k != '_id'}) for doc in docs]
 
     async def distinct_channel_ids(self, guild_id: int) -> list[int]:
-        """return distinct channel_ids of entries in this guild; used by discover_guild to scope channel scans."""
+        """return distinct channel_ids of entries in this guild; used to scope recovery scans."""
         result = await self.db[self.COLLECTION].distinct('channel_id', {'guild_id': guild_id})
         return [int(v) for v in result]
 
@@ -394,7 +394,7 @@ class EntryRepository:
 
 
 class MaintenanceRepository:
-    """one durable checkpoint per guild, shared by conversion and linked edits."""
+    """one durable checkpoint per guild, shared by conversion, linked edits and recovery."""
 
     def __init__(self, db: AsyncDatabase):
         self.db = db
