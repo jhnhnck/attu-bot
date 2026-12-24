@@ -563,3 +563,14 @@ def test_recovery_status_and_resume(flags, preview, capsys):
     shell.do_ccboard('status')
     mode = 'preview' if preview else 'apply'
     assert capsys.readouterr().out.splitlines() == [f'recover {mode} running - 1/5 channels', 'scanned = 257'] * 2
+
+
+def test_permission_audit_not_ready(capsys):
+    session = _session()
+    session.current_guild = {'slug': 'test-guild', 'id': '111'}
+    client = MagicMock()
+    client.request.return_value = _resp({'detail': 'private'}, status=503)
+    AdminCmd(session, client).onecmd('guild permissions --json')
+    output = capsys.readouterr().out
+    assert 'check bot startup and guild readiness' in output
+    assert 'private' not in output

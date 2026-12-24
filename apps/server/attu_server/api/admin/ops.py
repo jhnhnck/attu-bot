@@ -282,6 +282,8 @@ async def guild_permissions(
     except ValidationError as err:
         raise HTTPException(status_code=422, detail='invalid permission preview. use string IDs and known targets') from err
     except (BridgeError, httpx.HTTPError) as err:
+        if isinstance(err, httpx.HTTPStatusError) and err.response.status_code == 503:
+            raise HTTPException(status_code=503, detail='guild is not ready for a permission audit') from err
         raise HTTPException(status_code=502, detail='guild permission audit unavailable') from err
 
 

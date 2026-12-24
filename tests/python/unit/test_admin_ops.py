@@ -11,6 +11,7 @@ _time.tzset()
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -226,3 +227,12 @@ def test_permission_audit_scope_and_validation(client, mock_bridge):
         mock_bridge.post_op.assert_awaited_with('/bridge/ops/permissions', {'guild_id': '111', **body})
     mock_bridge.trigger_reload.assert_not_called()
     mock_bridge.invalidate_guild_cache.assert_not_called()
+
+
+@pytest.mark.parametrize(('upstream', 'status'), [(503, 503), (500, 502)])
+def test_permission_audit_readiness_error(client, mock_bridge, upstream, status):
+    request = httpx.Request('POST', 'http://core/bridge/ops/permissions')
+    mock_bridge.post_op.side_effect = httpx.HTTPStatusError('private', request=request, response=httpx.Response(upstream, text='private'))
+    response = client.post('/api/admin/ops/test-guild/permissions', json={}, headers=auth)
+    assert response.status_code == status
+    assert 'private' not in response.text

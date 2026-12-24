@@ -402,25 +402,43 @@ class TestSingletonCreation:
         assert len(nova_core.extensions_list) > 0
 
 
-async def test_board_commands_registered_once_after_feature_loading():
+async def test_commands_registered_once_after_feature_loading(monkeypatch):
     """exercise real command setup and pycord registration, which the startup orchestration tests mock."""
     import importlib
-    from unittest.mock import MagicMock
+    from unittest.mock import AsyncMock, MagicMock
 
     import discord
 
-    from nova_core import ccboard, starboard
-    from nova_core.loader import FeatureContext
+    from nova_core import wiki
+    from nova_core.commands import eggs
+    from nova_core.loader import BASE_PACKAGE, FeatureContext
 
     bot = discord.Bot(intents=discord.Intents.none())
+    monkeypatch.setattr(eggs.config, 'authorized_guilds', {111, 222})
+    for command in (eggs.egg_command, eggs.eggs_group):
+        monkeypatch.setattr(command, 'guild_ids', None)
     with patch.object(nova_core, 'bot', bot):
         nova_core._register_core_commands()
         for extension in nova_core.extensions_list:
             importlib.import_module(extension).setup(bot)
+
     loader = FeatureContext(bot, MagicMock(), MagicMock(), MagicMock())
-    with patch.object(starboard, 'init_repos'), patch.object(ccboard, 'init_repos'):
-        loader.load_all(['nova_core.starboard', 'nova_core.ccboard'])
-    names = [command.name for command in bot.pending_application_commands if command.guild_ids is None]
+    loader.load_base(BASE_PACKAGE)
+    with patch.object(loader, '_wire_documents'), patch.object(wiki, 'get_wiki'):
+        loader.load_all(['nova_core.ccboard', 'nova_core.eggs', 'nova_core.modlog', 'nova_core.starboard', 'nova_core.trees', 'nova_core.wiki', 'nova_core.reminders'])
+
+    # inspect the actual bulk requests without contacting Discord
+    with patch.object(bot, 'http', AsyncMock()) as http:
+        http.bulk_upsert_global_commands.return_value = []
+        http.bulk_upsert_guild_commands.return_value = []
+        await bot.sync_commands()
+    http.bulk_upsert_global_commands.assert_awaited_once()
+    names = [command['name'] for command in http.bulk_upsert_global_commands.await_args.args[1]]
+    assert names.count('remind') == 1
+    guild_calls = http.bulk_upsert_guild_commands.await_args_list
+    assert sorted(call.args[1] for call in guild_calls) == [111, 222]
+    for request in guild_calls:
+        assert sorted(command['name'] for command in request.args[2]) == ['egg', 'eggs']
     assert names.count('ping') == 1
     assert names.count('stars') == 1
     assert 'cc' not in names

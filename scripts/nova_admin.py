@@ -61,6 +61,9 @@ class _AdminSession:
         r = client.request(method, url, headers=headers, **kwargs)
         if r.is_success:
             return r.json()
+        if r.status_code == 503 and path.endswith('/permissions'):
+            print('guild permission audit unavailable (503). check bot startup and guild readiness')
+            return None
         if r.status_code >= 500:
             print(f'error {r.status_code} on {method} {path}')
             return None
