@@ -6,7 +6,68 @@ Planning only, 2026-12-24. Based on the [Playground proposal](../../docs/feature
 
 Use the proposed shared bot account with guild-specific command definitions and shared handlers. A second deployment isolates clients but needs another identity and duplicates operations. A single global menu with callback checks is cheaper but exposes the wrong options and descriptions. Keep the account-wide avatar, rotation schedule and egg-count presence shared. Scope content, permissions, destinations and persistent state by guild. Treat each feature flag as a runtime gate for handlers, listeners, scheduled jobs and admin operations. Reconcile guild menus when settings change and retire overlapping global registrations.
 
-Deliver four independently verifiable changes. Preserve Attu defaults and existing Playground records throughout. Gate Playground collection and publication separately from emoji hosting. Require explicit opt-in after policy review, including for an already authorized Playground guild. The Rust delivery queue, moderation webhooks, bulk summaries and historical deletion are outside this plan.
+Deliver four independently verifiable changes. Preserve Attu defaults and let Playground records age out under the agreed retention policy. Gate Playground collection and publication separately from emoji hosting. Require explicit opt-in after policy review, including for an already authorized Playground guild. The Rust delivery queue, moderation webhooks, bulk summaries and historical deletion are outside this plan.
+
+## Playground launch settings
+
+Planning input for the eventual single paste into nova-admin. Keep IDs as decimal strings. Validate ownership, bot permissions and role mentionability before applying. No channels have been queried.
+
+| Purpose | ID or setting |
+|---|---|
+| Guild | `jhns-playground` |
+| Welcome | `1584606805210697870` |
+| New Year's announcement | enabled in `1584734042455281735` |
+| Announcement ping role | `1238159287067480084` |
+| Restricted moderation logs | `1585706794154467541` |
+| CCBoard | `1584738216203002066` |
+| Current year voice channel | `1208299890149695538` |
+| Bot color role | `1585708396777046117` |
+| Year links and manual markers | disabled |
+| Calendar | Gregorian AD, `America/New_York` (EST/EDT), noon local reminder default |
+| Egg gameplay | disabled at launch, keep emoji hosting and voting active |
+
+Annual markers only in these seven channels, including welcome.
+
+```text
+1584606805210697870
+901873740890132542
+918980293623418921
+572245558475882512
+1253503899222933556
+1492346788601135154
+1584732988011450378
+```
+
+Exclude the following eight channels and their threads from message storage. No extra CCBoard exclusions. Shared privacy checks still apply to quotes, snapshots and board eligibility.
+
+```text
+572148465870700546
+621695950217281550
+1433477949704769536
+1556487959039971328
+1256800104082313257
+1566546121927688324
+1204251832218816522
+1585706794154467541
+```
+
+### Voting and wording
+
+CCBoard needs six positive points. Use `#f3c430`, no negative votes or negative threshold, empty account links and display names. Confirm the super bonus (existing +1 permits one super five-point vote to qualify). Proposed label is `points`.
+
+| Points | Reaction keys |
+|---|---|
+| 5 | `⭐`, `<:mythical_egg:1487504167898452039>` |
+| 4 | `<:legendary_egg:1487504166988284095>` |
+| 3 | `<:rare_egg:1487504166124261449>` |
+| 2 | `<:uncommon_egg:1487504165012766740>` |
+| 1 | `<:common_egg:1487504164119380170>`, `🥚` |
+
+Use a teacher-at-recess tone. Render only the intended user or role mention. Check the 2027 greeting and substitute the actual year thereafter.
+
+- Welcome `Welcome to the Playground! {user}!`
+- Streak `{user} is on a streak!`
+- New Year `{role} The year is now {year} AD :fireworks:`
 
 ## 1. Guild boundaries and safe intake (not started)
 
@@ -14,18 +75,18 @@ No dependencies. Capture Attu's command tree, wording, feature settings and repr
 
 - Carry settings through `GuildConfigDocument`, `GuildConfig`, `NovaConfig.load_guild()`, admin validation, reload and cache invalidation. Reject foreign channel and role IDs. Prove a complete path with a guild-specific year lookup and a gated message listener. Retain synchronous `/ping` and ensure a sync failure cannot silently remove Attu commands.
 - Define a shared channel policy before enabling other features. Apply it to live messages, edits, threads and parents, attachments, startup and manual backfills, referenced messages, cached history, CCBoard snapshots and moderation transcripts. Check both source visibility and destination audience. Fail closed when permissions or origin cannot be resolved. Recheck queued work after reload.
-- During phase 1, probe later assumptions offline. Compare generated guild menus with the installed pycord version, test a Wiki transport fixture under `/w/`, and project the first Gregorian year through the current link builder. Record what each needs before widening the implementation.
+- During phase 1, probe later assumptions offline. Compare generated guild menus with the installed pycord version, test a Wiki transport fixture under `/w/`, and verify that disabling year links bypasses the current link builder. Record what each needs before widening the implementation.
 
 **Exit** In two guilds with overlapping users, save, reload and restart with opposite settings. Show the expected command trees, no duplicate globals and rejection of stale callbacks. Feed a unique excluded message through every path above, including a quoted reply from an allowed channel. Assert no new stored copy, attachment fetch, transcript or public output. Existing rows remain unchanged. Confirm a permitted Attu message still works.
 
 ## 2. Community features and appearance (not started)
 
-Depends on 1. Reuse guild-scoped eggs, CCBoard and moderation handlers. Disable Playground legacy Starboard. Configure board channel, weights, threshold, bonus, points label, linked accounts and display names independently. Preserve bot-authored post IDs on edits. Restrict moderation logs and admin-only debug and maintenance actions.
+Depends on 1. Reuse CCBoard and moderation handlers. Hide Playground egg commands and gate callbacks, listeners and jobs. Defer gameplay and cross-server egg migration to the backlog. Disable Playground legacy Starboard. Configure board channel, weights, threshold, bonus, points label, linked accounts and display names independently. Preserve bot-authored post IDs on edits. Restrict moderation logs and admin-only debug and maintenance actions.
 
 - Move welcome, responses, reactions and streak wording into validated message keys. Resolve guild override, selected profile (`attu.toml` or `playground.toml`), then `default.toml`. Package `config/personalities/` in the runtime image despite the current Docker exclusion. Preserve Attu custom emoji, “weap” and “sweaps”. Keep permissions, eras and scoring separate. Support profile listing, preview, comparison, override and single-key reset through nova-admin.
 - Configure one explicit `emoji_guild_id` for the five egg and six progress emojis in startup and manual sync. Compute one avatar color and apply each guild's own role. Gate icon and logo emoji updates separately. Leave Playground's icon and logo emoji untouched.
 
-**Exit** Test the packaged profiles, invalid placeholders and live reset without restart. With the same member in both guilds, verify separate board votes, leaderboards, inventories, hatches, gifts and threads. Show one avatar rotation, two correct role targets, only Attu icon and logo updates and one stable emoji host with features toggled. Prove restricted logs cannot feed a public board.
+**Exit** Test the packaged profiles, invalid placeholders and live reset without restart. With the same member in both guilds, verify separate board votes and leaderboards. Prove Playground cannot collect, hatch, gift or open egg threads while Attu retains its existing game. Test all seven voting reactions independently of the game. Show one avatar rotation, two correct role targets, only Attu icon and logo updates and one stable emoji host with features toggled. Prove restricted logs cannot feed a public board.
 
 ## 3. Wiki isolation and persistent searches (not started)
 
@@ -39,17 +100,17 @@ Use site information for names and links. Check summary, random and search reque
 
 Depends on 1 and 3 for rollover routing. Opening also requires 2. Compute each Gregorian span from consecutive local January 1 midnights in the chosen IANA zone. Store the true boundary even after a delay. Preserve Attu PC/TT formatting, manual controls and Haracalnde reminders. Hide Gregorian time controls and reject advance, pause, dilation and epoch edits through commands, admin patches and bridge operations.
 
-Render AD throughout lookups, statistics, search, markers, links and voice channel names. Test `# <<< Year 2026 AD >>>` and `Current Year: 2026 AD` exactly. Build links from recorded years, avoiding the year-1 loop in `tasks/nova_year.py`. Reconcile partial rollover by guild, year and destination before retrying. Make announcements optional. Validate actual reminder dates and define the delivery time for partial dates.
+Render AD throughout lookups, statistics, search, markers and voice channel names. Test `# <<< Year 2026 AD >>>` and `Current Year: 2026 AD` exactly. Skip Playground year-link jobs, including forced rebuilds. Preserve Attu links. Reconcile partial rollover by guild, year and destination before retrying. Send the annual greeting once with the configured role. Validate actual reminder dates and use local noon by default.
 
-**Exit** With controlled time, cover December 31, delayed startup, restart after the first marker, February 29 in 2000 and 2028, rejection in 2100, day 31 and a zone offset change. Verify one marker per selected channel, correct year record, link count, statistics, voice name, reminders and zero Playground wiki writes. Repeat Attu regressions alongside Playground.
+**Exit** With controlled time, cover December 31, delayed startup, restart after the first marker, February 29 in 2000 and 2028, rejection in 2100, day 31 and noon on both sides of Eastern daylight saving transitions. Verify seven automatic markers, no manual markers or year-link posts, correct year record, announcement, statistics, voice name, reminders and zero Playground wiki writes. Repeat Attu regressions alongside Playground.
 
 ## Decisions and rollout gates
 
 - Retention decision, 2026-12-24. Playground keeps ordinary message records for 30 days and moderation logs for 90 days. Attu keeps both indefinitely. The operator cleared Playground channels. Let existing stored history age out through normal cleanup without a separate purge. Leave database backup rotation unchanged.
-- Proposed enforcement for phase 1. Measure age from original creation or moderation event time. Edits and backfills cannot restart the clock. Bound backfills to the retained window and test both cutoffs, replays and guild isolation with controlled time. Review a dry-run inventory before enabling expiry. Confirm whether Discord log posts are included, which posts the bot may remove and when CCBoard copies expire. Do not remove ordinary Discord messages.
+- Proposed enforcement for phase 1. Measure age from original creation or moderation event time. Edits and backfills cannot restart the clock. Bound backfills to the retained window and test both cutoffs, replays and guild isolation with controlled time. Review a dry-run inventory before enabling expiry. Exempt key CCBoard messages from routine expiry. Test that featured source messages, retained board snapshots and board posts survive the cutoff while unfeatured history expires. Confirm the exact exemption boundary, explicit deletion behavior and whether the 90-day rule covers bot-authored Discord log posts. Do not remove ordinary Discord messages.
 - Before opening, deliver one pasteable block of nova-admin commands. No dedicated import command required. Validate names and permissions, select and verify `jhns-playground`, set restrictions and destinations before enabling features, then read back the effective values. Rehearse a failed guild selection and a failed setting offline. Stop before subsequent writes on failure. Do not assume a multi-command batch is atomic.
-- Choose excluded channels and threads, board audience, restricted log channel and storage notice before intake. Publish the notice before enabling collection.
-- Before opening, choose the time zone, reminder defaults, initial recorded year, marker and announcement targets, voice channel, roles, voting rules and personality. Verify actual Wiki compatibility and the command transition with the operator. No live Discord interaction, Wiki write, publication or deployment without explicit authorization.
+- Verify the exclusions, board audience and restricted log channel before intake. Publish the notice before enabling collection.
+- Before opening, resolve the remaining settings above and confirm the initial recorded year. Verify actual Wiki compatibility and the command transition with the operator. No live Discord interaction, Wiki write, publication or deployment without explicit authorization.
 - For each change, follow [AGENTS.md](../../AGENTS.md) for unit, component, config roundtrip, permission, extension registration, migration rollback, documentation and full offline checks. Record implementation commits, landing and operator evidence separately. After authorization, compare both guild menus and outputs with the baseline in a restricted pilot. Stop on cross-guild effects. Disable Playground intake, jobs and commands, restore prior config and command registrations, and verify Attu plus emoji hosting before retrying.
 
 ## Pre-mortem
