@@ -37,6 +37,7 @@ nav:
   - Architecture: architecture.md
   - Config system: config-system.md
   - Features:
+    - "jhn's Playground (proposal)": features/playground.md
     - Eggs: features/eggs.md
     - Markers: features/markers.md
     - Reminders: features/reminders.md
