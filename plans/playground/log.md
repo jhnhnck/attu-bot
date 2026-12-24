@@ -94,3 +94,7 @@ Published and verified phase 3 at 72acdeb and Wiki e2a7325. All dependencies are
 - Admin yes. Existing routes validate the calendar and reject fixed-time mutations. Cache invalidation and reload covered. No new route or slash command. Documentation yes. Updated README, Wiki specs, architecture, operator batch and notice. Seven changed Wiki links checked. New backlog items not applicable.
 - Lint and format on changes yes. All 32 changed Python files formatted and no new Ruff findings. Repository-wide clean no, 110 existing findings and formatting differences in docs/style/command_usage.md and docs/style/select_usage.md. Scope and diff checks yes.
 - Offline gate yes. Operator verification no. No live command transition, external wiki pilot, Discord access, deployment or opening. Branch publication and landing for phase 4 pending.
+
+## 2026-12-24 phase 4 offline close
+
+Application 98d0e72 references Wiki c680dff. The opening batch is ready for operator review. Keep the plan active until the live checks and landing have evidence. Publish the Wiki before the parent when authorized.

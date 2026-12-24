@@ -106,7 +106,7 @@ Use site information for names and links. Check summary, random and search reque
 
 **Exit** Mock both sites in one process. Alternate lookups, images, random articles and pagination across reload and restart. Assert exact request destinations, no credential or cookie crossover and zero unauthorized mutations, including stale commands and scheduled work. Confirm authorized Attu flows still work. If the target site's search route differs, verify a compatible read adapter before enabling search.
 
-## 4. Gregorian calendar, reminders and opening (in progress)
+## 4. Gregorian calendar, reminders and opening (offline work complete in 98d0e72, opening pending)
 
 Depends on 1 and 3 for rollover routing. Opening also requires 2. Compute each Gregorian span from consecutive local January 1 midnights in the chosen IANA zone. Store the true boundary even after a delay. Preserve Attu PC/TT formatting, manual controls and Haracalnde reminders. Hide Gregorian time controls and reject advance, pause, dilation and epoch edits through commands, admin patches and bridge operations.
 
