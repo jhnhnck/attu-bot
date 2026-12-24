@@ -591,17 +591,9 @@ def test_singleton_is_audit_task():
     assert isinstance(auditor_task, AuditorTask)
 
 
-def test_task_metadata_runs_manual_only():
-    """interval=None and run_immediately=False keep the scheduler from firing run() on a timer."""
-    assert auditor_task.interval is None
-    assert auditor_task.run_immediately is False
-    assert auditor_task.run_once is False
-    assert auditor_task.name == 'CCBoardAuditor'
-
-
-@pytest.mark.asyncio
-async def test_run_is_a_no_op():
-    await auditor_task.run()
+def test_auditor_is_available_without_scheduling_a_loop():
+    assert auditor_task not in ccboard.manifest.tasks
+    assert all(task.name != 'CCBoardAuditor' for task in ccboard.manifest.tasks)
 
 
 # --- reconcile_guild tests ---
@@ -977,22 +969,6 @@ class TestCleanupOrphans:
         result = await task.cleanup_orphans(guild_id)
         assert 'Failed' in result.summary
         assert 'unavailable' in result.summary
-
-
-def test_manifest_tasks_includes_auditor():
-    """ccboard auditor is now registered via FeatureManifest.tasks, not register_bot_tasks."""
-    import nova_core.ccboard as ccboard_mod
-
-    task_names = {t.name for t in ccboard_mod.manifest.tasks}
-    assert 'CCBoardAuditor' in task_names
-
-
-def test_manifest_tasks_has_exactly_one_auditor():
-    """manifest.tasks must declare the auditor exactly once."""
-    import nova_core.ccboard as ccboard_mod
-
-    auditor_count = sum(1 for t in ccboard_mod.manifest.tasks if t.name == 'CCBoardAuditor')
-    assert auditor_count == 1
 
 
 async def test_recount_rejects_another_guild(make_guild_ccboard, entry_doc, monkeypatch):

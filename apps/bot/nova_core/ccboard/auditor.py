@@ -24,7 +24,6 @@ from nova_core.ccboard.documents import ReactionDocument
 from nova_core.client import intake
 from nova_core.client.core import config
 from nova_core.config import GuildCCBoard, GuildConfig, UnauthorizedGuild
-from nova_core.tasks.base import BaseTask
 
 
 logger = structlog.stdlib.get_logger(__name__)
@@ -472,28 +471,8 @@ async def _apply_diff(
         await _safe_remove_reaction(entry.channel_id, entry.message_id, live.user_id, live.emoji_str)
 
 
-# --- task ---
-
-
-class AuditorTask(BaseTask):
-    """auditor for ccboard drift between live discord state and the database.
-
-    registered in the scheduler with `interval=None` so it never fires on a
-    timer; every pass is invoked from a slash command.
-    """
-
-    name: str = 'CCBoardAuditor'
-    interval: timedelta | None = None
-    run_immediately: bool = False
-
-    async def on_start(self) -> None:
-        await config.wait_for_ready()
-
-    async def run(self) -> None:
-        # interval is None and run_immediately is False; the scheduler should not
-        # call run() at all today. log and return so a misconfiguration is
-        # visible rather than silent.
-        logger.debug('ccboard auditor: run() called with no schedule; this is a stub')
+class AuditorTask:
+    """run on-demand CCBoard checks for commands and maintenance jobs."""
 
     async def reconcile_entry(self, guild_id: int, message_id: int, *, dry_run: bool = True) -> PassResult:  # noqa: PLR0911 - branchy validation chain returns early on each missing precondition
         """diff one entry's reactions against live discord; optionally apply.
@@ -775,8 +754,4 @@ class AuditorTask(BaseTask):
         )
 
 
-# singleton instance for registration
 auditor_task = AuditorTask()
-
-
-logger.info('registered: ccboard auditor')

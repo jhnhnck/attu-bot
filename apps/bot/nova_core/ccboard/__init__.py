@@ -177,16 +177,12 @@ async def _on_raw_reaction_clear_emoji(payload) -> None:
     )
 
 
-# import task singletons after all module-level state is defined so that auditor.py and
-# manager.py can safely do `from nova_core import ccboard` at their module top level and
-# receive a partial-but-usable module (all utilities are already defined above).
-from nova_core.ccboard.auditor import auditor_task  # noqa: E402 - after module state; auditor imports ccboard at top level
 from nova_core.ccboard.manager import manager_task  # noqa: E402 - after module state; manager imports ccboard at top level
 
 
 manifest = FeatureManifest(
     name='ccboard',
-    tasks=[manager_task, auditor_task],
+    tasks=[manager_task],
     event_handlers={
         'on_raw_reaction_add': _on_raw_reaction_add,
         'on_raw_reaction_remove': _on_raw_reaction_remove,
