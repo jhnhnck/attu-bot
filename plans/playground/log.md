@@ -61,3 +61,7 @@ Integrated local trunk through `562010b` in `b0db8ff` and the matching Wiki thro
 - Config and admin yes. Guild document save, reload, restart, single-key removal and validation passed. Admin and CLI tests cover profile inspection, mutation, invalidation and reload. New admin routes and schema conversion not applicable. Egg gameplay and migration remain separate open backlog items.
 - Documentation yes, Wiki `c33b3a4` and README. Packaged path checks yes. Both Dockerfile copy layouts loaded all three profiles from temporary trees after checking the ignore rules. Image build no. Automatic approval review rejected the scratch build over shared Docker state.
 - Lint and format on changes yes. All 39 touched Python files formatted and no new Ruff diagnostics compared with the merge baseline. Repository clean no, 111 existing findings and two style guide formatting differences. Diff and scope checks yes. Discord, operator review, activation, push, deployment and trunk landing no.
+
+## 2026-12-24 phase 2 close
+
+Local implementation yes, `cd58e04` with Wiki `c33b3a4`. Landing and operator evidence no. Keep the board fixture disabled until the operator batch and verify the actual emoji host, channel audience, guild permissions and guild menus before opening. Publish the Wiki branch first when authorized. Phase 3 has not started.
