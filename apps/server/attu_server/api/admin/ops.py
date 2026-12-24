@@ -36,7 +36,7 @@ class MaintenanceBody(BaseModel):
     resume: StrictBool = False
 
 
-class CcboardConvertBody(MaintenanceBody):
+class PreviewMaintenanceBody(MaintenanceBody):
     dry_run: StrictBool = True
 
 
@@ -157,7 +157,7 @@ async def ops_ccboard_purge(
 @router.post('/ops/{slug}/ccboard/convert')
 async def ops_ccboard_convert(
     slug: str,
-    body: CcboardConvertBody,
+    body: PreviewMaintenanceBody,
     config: Annotated[ServerConfig, Depends(get_config)],
     bridge: Annotated[BridgeClient, Depends(get_bridge)],
 ) -> Any:
@@ -197,16 +197,12 @@ async def ops_ccboard_status(
 @router.post('/ops/{slug}/ccboard/recover')
 async def ops_ccboard_recover(
     slug: str,
-    body: CcboardDryRunBody,
+    body: PreviewMaintenanceBody,
     config: Annotated[ServerConfig, Depends(get_config)],
     bridge: Annotated[BridgeClient, Depends(get_bridge)],
 ) -> Any:
     guild_id = await _resolve_guild(slug, config, bridge)
-    return await bridge.post_op(
-        '/bridge/ops/ccboard/recover',
-        {'guild_id': str(guild_id), 'dry_run': body.dry_run},
-        timeout=_LONG_TIMEOUT,
-    )
+    return await _maintenance(bridge, guild_id, 'recover', body)
 
 
 @router.post('/ops/{slug}/ccboard/cleanup')

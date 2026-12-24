@@ -182,7 +182,7 @@ async def test_conversion_requires_paused_boards_and_matching_settings(make_guil
         await convert_guild(cfg.id, dry_run=False)
 
 
-@pytest.mark.parametrize('operation', ['convert', 'regen-linked', 'status'])
+@pytest.mark.parametrize('operation', ['convert', 'regen-linked', 'recover', 'status'])
 def test_signed_maintenance(client, bridge_config, operation):
     from nova_core.ccboard import maintenance
 
@@ -195,8 +195,22 @@ def test_signed_maintenance(client, bridge_config, operation):
         if operation == 'status':
             status.assert_awaited_once_with(111)
             start.assert_not_awaited()
+        elif operation == 'recover':
+            start.assert_awaited_once_with(111, 'recover', resume=True, dry_run=False)
         else:
             start.assert_awaited_once_with(111, 'convert' if operation == 'convert' else 'linked', resume=True)
+
+
+def test_signed_recovery_defaults_to_preview(client, bridge_config):
+    from nova_core.ccboard import maintenance
+
+    path = '/bridge/ops/ccboard/recover'
+    body = b'{"guild_id":"111"}'
+    signature = _sign(bridge_config.secret, 'POST', path, body, int(time.time()))
+    with patch.object(maintenance, 'start', return_value={'state': 'running'}) as start:
+        response = client.post(path, content=body, headers={'x-bridge-signature': signature, 'content-type': 'application/json'})
+        assert response.json() == {'state': 'running'}
+        start.assert_awaited_once_with(111, 'recover', resume=False, dry_run=True)
 
 
 def test_stale_checkpoint_and_private_status():

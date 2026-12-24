@@ -959,3 +959,64 @@ async def test_override_blocked_before_writes(convert_repos, case):
             await migration.convert_guild(test_guild, dry_run=dry_run)
     assert not await convert_repos['entry'].has_guild_data(test_guild)
     assert not await convert_repos['reaction'].has_guild_data(test_guild)
+
+
+@pytest.mark.parametrize('dry_run', [True, False])
+async def test_recovery_resumes_within_channel(convert_repos, monkeypatch, dry_run):
+    """use pycord history and a durable checkpoint with only Discord transport stubbed."""
+    import asyncio
+    from datetime import UTC, datetime, timedelta
+    from unittest.mock import AsyncMock, MagicMock
+
+    import discord
+
+    from nova_core.ccboard import maintenance, migration
+    from nova_core.ccboard.documents import BoardEntryDocument
+    from nova_core.tasks import scheduler
+
+    cfg = convert_repos['cfg']
+    cfg.starboard.enabled = False
+    await convert_repos['entry'].upsert(BoardEntryDocument(message_id=msg_id, guild_id=test_guild, channel_id=msg_channel, author_id=author_a, snapshot=_message(msg_id)))
+    first = discord.utils.time_snowflake(datetime.now(UTC) - timedelta(days=1))
+    page = [{'id': str(first + i)} for i in reversed(range(100))]
+    future = discord.utils.time_snowflake(datetime.now(UTC) + timedelta(days=1))
+    last = [{'id': str(future)}, {'id': str(first + 100)}]
+    await convert_repos['msg'].upsert(_message(first + 100))
+
+    class Channel(discord.abc.Messageable):
+        id = msg_channel
+        guild = cfg
+        _state = MagicMock()
+
+        async def _get_channel(self):
+            return self
+
+    channel = Channel()
+    http = channel._state.http
+    http.logs_from = AsyncMock(side_effect=[page, TimeoutError, last])
+    channel._state.create_message.side_effect = lambda channel, data: MagicMock(id=int(data['id']), reactions=[MagicMock(emoji='⭐')] if data in last else [])
+    channel.fetch_message = AsyncMock(return_value=MagicMock(reactions=[]))
+    monkeypatch.setattr(maintenance.bot, 'get_channel', lambda _: channel)
+    with pytest.raises(TimeoutError):
+        await maintenance.start(test_guild, 'recover', resume=False, dry_run=dry_run, background=False)
+    status = await maintenance.status(test_guild)
+    assert status['state'] == 'interrupted'
+    assert status['completed'] == 0
+    assert status['stats']['messages'] == 100
+    assert 'recovery' not in status
+    with pytest.raises(migration.ConversionBlockedError, match='confirmation mode'):
+        await maintenance.start(test_guild, 'recover', resume=True, dry_run=not dry_run)
+    with pytest.raises(migration.ConversionBlockedError, match='partial work'):
+        await maintenance.start(test_guild, 'linked', resume=False)
+    progress = await maintenance.start(test_guild, 'recover', resume=True, dry_run=dry_run)
+    assert progress['state'] == 'running'
+    assert progress['dry_run'] is dry_run
+    await asyncio.gather(*scheduler._jobs)
+    status = await maintenance.status(test_guild)
+    assert status['state'] == 'complete'
+    assert status['completed'] == status['total'] == 1
+    assert status['stats']['messages'] == 101
+    assert status['stats']['untracked'] == status['stats']['scanned'] == 1
+    assert status['stats']['would_create' if dry_run else 'created'] == 1
+    assert [call.kwargs['after'] for call in http.logs_from.await_args_list[1:]] == [first + 99, first + 99]
+    assert (await convert_repos['entry'].get(first + 100) is None) is dry_run

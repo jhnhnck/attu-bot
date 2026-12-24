@@ -159,18 +159,13 @@ class MaintenanceRequest(BaseModel):
     resume: StrictBool = False
 
 
-class CcboardConvertRequest(MaintenanceRequest):
+class PreviewMaintenanceRequest(MaintenanceRequest):
     dry_run: StrictBool = True
 
 
 class CcboardPurgeRequest(BaseModel):
     guild_id: int
     message_id: int
-
-
-class CcboardRecoverRequest(BaseModel):
-    guild_id: int
-    dry_run: bool = True
 
 
 class CcboardCleanupRequest(BaseModel):
@@ -267,7 +262,7 @@ async def ops_ccboard_purge(req: CcboardPurgeRequest) -> dict[str, Any]:
     return {'purged': True, 'message_id': entry.message_id, 'deleted_post': deleted_post}
 
 
-async def _maintenance(req: MaintenanceRequest, operation: Literal['convert', 'linked', 'status']) -> dict[str, Any]:
+async def _maintenance(req: MaintenanceRequest, operation: Literal['convert', 'linked', 'recover', 'status']) -> dict[str, Any]:
     from nova_core.ccboard import maintenance
     from nova_core.ccboard.migration import ConversionBlockedError, convert_guild
     from nova_core.config import UnauthorizedGuild
@@ -278,7 +273,9 @@ async def _maintenance(req: MaintenanceRequest, operation: Literal['convert', 'l
     try:
         if operation == 'status':
             return await maintenance.status(guild_id)
-        if isinstance(req, CcboardConvertRequest) and req.dry_run:
+        if operation == 'recover' and isinstance(req, PreviewMaintenanceRequest):
+            return await maintenance.start(guild_id, operation, resume=req.resume, dry_run=req.dry_run)
+        if isinstance(req, PreviewMaintenanceRequest) and req.dry_run:
             if req.resume:
                 return {'blocked': 'resume requires confirmation'}
             return {'dry_run': True, 'stats': await convert_guild(guild_id)}
@@ -291,7 +288,7 @@ async def _maintenance(req: MaintenanceRequest, operation: Literal['convert', 'l
 
 
 @signed.post('/ops/ccboard/convert')
-async def ops_ccboard_convert(req: CcboardConvertRequest) -> dict[str, Any]:
+async def ops_ccboard_convert(req: PreviewMaintenanceRequest) -> dict[str, Any]:
     return await _maintenance(req, 'convert')
 
 
@@ -306,11 +303,8 @@ async def ops_ccboard_status(req: MaintenanceRequest) -> dict[str, Any]:
 
 
 @signed.post('/ops/ccboard/recover')
-async def ops_ccboard_recover(req: CcboardRecoverRequest) -> dict[str, Any]:
-    from nova_core.ccboard.auditor import auditor_task
-
-    result = await auditor_task.discover_guild(req.guild_id, dry_run=req.dry_run)
-    return {'summary': result.summary, 'mutated': result.mutated, 'dry_run': result.dry_run, 'details': result.details}
+async def ops_ccboard_recover(req: PreviewMaintenanceRequest) -> dict[str, Any]:
+    return await _maintenance(req, 'recover')
 
 
 @signed.post('/ops/ccboard/cleanup')

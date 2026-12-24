@@ -4,9 +4,9 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import discord
+import pytest
 
-from nova_core.commands.cc_stars import _cc_top_messages_embed
-from nova_core.commands.stars import _build_recheck_response, _leaderboard_embed, _resolve_recheck_target, _show_random_message
+from nova_core.commands.stars import _build_recheck_response, _cc_recheck_response, _cc_top_messages_embed, _leaderboard_embed, _resolve_recheck_target, _show_random_message
 from nova_core.database.models import MessageAuthor, MessageContent, MessageDocument, StarredMessageDocument
 from tests.conftest import test_guild
 
@@ -215,7 +215,7 @@ class TestShowRandomMessage:
             patch('nova_core.starboard.handlers.build_content', return_value='⭐ **2** | https://discord.com/channels/1/2/3'),
             patch('nova_core.starboard.handlers.dominant_color', return_value=0x5865F2),
         ):
-            await _show_random_message(ctx, min_total=2)
+            await _show_random_message(ctx)
 
         assert len(ctx._responses) == 1
         assert 'content' in ctx._responses[0]['kwargs']
@@ -227,7 +227,7 @@ class TestShowRandomMessage:
         mock_sb_repo.get_random = AsyncMock(return_value=None)
 
         with patch('nova_core.commands.stars._get_sb_repo', return_value=mock_sb_repo):
-            await _show_random_message(ctx, min_total=2)
+            await _show_random_message(ctx)
 
         assert len(ctx._responses) == 1
         assert 'no messages found' in ctx._responses[0]['args'][0]
@@ -240,8 +240,9 @@ class TestShowRandomMessage:
         mock_sb_repo.get_random = AsyncMock(return_value=None)
 
         with patch('nova_core.commands.stars._get_sb_repo', return_value=mock_sb_repo):
-            await _show_random_message(ctx, min_total=1, max_total=1)
+            await _show_random_message(ctx, lost=True)
 
+        mock_sb_repo.get_random.assert_awaited_once_with(test_guild, min_total=1, max_total=1)
         assert 'exactly 1 star' in ctx._responses[0]['args'][0]
 
     async def test_repo_not_initialized(self, mock_ctx_factory, guild):
@@ -249,7 +250,7 @@ class TestShowRandomMessage:
         ctx = mock_ctx_factory(guild_id=test_guild)
 
         with patch('nova_core.commands.stars._get_sb_repo', side_effect=RuntimeError('no repo')):
-            await _show_random_message(ctx, min_total=2)
+            await _show_random_message(ctx)
 
         assert "isn't ready yet" in ctx._responses[0]['args'][0]
         assert ctx._responses[0]['kwargs'].get('ephemeral') is True
@@ -264,7 +265,7 @@ class TestShowRandomMessage:
             patch('nova_core.commands.stars._get_sb_repo', return_value=mock_sb_repo),
             patch('nova_core.commands.stars.config.guild', side_effect=Exception('not found')),
         ):
-            await _show_random_message(ctx, min_total=2)
+            await _show_random_message(ctx)
 
         assert "couldn't load this server's config" in ctx._responses[0]['args'][0]
         assert ctx._responses[0]['kwargs'].get('ephemeral') is True
@@ -283,7 +284,7 @@ class TestShowRandomMessage:
             patch('nova_core.commands.stars._get_sb_repo', return_value=mock_sb_repo),
             patch('nova_core.commands.stars._get_msg_repo', return_value=mock_msg_repo),
         ):
-            await _show_random_message(ctx, min_total=2)
+            await _show_random_message(ctx)
 
         assert "don't have a record of that message" in ctx._responses[0]['args'][0]
         assert ctx._responses[0]['kwargs'].get('ephemeral') is True
@@ -293,8 +294,8 @@ class TestShowRandomMessage:
 
 
 class TestStarsLost:
-    async def test_lost_calls_show_random_with_max_total_1(self, mock_ctx_factory):
-        """stars lost passes min_total=1, max_total=1 to _show_random_message."""
+    async def test_lost_requests_unposted_messages(self, mock_ctx_factory):
+        """stars lost requests the unposted pool."""
         ctx = mock_ctx_factory(guild_id=test_guild)
 
         with patch('nova_core.commands.stars._show_random_message', new_callable=AsyncMock) as mock_show:
@@ -302,7 +303,7 @@ class TestStarsLost:
 
             await stars_lost(ctx)
 
-        mock_show.assert_called_once_with(ctx, min_total=1, max_total=1)
+        mock_show.assert_called_once_with(ctx, lost=True)
 
 
 # --- _leaderboard_embed ---
@@ -482,7 +483,7 @@ class TestShowRandomMessageCCBoardRouting:
         ctx = mock_ctx_factory(guild_id=test_guild)
 
         with patch('nova_core.commands.stars._show_ccboard_random', new_callable=AsyncMock) as mock_cc, patch('nova_core.commands.stars._get_sb_repo') as mock_sb:
-            await _show_random_message(ctx, min_total=2)
+            await _show_random_message(ctx)
 
         mock_cc.assert_called_once()
         mock_sb.assert_not_called()
@@ -495,7 +496,7 @@ class TestShowRandomMessageCCBoardRouting:
         mock_sb_repo.get_random = AsyncMock(return_value=None)
 
         with patch('nova_core.commands.stars._get_sb_repo', return_value=mock_sb_repo), patch('nova_core.commands.stars._show_ccboard_random', new_callable=AsyncMock) as mock_cc:
-            await _show_random_message(ctx, min_total=2)
+            await _show_random_message(ctx)
 
         mock_cc.assert_not_called()
         mock_sb_repo.get_random.assert_called_once()
@@ -512,7 +513,7 @@ class TestShowRandomMessageCCBoardRouting:
         mock_entry_repo.get_random = AsyncMock(return_value=None)
 
         with patch('nova_core.commands.stars._get_entry_repo', return_value=mock_entry_repo):
-            await _show_random_message(ctx, min_total=2)
+            await _show_random_message(ctx)
 
         assert 'no messages found' in ctx._responses[0]['args'][0]
         assert ctx._responses[0]['kwargs'].get('ephemeral') is True
@@ -527,7 +528,7 @@ class TestShowRandomMessageCCBoardRouting:
         ctx = mock_ctx_factory(guild_id=test_guild)
 
         with patch('nova_core.commands.stars._get_entry_repo', side_effect=RuntimeError('not initialized')):
-            await _show_random_message(ctx, min_total=2)
+            await _show_random_message(ctx)
 
         assert "ccboard isn't ready yet" in ctx._responses[0]['args'][0]
         assert ctx._responses[0]['kwargs'].get('ephemeral') is True
@@ -623,11 +624,11 @@ class TestLeaderboardCCBoardRouting:
         make_guild(guild_id=test_guild)
         ctx = mock_ctx_factory(guild_id=test_guild)
 
-        from nova_core.commands.cc_stars import cc_top_messages
+        from nova_core.commands.stars import stars_top_messages
 
-        await cc_top_messages(ctx)
+        await stars_top_messages(ctx)
 
-        assert 'coming soon' in ctx._responses[0]['args'][0]
+        assert 'ccboard is disabled' in ctx._responses[0]['args'][0]
         assert ctx._responses[0]['kwargs'].get('ephemeral') is True
 
     async def test_top_messages_calls_entry_repo_when_enabled(self, mock_ctx_factory, make_guild):
@@ -641,15 +642,28 @@ class TestLeaderboardCCBoardRouting:
         mock_entry_repo = AsyncMock()
         mock_entry_repo.leaderboard_top_messages = AsyncMock(return_value=[])
 
-        with patch('nova_core.commands.cc_stars._get_entry_repo', return_value=mock_entry_repo):
-            from nova_core.commands.cc_stars import cc_top_messages
+        with patch('nova_core.commands.stars._get_entry_repo', return_value=mock_entry_repo):
+            from nova_core.commands.stars import stars_top_messages
 
-            await cc_top_messages(ctx)
+            await stars_top_messages(ctx)
 
         mock_entry_repo.leaderboard_top_messages.assert_called_once()
 
 
 # --- ccboard routing for stars_recheck ---
+
+
+@pytest.mark.parametrize(
+    ('details', 'expected'),
+    [
+        ({'match': 1}, '1 vote matches. no changes needed'),
+        ({'add': 2, 'replace': 1, 'remove': 1, 'recount': 3}, 'recheck complete - added 2 votes, updated 1 vote, removed 1 vote, rescored 3 votes'),
+        ({'strip_invalid': 1, 'strip_extras': 1}, 'recheck complete - ignored 2 invalid or extra reactions'),
+        ({'partial': True, 'match': 1}, "partial recheck - I couldn't check every reaction, so I kept any missing votes"),
+    ],
+)
+def test_cc_recheck_response(details, expected):
+    assert _cc_recheck_response(details) == expected
 
 
 class TestRecheckCCBoardRouting:
@@ -662,8 +676,7 @@ class TestRecheckCCBoardRouting:
         gc.ccboard = GuildCCBoard(enabled=True, channel_id=sb_channel, emojis={'⭐': 1}, threshold=2, points_label='stars')
 
         ctx = mock_ctx_factory(guild_id=test_guild)
-        mock_result = MagicMock()
-        mock_result.summary = 'msg=5001 add=0 replace=0 remove=0 recount=0 match=2 strip_invalid=0 strip_extras=0 APPLIED'
+        mock_result = MagicMock(user_error=None, details={'match': 3}, summary='msg=5001 match=3 unchanged')
 
         link = f'https://discord.com/channels/{test_guild}/{msg_channel}/5001'
 
@@ -673,7 +686,7 @@ class TestRecheckCCBoardRouting:
             await stars_recheck(ctx, link)
 
         mock_reconcile.assert_called_once_with(test_guild, 5001, dry_run=False)
-        assert ctx._responses[0]['args'][0] == mock_result.summary
+        assert ctx._responses[0]['args'][0] == 'all 3 votes match. no changes needed'
 
     async def test_recheck_routes_to_legacy_when_ccboard_disabled(self, mock_ctx_factory, public_channels, make_guild):
         """when ccboard.enabled=False, legacy _get_sb_repo path is taken."""

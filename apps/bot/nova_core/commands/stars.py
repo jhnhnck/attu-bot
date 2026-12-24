@@ -10,7 +10,7 @@ from discord import ApplicationCommand, ApplicationContext, Bot, SlashCommandGro
 from nova_core.client import intake
 from nova_core.client.core import config
 from nova_core.client.embeds import ui_emoji
-from nova_core.client.util import theme_color
+from nova_core.client.util import format_message_link, theme_color
 
 
 logger = structlog.stdlib.get_logger(__name__)
@@ -49,7 +49,7 @@ def _get_cc_reaction_repo():
     return _reaction_repo
 
 
-async def _show_ccboard_random(ctx: ApplicationContext, guild_id: int, guild_config, *, min_positive: int, max_positive: int | None = None) -> None:
+async def _show_ccboard_random(ctx: ApplicationContext, guild_id: int, guild_config, *, lost: bool) -> None:
     """ccboard path for /stars random and /stars lost - per-guild config gate."""
     from nova_core.ccboard.delivery import deliver, has_video
 
@@ -60,13 +60,10 @@ async def _show_ccboard_random(ctx: ApplicationContext, guild_id: int, guild_con
         return
 
     cc_cfg = guild_config.ccboard
-    # random: only entries with a board post; lost: below threshold so board post absent
-    require_board_post = max_positive is None
-    entry = await entry_repo.get_random(guild_id, min_positive=min_positive, max_positive=max_positive, require_board_post=require_board_post)
-
+    entry = await entry_repo.get_random(guild_id, posted=not lost)
     if entry is None or not intake.allows_entry(guild_id, entry):
-        label = 'exactly 1 star' if max_positive == 1 else f'{min_positive}+ stars'
-        await ctx.respond(f'no messages found with {label} {ui_emoji("rockball_player")}', ephemeral=True)
+        label = 'without a board post' if lost else 'on the board'
+        await ctx.respond(f'no messages found {label} {ui_emoji("rockball_player")}', ephemeral=True)
         return
 
     if has_video(entry):
@@ -84,8 +81,8 @@ async def _show_ccboard_random(ctx: ApplicationContext, guild_id: int, guild_con
         logger.warning(f'ccboard: could not store /stars display_message_id: {err}')
 
 
-async def _show_random_message(ctx: ApplicationContext, min_total: int, max_total: int | None = None) -> None:
-    """fetch and display a random starred message matching the reaction count range."""
+async def _show_random_message(ctx: ApplicationContext, *, lost: bool = False) -> None:
+    """select by board link for CCBoard or reaction count for legacy Starboard."""
     guild_id = ctx.guild.id
 
     try:
@@ -95,7 +92,7 @@ async def _show_random_message(ctx: ApplicationContext, min_total: int, max_tota
         return
 
     if guild_config.ccboard.enabled:
-        await _show_ccboard_random(ctx, guild_id, guild_config, min_positive=min_total, max_positive=max_total)
+        await _show_ccboard_random(ctx, guild_id, guild_config, lost=lost)
         return
 
     # legacy path
@@ -105,10 +102,10 @@ async def _show_random_message(ctx: ApplicationContext, min_total: int, max_tota
         await ctx.respond("the starboard isn't ready yet", ephemeral=True)
         return
 
-    doc = await sb_repo.get_random(guild_id, min_total=min_total, max_total=max_total)
+    doc = await sb_repo.get_random(guild_id, min_total=1 if lost else 2, max_total=1 if lost else None)
 
     if doc is None:
-        label = 'exactly 1 star' if max_total == 1 else f'{min_total}+ stars'
+        label = 'exactly 1 star' if lost else '2+ stars'
         await ctx.respond(f'no messages found with {label} {ui_emoji("rockball_player")}', ephemeral=True)
         return
 
@@ -144,14 +141,14 @@ async def _show_random_message(ctx: ApplicationContext, min_total: int, max_tota
         logger.warning(f'starboard: could not store random response message - {err}')
 
 
-@stars_group.command(name='random', description='show a random message with 2 or more stars')
+@stars_group.command(name='random', description='show a random message posted to the board')
 async def stars_random(ctx: ApplicationContext):
-    await _show_random_message(ctx, min_total=2)
+    await _show_random_message(ctx)
 
 
-@stars_group.command(name='lost', description='show a random message with exactly 1 star')
+@stars_group.command(name='lost', description='show a random tracked message without a board post')
 async def stars_lost(ctx: ApplicationContext):
-    await _show_random_message(ctx, min_total=1, max_total=1)
+    await _show_random_message(ctx, lost=True)
 
 
 async def _load_original(guild_id: int, channel_id: int, message_id: int) -> discord.Message | None:
@@ -252,7 +249,28 @@ def _build_recheck_response(doc_before, doc_after, sb, guild_id: int, message_id
     return f'recheck complete - {status} - {count_str}'
 
 
-@stars_group.command(name='recheck', description='rebuild the starboard post for a message')
+def _cc_recheck_response(details: dict) -> str:
+    """summarize the vote check without exposing the admin report."""
+    changes = []
+    for key, verb in (('add', 'added'), ('replace', 'updated'), ('remove', 'removed'), ('recount', 'rescored')):
+        if count := details.get(key):
+            changes.append(f'{verb} {count} vote{"s" if count != 1 else ""}')
+    ignored = details.get('strip_invalid', 0) + details.get('strip_extras', 0)
+    if ignored:
+        changes.append(f'ignored {ignored} invalid or extra reaction{"s" if ignored != 1 else ""}')
+    if details.get('partial'):
+        changes.append("I couldn't check every reaction, so I kept any missing votes")
+        return 'partial recheck - ' + '. '.join(changes)
+    if changes:
+        return 'recheck complete - ' + ', '.join(changes)
+    count = details['match']
+    if not count:
+        return 'no votes found. no changes needed'
+    label = '1 vote matches' if count == 1 else f'all {count} votes match'
+    return f'{label}. no changes needed'
+
+
+@stars_group.command(name='recheck', description='check a message against its current reactions and update its votes')
 @discord.commands.option(name='message_link', required=True, description='the message to recheck (full discord link)')
 async def stars_recheck(ctx: ApplicationContext, message_link: str):  # noqa: PLR0911 - branchy validation chain with one early-return per precondition failure
     from nova_core.starboard.handlers import backfill_message_reactions, parse_jump_url
@@ -283,7 +301,10 @@ async def stars_recheck(ctx: ApplicationContext, message_link: str):  # noqa: PL
 
         await ctx.defer()
         result = await auditor_task.reconcile_entry(ctx.guild.id, message_id, dry_run=False)
-        await ctx.respond(result.summary)
+        if result.user_error:
+            await ctx.respond(result.user_error, ephemeral=True)
+            return
+        await ctx.respond(_cc_recheck_response(result.details))
         return
 
     if not guild_config.starboard.enabled:
@@ -434,6 +455,45 @@ async def stars_most_given(ctx: ApplicationContext):
         return
     rows = await sb_repo.leaderboard_most_given(guild_id, limit=_PAGE_SIZE)
     await _leaderboard_embed(ctx, rows, 'total_given', 'stars given', 'Most Stars Given')
+
+
+async def _cc_top_messages_embed(ctx: ApplicationContext, entries: list, guild_id: int, title: str, *, points_label: str = 'stars') -> None:
+    """build and send a numbered top-messages embed from BoardEntryDocument list."""
+    if not entries:
+        await ctx.respond(f'no data yet for {title.lower()} {ui_emoji("rockball_player")}', ephemeral=True)
+        return
+
+    lines = []
+    for i, entry in enumerate(entries[:_PAGE_SIZE], start=1):
+        jump_url = format_message_link(guild_id, entry.channel_id, entry.message_id)
+        lines.append(f'**{i}.** {jump_url} - **{entry.net_points}** {points_label}')
+
+    embed = discord.Embed(title=title, description='\n'.join(lines), color=theme_color())
+    await ctx.respond(embed=embed)
+
+
+@leaderboard_group.command(name='top-messages', description='show the top 10 messages by net points')
+async def stars_top_messages(ctx: ApplicationContext):
+    guild_id = ctx.guild.id
+    try:
+        guild_config = config.guild(guild_id)
+    except Exception:
+        await ctx.respond("I couldn't load this server's config", ephemeral=True)
+        return
+
+    if not guild_config.ccboard.enabled:
+        await ctx.respond('ccboard is disabled on this server', ephemeral=True)
+        return
+
+    try:
+        entry_repo = _get_entry_repo()
+    except RuntimeError:
+        await ctx.respond("the ccboard isn't ready yet", ephemeral=True)
+        return
+
+    entries = await entry_repo.leaderboard_top_messages(guild_id, limit=_PAGE_SIZE)
+    entries = [entry for entry in entries if intake.public_source(guild_id, entry.channel_id)]
+    await _cc_top_messages_embed(ctx, entries, guild_id, 'Top Messages', points_label=guild_config.ccboard.points_label)
 
 
 # --- extension def ---

@@ -1,33 +1,4 @@
 {
-  "cc": {
-    "description": "ccboard browsing and leaderboards (phase 2 stub)",
-    "name": "cc",
-    "nsfw": false,
-    "options": [
-      {
-        "description": "ccboard browsing and leaderboards (phase 2 stub)",
-        "name": "stars",
-        "nsfw": false,
-        "options": [
-          {
-            "description": "Walking-skeleton stub; replaced by real /cc stars commands in phase 2.6+",
-            "name": "test",
-            "nsfw": false,
-            "options": [],
-            "type": 1
-          },
-          {
-            "description": "top messages by stars",
-            "name": "top-messages",
-            "nsfw": false,
-            "options": [],
-            "type": 1
-          }
-        ],
-        "type": 2
-      }
-    ]
-  },
   "color": {
     "description": "show the current theme color",
     "name": "color",
@@ -447,26 +418,33 @@
             "nsfw": false,
             "options": [],
             "type": 1
+          },
+          {
+            "description": "show the top 10 messages by net points",
+            "name": "top-messages",
+            "nsfw": false,
+            "options": [],
+            "type": 1
           }
         ],
         "type": 2
       },
       {
-        "description": "show a random message with 2 or more stars",
+        "description": "show a random message posted to the board",
         "name": "random",
         "nsfw": false,
         "options": [],
         "type": 1
       },
       {
-        "description": "show a random message with exactly 1 star",
+        "description": "show a random tracked message without a board post",
         "name": "lost",
         "nsfw": false,
         "options": [],
         "type": 1
       },
       {
-        "description": "rebuild the starboard post for a message",
+        "description": "check a message against its current reactions and update its votes",
         "name": "recheck",
         "nsfw": false,
         "options": [

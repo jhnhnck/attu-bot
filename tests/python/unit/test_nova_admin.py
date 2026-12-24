@@ -380,7 +380,7 @@ def test_ccboard_explicit_confirmation(operation, args, dry_run):
     client.request.assert_not_called()
     shell.do_ccboard(operation + args)
     assert client.request.call_args.args == ('POST', f'http://localhost:8000/api/admin/ops/example/ccboard/{operation}')
-    assert client.request.call_args.kwargs['json'] == ({'dry_run': dry_run, 'resume': False} if operation == 'convert' else {'dry_run': dry_run})
+    assert client.request.call_args.kwargs['json'] == {'dry_run': dry_run, 'resume': False}
 
 
 @pytest.mark.parametrize(('command', 'operation'), [('convert --confirm --resume', 'convert'), ('regen --linked-only --resume', 'regen-linked'), ('status', 'status')])
@@ -563,3 +563,17 @@ def test_retention_inventory_requires_selection(capsys):
     shell.onecmd('guild retention')
     assert json.loads(capsys.readouterr().out) == report
     assert client.request.call_args.args[1].endswith('/api/admin/ops/test-guild/retention')
+
+
+@pytest.mark.parametrize(('flags', 'preview'), [('--resume', True), ('--confirm --resume', False)])
+def test_recovery_status_and_resume(flags, preview, capsys):
+    session = _session()
+    session.current_guild = {'slug': 'example'}
+    client = MagicMock()
+    client.request.return_value = _resp({'operation': 'recover', 'state': 'running', 'dry_run': preview, 'completed': 1, 'total': 5, 'stats': {'scanned': 257}})
+    shell = AdminCmd(session, client)
+    shell.do_ccboard(f'recover {flags}')
+    assert client.request.call_args.kwargs['json'] == {'resume': True, 'dry_run': preview}
+    shell.do_ccboard('status')
+    mode = 'preview' if preview else 'apply'
+    assert capsys.readouterr().out.splitlines() == [f'recover {mode} running - 1/5 channels', 'scanned = 257'] * 2

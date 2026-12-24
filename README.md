@@ -56,14 +56,13 @@ For edits, switch to `trunk` inside `docs/` and pull with `--ff-only` before mak
   - **/eggs leaderboard collected**: top collectors by most complete set
 
 - **/stars**: starboard browsing and leaderboards
-  - **/stars random**: shows a random message with 2 or more stars
-  - **/stars lost**: shows a random message with exactly 1 star
-  - **/stars recheck \<message_link\>**: force-updates the starboard post for a specific message
+  - **/stars random**: shows a random message with a CCBoard post (legacy Starboard uses 2 or more stars)
+  - **/stars lost**: shows a random tracked message without a CCBoard post (legacy Starboard uses exactly 1 star)
+  - **/stars recheck \<message_link\>**: checks the original reactions and reports vote changes
   - **/stars leaderboard most-stars**: top users by total stars received
   - **/stars leaderboard most-starred**: top users by number of messages on the starboard
   - **/stars leaderboard most-given**: top users by total stars given
-- **/cc stars**: ccboard browsing and leaderboards
-  - **/cc stars top-messages**: top messages by stars
+  - **/stars leaderboard top-messages**: top 10 messages by net points when CCBoard is enabled
 
 - **/link family**: FamilyEcho family trees
   - **/link family list**: lists all registered family trees
@@ -97,7 +96,7 @@ repair and diagnostic operations are no longer slash commands. they live on attu
 |---|---|
 | guilds | list guilds, channels, roles; read and patch per-guild config keys; enable or disable features |
 | reload | guild, theme, or system reload signals |
-| ops | retention inventory (`POST /api/admin/ops/{slug}/retention`), guild permission audit (`POST /api/admin/ops/{slug}/permissions`), message backfill (channel or guild), [ccboard conversion](/jhn/doom-bot/-/wikis/features/ccboard#starboard-cutover) (`POST /api/admin/ops/{slug}/ccboard/convert`, `POST /api/admin/ops/{slug}/ccboard/regen-linked` and `POST /api/admin/ops/{slug}/ccboard/status`), ccboard regen/purge/recover/cleanup/recount, logo and emoji-sync and year-links triggers, version/scheduler/year-stats/epoch info, message inspection |
+| ops | retention inventory (`POST /api/admin/ops/{slug}/retention`), guild permission audit (`POST /api/admin/ops/{slug}/permissions`), message backfill (channel or guild), [ccboard conversion](/jhn/doom-bot/-/wikis/features/ccboard#starboard-cutover) (`POST /api/admin/ops/{slug}/ccboard/convert`, `POST /api/admin/ops/{slug}/ccboard/regen-linked` and `POST /api/admin/ops/{slug}/ccboard/status`), background recovery (`POST /api/admin/ops/{slug}/ccboard/recover`), ccboard regen/purge/cleanup/recount, logo and emoji-sync and year-links triggers, version/scheduler/year-stats/epoch info, message inspection |
 
 Production Compose publishes the API at `http://127.0.1.6:8080` on the host. Use that address as the local forwarding target.
 
