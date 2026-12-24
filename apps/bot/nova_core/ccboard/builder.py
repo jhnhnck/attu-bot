@@ -116,6 +116,51 @@ def _ensure_description(embed: discord.Embed, *, has_media: bool = False) -> Non
         embed.description = '*no content*' if embed.image or has_media else '*idk, see original message*'
 
 
+def _winning_answer(fields: dict) -> str:
+    emoji = fields.get('victor_answer_emoji_name') or ''
+    emoji_id = fields.get('victor_answer_emoji_id')
+    if emoji and emoji_id:
+        emoji = f'<:{emoji}:{emoji_id}>'
+    text = fields.get('victor_answer_text') or ''
+    return f'{emoji} {discord.utils.escape_markdown(text, as_needed=True)}'.strip()
+
+
+def _poll_stats(fields: dict) -> str:
+    try:
+        votes = int(fields['victor_answer_votes'])
+        total = int(fields['total_votes'])
+    except (ValueError, TypeError):
+        return ''
+    if total <= 0 or not 0 <= votes <= total:
+        return ''
+    percent = f'{votes * 100 / total:.1f}'.removesuffix('.0')
+    unit = 'vote' if total == 1 else 'votes'
+    return f'\n*{percent}% · {votes} of {total} {unit}*'
+
+
+def _render_poll_result(stored: dict, embed: discord.Embed, quote: discord.Embed | None = None) -> bool:
+    """recognize the field signature because stored snapshots omit Discord's embed type."""
+    if stored.get('type', 'poll_result') != 'poll_result':
+        return False
+    fields = {field.get('name'): field.get('value') for field in stored.get('fields') or []}
+    question = fields.get('poll_question_text')
+    if not question or 'victor_answer_votes' not in fields or 'total_votes' not in fields:
+        return False
+
+    heading = f'📊 {question}'
+    prefix = ''
+    if quote and (quote.description or '').startswith(heading) and len(heading) <= 256:
+        quote.title = heading
+        quote.description = quote.description.removeprefix(heading).lstrip() or None
+    else:
+        prefix = f'**{discord.utils.escape_markdown(question, as_needed=True)}**\n'
+
+    winner = _winning_answer(fields)
+    embed.title = 'Winning answer' if winner else 'Poll closed'
+    embed.description = prefix + (winner + _poll_stats(fields) if winner else '*No winning answer reported*')
+    return True
+
+
 def rule_reply_context(entry: BoardEntryDocument, config: GuildCCBoard, state: _State) -> _State:
     """prepend a quoted-reply embed when the snapshot was a reply"""
     ref_doc = entry.reply_snapshot
@@ -127,7 +172,9 @@ def rule_reply_context(entry: BoardEntryDocument, config: GuildCCBoard, state: _
     reply.set_author(name=f'replying to {name}', url=_jump_url(ref_doc))
     content = ref_doc.content
     first = content.embeds[0] if content.embeds else {}
-    reply.description = content.text or content.poll_text or first.get('title') or first.get('description')
+    reply.description = content.text or content.poll_text
+    if not reply.description and not _render_poll_result(first, reply):
+        reply.description = first.get('title') or first.get('description')
     image = next((item for item in content.attachments if _is_image(item)), None)
     if image:
         reply.set_image(url=image['url'])
@@ -202,6 +249,9 @@ def rule_link_previews(entry: BoardEntryDocument, config: GuildCCBoard, state: _
     main_has_image = bool(state.main_embed.image and state.main_embed.image.url)
 
     for stored in stored_list:
+        if not main_text and _render_poll_result(stored, state.main_embed, state.reply_embed):
+            main_text = state.main_embed.description
+            continue
         # gif previews are handled in rule_gif so they pick up the gif url, not the png proxy
         if _looks_like_gif_embed(stored) or not _has_preview_content(stored):
             continue

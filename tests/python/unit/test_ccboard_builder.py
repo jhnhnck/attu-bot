@@ -274,6 +274,59 @@ def test_link_preview_simple_merges_into_main():
     assert embeds[0].description == 'preview text from a link'
 
 
+def test_stored_poll_result_replaces_blank_body_and_raw_fields():
+    fields = {
+        'poll_question_text': 'Which answer?',
+        'victor_answer_votes': '7',
+        'total_votes': '8',
+        'victor_answer_id': '1',
+        'victor_answer_text': '-1 somehow',
+        'victor_answer_emoji_id': '123456789012345678',
+        'victor_answer_emoji_name': 'Glorp',
+    }
+    stored = {'fields': [{'name': name, 'value': value, 'inline': False} for name, value in fields.items()]}
+    snap = make_msg(auth_name='mr2112_', embeds=[stored], reply_to=reply_message_id)
+    reply = make_msg(msg_id=reply_message_id, poll_text='📊 Which answer?\nFirst\nSecond')
+    entry = make_entry(snapshot=snap, reply_snapshot=reply)
+    quote, result = build_embeds(entry, make_config())
+    assert quote.title == '📊 Which answer?'
+    assert quote.description == 'First\nSecond'
+    assert result.title == 'Winning answer'
+    assert result.description == '<:Glorp:123456789012345678> -1 somehow\n*87.5% · 7 of 8 votes*'
+    assert not result.fields
+    assert result.author.url == jump_url
+    assert entry.snapshot.content.embeds == [stored]
+
+
+def test_poll_result_uses_display_name_and_handles_optional_winner_fields():
+    fields = [
+        {'name': 'poll_question_text', 'value': 'Pick one'},
+        {'name': 'total_votes', 'value': '2'},
+        {'name': 'victor_answer_votes', 'value': '1'},
+    ]
+    cfg = make_config(display_names={str(author_id): 'Former Member'})
+    question = '**Pick one**\n'
+
+    def render():
+        snap = make_msg(embeds=[{'type': 'poll_result', 'fields': fields}])
+        (result,) = build_embeds(make_entry(snapshot=snap), cfg)
+        assert not result.fields
+        assert result.author.name == 'Former Member'
+        return result.description
+
+    assert render() == question + '*No winning answer reported*'
+    fields.append({'name': 'victor_answer_text', 'value': 'Yes'})
+    assert render() == question + 'Yes\n*50% · 1 of 2 votes*'
+    fields.append({'name': 'victor_answer_emoji_name', 'value': '✅'})
+    assert render() == question + '✅ Yes\n*50% · 1 of 2 votes*'
+    reply = make_msg(msg_id=reply_message_id, embeds=[{'fields': fields}])
+    quote, main = build_embeds(make_entry(snapshot=make_msg(text='agreed'), reply_snapshot=reply), cfg)
+    assert quote.description == render()
+    assert main.description == 'agreed'
+    fields[1]['value'] = '0'
+    assert render() == question + '✅ Yes'
+
+
 def test_empty_link_previews_are_skipped_without_losing_text_or_images():
     url = 'https://example.com/article'
     image = 'https://example.com/image.png'
