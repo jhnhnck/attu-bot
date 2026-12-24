@@ -85,7 +85,7 @@ the [starboard cutover](features/ccboard.md#starboard-cutover) uses `ccboard con
 - ⭕ `low priority` `low effort` same standalone lint-cleanup pass: PLW0717 in `nova_core/client/events.py` - `_restore_wiki_views` (18+ stmts), `_do_ready_init` try blocks (7 and 9 stmts); three `too-many-statements-in-try-clause` violations; pre-existing, unchanged by any nova-w3 phase. carried from plan: nova-w3 (2026-08-14)
 - ⭕ `low priority` `medium effort` remaining ruff backlog after the 2026-09-06 lint pass: 119 errors across 27 rules, none auto-fixable and each needing a human call. largest groups after PLW0717 (tracked above) are TRY300 (14), the DTZ naive-datetime family (18 across DTZ001/011/005/007), B904 raise-without-from (9), then TRY301, PT019, PERF401, FURB118, FURB113 (5 each); the rest are singles.
 - ⭕ `low priority` `no effort` `ruff format --check` fails on four files this pass did not touch: `docs/style/command_usage.md`, `tests/python/unit/test_admin_ops.py`, `tests/python/unit/test_nova_admin.py`, `tests/python/unit/test_util.py`. blank-line-only diffs; run `ruff format` on them as a standalone chore commit.
-- ⭕ `future idea` `medium effort` decide whether to migrate the 71 `# noqa:` comments to ruff's newer `# ruff: ignore[rule-name]` form. the preview rule RUF105 wants it and ships no working autofix in ruff 0.16.6, so it is ignored in `pyproject.toml` for now; two sites already use the new form (`client/events.py:28` and `:102`). CLAUDE.md rule #4 is written around `noqa`, so the rule would need rewording first.
+- ⭕ `future idea` `medium effort` decide whether to migrate the 71 `# noqa:` comments to ruff's newer `# ruff: ignore[rule-name]` form. the preview rule RUF105 wants it and ships no working autofix in ruff 0.16.6, so it is ignored in `pyproject.toml` for now; two sites already use the new form (`client/events.py:28` and `:102`). AGENTS.md rule #4 is written around `noqa`, so the rule would need rewording first.
 
 ### code audits
 
@@ -232,6 +232,6 @@ bugs go in `docs/bugs.md`, not here. this file is for features, refactors, audit
 ### metadata
 
 ```yaml
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 total_completed: 78
 ```

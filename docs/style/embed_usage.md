@@ -1,6 +1,6 @@
 # discord embed - deep api reference
 
-project-specific rules (always use `make_embed()`, theme color, field conventions, the 6000-char total cap) live in the pycord skill (`.claude/skills/pycord/SKILL.md` → `embeds`). this file is the deeper api reference for cases the wrapper does not cover - drop down to raw `discord.Embed` only when you need something `make_embed()` does not expose.
+see `AGENTS.md` for project conventions and the `make_embed()` wrapper.
 
 source: [pycord v2.7 - `discord.Embed`](https://docs.pycord.dev/en/v2.7.0/api/data_classes.html#embed); [discord api - embed object](https://discord.com/developers/docs/resources/message#embed-object).
 

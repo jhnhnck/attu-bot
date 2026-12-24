@@ -1,6 +1,6 @@
 # pycord ui components - deep api reference
 
-project-specific patterns (the `WikiLinkView` / `WikiLookupView` / `EggGiftOfferView` shapes, dynamic `clear_items()` rebuild, `interaction.response` vs `followup` rules, persistent-view restoration) live in the pycord skill (`.claude/skills/pycord/SKILL.md` → `views, buttons, modals, selects`). this file is the deeper api reference - decorator vs `add_item` syntax, full button styles, action-row positioning details, persistent-view requirements.
+see `AGENTS.md` for project conventions and the persistent view requirements.
 
 source: [pycord guide - buttons](https://guide.pycord.dev/interactions/ui-components/buttons).
 

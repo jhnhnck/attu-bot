@@ -13,14 +13,14 @@ Report immediately and stop when a tool or app is missing, misconfigured, or mal
 
 ## skills and workflow
 
-Reuse global `bug-hunt`, `code-review`, `comment-style`, `commit-style`, `feature-completion`, `file-header`, and `message-style`. Use global `container-logs`, `docker-commands`, `docs-cleanup`, `ferretdb-quirks`, `mediawiki-api`, `mock-compensation`, `pycord`, and `pydantic` for their respective tasks. These project overrides take precedence; same-named Claude skills are migration sources, not Codex overlays.
+Use installed Codex skills for their respective tasks. Use `comment-style` for headers, `docker-commands` for container logs, and `feature-completion` for mock coverage. Keep pycord, FerretDB and MediaWiki conventions in the sections below.
 
 - Canonical plan root: `.claude/plans/`; keep active plans, `archived/`, and each plan's `plan.md`, `log.md`, `bugs.md`, and `pre-mortem.md` in place. Do not start a parallel `docs/plans/` or `notes/plans/` tree
-- Use installed `plan-create`, `pre-mortem`, `plan-open`, `plan-manager`, `phase-close`, and `plan-coordinator` when relevant. The old integration-check, retro, triage, revision, and readiness roles are covered by `feature-completion` and `phase-close`; no old agent type, task API, or artifact service is required
+- Use `plan-create`, `pre-mortem` and `plan-manager` for planning, execution and closure. Use `feature-completion` for verification
 - `.claude/plans/wave-state.json` is a schedule cache. Check plan status and evidence before updating it; its old `artifactUrl` is historical, not a publishing target. Record operator results, local verification, commit, and landing separately; require ancestry evidence before clearing a merge gate
 - `.claude/conflicts.md` is historical concurrency evidence. Preserve it; do not treat an old dispatch note as current ownership
 - Commit complete task units without a confirmation gate, following global `commit-style`: feature implementation, tests, docs, config/assets, and relevant backlog updates together; fixes/patches with their regression coverage; refactors with every affected reference. Preserve unrelated edits
-- Main checkout: `/home/jhn/Projects/doom-bot`, base branch `trunk`, not `prod`. There is no universal main-agent worktree requirement. Use `git worktree` when isolation is needed; do not depend on Claude's `EnterWorktree`
+- Main checkout: `/home/jhn/Projects/doom-bot`, base branch `trunk`, not `prod`. There is no universal main-agent worktree requirement. Use `git worktree` when isolation is needed
 
 When operating as a subagent, assume concurrent work. Do not modify shared Git state with checkout, reset, merge, rebase, or stash unless isolated in your own worktree based on `trunk`. Check for concurrent edits, prefer additive changes, and do not assume exclusive file ownership. Tests are allowed from your own worktree's venv. Subagents must never run Docker or other container tooling; ask the main agent to bring up test MongoDB if needed. This policy does not itself require delegation.
 
@@ -93,7 +93,7 @@ Always pass a Compose file explicitly; `docker-compose.yml` is untracked and may
 - Deployment is owned by `scripts/deploy.py`, operating from `trunk`, with config snapshots, merge/tag/test/restart/health/push and rollback behavior. Read it before use; require explicit deployment authorization. Snapshot the current config tag before a TOML format migration; reverting needs that tag's config. No manual prod worktree edits or force pushes; a sanctioned deploy revert still requires explicit authorization for its destructive effects
 - `scripts/restore.sh` performs a destructive restore after stopping `core` and `server`; `scripts/create_dev_seed.sh` stages a stripped backup at `apps/bot/assets/doombot-seed/`; `scripts/ferret_init.sh` is container-owned seed restoration; `scripts/migrate_server.zsh` owns host migration. Never run these just to validate instructions. `scripts/coverage_report.py` formats coverage into the backlog
 - Log reads default to prod unless specified; `core`/`server` containers are `doom-bot-core-1`/`doom-bot-server-1`, using journald. Use the explicit prod Compose file or `journalctl CONTAINER_NAME=doom-bot-core-1 ... -o cat`. Never exec into production without explicit authorization
-- `LOG_FORMAT` console/unset uses forced ANSI; JSON uses structured records. Docker `--no-color` does not strip application ANSI; use global `container-logs` parsing recipes and preserve tracebacks. Changing log format/debug and restarting prod is a deployment change. Noisy library logger pins may override `LOG_LEVEL`; inspect `_setup_discord_logging` and `attu_logging/config.py`
+- `LOG_FORMAT` console/unset uses forced ANSI; JSON uses structured records. Docker `--no-color` does not strip application ANSI; use global `docker-commands` parsing recipes and preserve tracebacks. Changing log format/debug and restarting prod is a deployment change. Noisy library logger pins may override `LOG_LEVEL`; inspect `_setup_discord_logging` and `attu_logging/config.py`
 
 ## ferretdb compatibility overrides
 
@@ -108,7 +108,7 @@ FerretDB/DocumentDB remains active until the `.claude/plans/mongo-cutover/` work
 
 ## wiki overrides
 
-For `packages/attu-wiki/attu_wiki/` and `apps/bot/nova_core/commands/wiki.py`, use `mediawiki-api`. Configured wiki is `attuproject.org`; read the endpoint/auth model and sample TOML for current settings, never credentials. The source recorded MediaWiki 1.44.5 on 2026-05-04; this is historical evidence, not a current server probe.
+For `packages/attu-wiki/attu_wiki/` and `apps/bot/nova_core/commands/wiki.py`, follow these MediaWiki API rules. Configured wiki is `attuproject.org`; read the endpoint/auth model and sample TOML for current settings, never credentials. The source recorded MediaWiki 1.44.5 on 2026-05-04; this is historical evidence, not a current server probe.
 
 - Action mount is `/api.php`, REST mount `/rest.php/v1`; do not substitute Wikimedia paths. Existing REST usage is page/title search; other operations use action API. Pin JSON/formatversion 2 on new calls and handle continuation envelopes
 - `WikiClient` shares one `httpx.AsyncClient` across sub-APIs. Existing authentication is initiated by `/wiki block`; new writes must establish a session before fetching CSRF. Preserve last-field token ordering in form payloads

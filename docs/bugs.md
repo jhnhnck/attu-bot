@@ -31,7 +31,7 @@ format and conventions match `docs/to-do.md` (all lowercase, `- ⭕` for open / 
 
 ### admin / attu_server
 
-- ⭕ `bug` `apps/server/attu_server/api/admin/config_routes.py` `get_guild_config` and `patch_guild_config` return channel and role snowflakes as JSON integers (`{'key': key, 'value': resolved}` after `_resolve_snowflake` coerces to `int`); the CLAUDE.md snowflake-precision pitfall says ids must cross into JSON as strings. harmless for `scripts/nova_admin.py` (python), wrong for any JS consumer. fix: stringify int values for keys ending in `_channel` / `_id` on the way out, or return them as strings throughout the admin api. found 2026-09-03 during the feature-completion skill refresh
+- ⭕ `bug` `apps/server/attu_server/api/admin/config_routes.py` `get_guild_config` and `patch_guild_config` return channel and role snowflakes as JSON integers (`{'key': key, 'value': resolved}` after `_resolve_snowflake` coerces to `int`); the AGENTS.md snowflake-precision pitfall says ids must cross into JSON as strings. harmless for `scripts/nova_admin.py` (python), wrong for any JS consumer. fix: stringify int values for keys ending in `_channel` / `_id` on the way out, or return them as strings throughout the admin api. found 2026-09-03 during the feature-completion skill refresh
 - ⭕ `nit` `apps/server/attu_server/deps.py` `any(hmac.compare_digest(...))` short-circuits on multi-key `api_keys` lists — timing leaks key position; low risk for single-key deployments (typical); timing-safe fix would compare all keys unconditionally. carried from plan: nova-w5 (2026-08-12)
 - ⭕ `nit` `apps/server/attu_server/api/admin/config_routes.py:22` `_CHANNEL_SUFFIXES = ('_channel', '_id')` over-matches `guild_id` (top-level `GuildConfigDocument` field), triggering channel slug resolution for `guild_id` patches unnecessarily; works for ints and int-coercible strings but is semantically wrong. carried from plan: nova-w5 (2026-08-12)
 - ⭕ `nit` `apps/server/attu_server/api/admin/config_routes.py` imports private `_build_guild_slug_map` across module boundary from `guilds.py`; should be made public (`build_guild_slug_map`) or moved to `slugs.py` alongside other slug utilities. carried from plan: nova-w5 (2026-08-12)
@@ -130,7 +130,7 @@ triage per the `to-do` skill when:
 - before a ship verdict
 - the user asks to "triage", "go through the bugs", "what's blocking ship", etc.
 
-read every entry in full, assign severity + disposition, and surface patterns when 3+ items cluster around the same area, premise, or root cause. cluster patterns are a plan-shape signal and feed the plan-revision step of `phase-close`.
+read every entry in full, assign severity + disposition, and surface patterns when 3+ items cluster around the same area, premise, or root cause. cluster patterns are a plan-shape signal and feed the plan-revision step of `plan-manager`.
 
 ### sections
 

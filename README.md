@@ -129,11 +129,11 @@ uv run python apps/bot/doom-bot.py bot
 
 ## development
 
-see [docs/architecture.md](docs/architecture.md) for package layout and file roles; coding conventions and project rules live in `CLAUDE.md` and the skills under `.claude/skills/`.
+see [docs/architecture.md](docs/architecture.md) for package layout and file roles; coding conventions and project rules live in [AGENTS.md](AGENTS.md).
 
 ### worktrees
 
-multi-step work happens on a branch in `.claude/worktrees/<slug>/`. `scripts/dev-functions.zsh` holds the two helpers that close one out; source it from your shell rc:
+optional isolated work uses a branch in `.claude/worktrees/<slug>/`. `scripts/dev-functions.zsh` holds the two helpers that close one out; source it from your shell rc:
 
 | command | effect |
 |---|---|
