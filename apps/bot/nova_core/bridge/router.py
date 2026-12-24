@@ -181,7 +181,7 @@ class TriggerYearLinksRequest(BaseModel):
 # --- ops: backfill ---
 
 
-@signed.post('/bridge/ops/backfill/channel')
+@signed.post('/ops/backfill/channel')
 async def ops_backfill_channel(req: BackfillChannelRequest) -> dict[str, Any]:
     from nova_core.commands.fix import job_backfill_channel
     from nova_core.tasks import scheduler
@@ -191,7 +191,7 @@ async def ops_backfill_channel(req: BackfillChannelRequest) -> dict[str, Any]:
     return {'scheduled': True, 'channel_id': req.channel_id}
 
 
-@signed.post('/bridge/ops/backfill/guild')
+@signed.post('/ops/backfill/guild')
 async def ops_backfill_guild(req: BackfillGuildRequest) -> dict[str, Any]:
     from datetime import timedelta
 
@@ -218,7 +218,7 @@ async def ops_ccboard_regen(req: GuildIdRequest) -> dict[str, Any]:
     return {'affected': affected}
 
 
-@signed.post('/bridge/ops/ccboard/purge')
+@signed.post('/ops/ccboard/purge')
 async def ops_ccboard_purge(req: CcboardPurgeRequest) -> dict[str, Any]:
     import time
 
@@ -300,7 +300,7 @@ async def ops_ccboard_recover(req: CcboardRecoverRequest) -> dict[str, Any]:
     return {'summary': result.summary, 'mutated': result.mutated, 'dry_run': result.dry_run, 'details': result.details}
 
 
-@signed.post('/bridge/ops/ccboard/cleanup')
+@signed.post('/ops/ccboard/cleanup')
 async def ops_ccboard_cleanup(req: CcboardCleanupRequest) -> dict[str, Any]:
     from nova_core.ccboard.auditor import auditor_task
 
@@ -319,7 +319,7 @@ async def ops_ccboard_recount(req: CcboardRecountRequest) -> dict[str, Any]:
     return {'summary': result.summary, 'mutated': result.mutated, 'dry_run': result.dry_run, 'details': result.details}
 
 
-@signed.get('/bridge/ops/ccboard/reactions')
+@signed.get('/ops/ccboard/reactions')
 async def ops_ccboard_reactions(guild_id: int, message_id: int) -> dict[str, Any]:
     from nova_core import ccboard
 
@@ -354,7 +354,7 @@ async def ops_ccboard_reactions(guild_id: int, message_id: int) -> dict[str, Any
 # --- ops: triggers ---
 
 
-@signed.post('/bridge/ops/trigger/logo')
+@signed.post('/ops/trigger/logo')
 async def ops_trigger_logo() -> dict[str, Any]:
     from nova_core.tasks.logo_update import logo_update_task
     from nova_core.tasks.scheduler import scheduler
@@ -364,7 +364,7 @@ async def ops_trigger_logo() -> dict[str, Any]:
     return {'scheduled': True}
 
 
-@signed.post('/bridge/ops/trigger/year-links')
+@signed.post('/ops/trigger/year-links')
 async def ops_trigger_year_links(req: TriggerYearLinksRequest) -> dict[str, Any]:
     from nova_core.tasks import scheduler
     from nova_core.tasks.nova_year import job_construct_year_links
@@ -374,7 +374,7 @@ async def ops_trigger_year_links(req: TriggerYearLinksRequest) -> dict[str, Any]
     return {'scheduled': True}
 
 
-@signed.post('/bridge/ops/trigger/emoji-sync')
+@signed.post('/ops/trigger/emoji-sync')
 async def ops_trigger_emoji_sync() -> dict[str, Any]:
     import asyncio
 
@@ -400,7 +400,7 @@ async def ops_trigger_emoji_sync() -> dict[str, Any]:
 # --- ops: info ---
 
 
-@signed.get('/bridge/ops/info/version')
+@signed.get('/ops/info/version')
 async def ops_info_version() -> dict[str, Any]:
     from platform import freedesktop_os_release as os_release
     from platform import python_version
@@ -418,7 +418,7 @@ async def ops_info_version() -> dict[str, Any]:
     }
 
 
-@signed.get('/bridge/ops/info/year-stats')
+@signed.get('/ops/info/year-stats')
 async def ops_info_year_stats(guild_id: int) -> dict[str, Any]:
     from nova_core.client.calendar import get_year_span, get_year_status
 
@@ -436,7 +436,7 @@ async def ops_info_year_stats(guild_id: int) -> dict[str, Any]:
     }
 
 
-@signed.get('/bridge/ops/info/epoch')
+@signed.get('/ops/info/epoch')
 async def ops_info_epoch(guild_id: int) -> dict[str, Any]:
     guild_cfg = config.guild(guild_id)
     epoch = guild_cfg.epoch
@@ -449,7 +449,7 @@ async def ops_info_epoch(guild_id: int) -> dict[str, Any]:
     }
 
 
-@signed.get('/bridge/ops/info/scheduler')
+@signed.get('/ops/info/scheduler')
 async def ops_info_scheduler() -> dict[str, Any]:
     from nova_core.tasks import scheduler
 
@@ -459,7 +459,7 @@ async def ops_info_scheduler() -> dict[str, Any]:
 # --- ops: inspect ---
 
 
-@signed.get('/bridge/ops/inspect/message')
+@signed.get('/ops/inspect/message')
 async def ops_inspect_message(guild_id: int, channel_id: int, message_id: int) -> dict[str, Any]:
     from discord.utils import snowflake_time
 

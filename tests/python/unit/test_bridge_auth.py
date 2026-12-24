@@ -212,3 +212,52 @@ def test_stale_checkpoint_and_private_status():
         assert progress.report()['state'] == 'interrupted'
         progress.state = 'complete'
         assert progress.report()['state'] == 'complete'
+
+
+@pytest.mark.parametrize(
+    ('method', 'operation'),
+    [
+        ('GET', 'info/epoch'),
+        ('GET', 'info/year-stats'),
+        ('GET', 'info/version'),
+        ('GET', 'info/scheduler'),
+        ('GET', 'inspect/message'),
+        ('GET', 'ccboard/reactions'),
+        ('POST', 'ccboard/cleanup'),
+        ('POST', 'ccboard/purge'),
+        ('POST', 'backfill/channel'),
+        ('POST', 'backfill/guild'),
+        ('POST', 'trigger/logo'),
+        ('POST', 'trigger/year-links'),
+        ('POST', 'trigger/emoji-sync'),
+    ],
+)
+def test_admin_ops_use_one_bridge_prefix_and_require_auth(client, method, operation):
+    """admin route mocks bypass the actual bridge mount and signature dependency."""
+    assert client.request(method, f'/bridge/ops/{operation}').status_code == 401
+    assert client.request(method, f'/bridge/bridge/ops/{operation}').status_code == 404
+
+
+def test_signed_calendar_requests(client, bridge_config, make_guild, monkeypatch):
+    from nova_core.client import calendar
+    from nova_core.client.core import config
+
+    monkeypatch.setattr(config, 'guild_entries', [])
+    guild = make_guild(guild_id=111)
+    guild.epoch.year = 85
+    guild.epoch.time = 1700000000
+    span = calendar.AttuYearSpan(start_time=1, end_time=2, duration=14)
+
+    def read(name):
+        path = f'/bridge/ops/info/{name}'
+        signature = _sign(bridge_config.secret, 'GET', path, b'', int(time.time()))
+        response = client.get(path, params={'guild_id': '111'}, headers={'x-bridge-signature': signature})
+        assert response.status_code == 200
+        return response.json()
+
+    assert read('epoch') == guild.epoch.model_dump()
+    with patch.object(calendar, 'get_year_status', return_value=(14, 86)), patch.object(calendar, 'get_year_span', return_value=span):
+        stats = read('year-stats')
+    assert stats['current_year'] == 86
+    assert stats['epoch_year'] == 85
+    assert stats['epoch_time'] == 1700000000
