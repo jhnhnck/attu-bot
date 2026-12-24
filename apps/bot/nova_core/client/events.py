@@ -14,7 +14,7 @@ from discord.errors import CheckFailure
 from discord.ext.commands import MissingPermissions
 
 import attu_logging
-from nova_core.client import intake
+from nova_core.client import intake, retention
 from nova_core.client.core import bot, config
 from nova_core.client.embeds import ui_emoji
 from nova_core.client.menus import menus
@@ -331,6 +331,7 @@ async def on_raw_message_delete(payload: RawMessageDeleteEvent):
         from nova_core.client.messages import log_delete
 
         await log_delete(payload)
+        await retention.original_deleted(payload.guild_id, [payload.message_id])
 
 
 @bot.listen()
@@ -349,6 +350,7 @@ async def on_raw_bulk_message_delete(payload: RawBulkMessageDeleteEvent):
         from nova_core.client.messages import log_bulk_delete
 
         await log_bulk_delete(payload)
+        await retention.original_deleted(payload.guild_id, list(payload.message_ids))
 
 
 @bot.listen()

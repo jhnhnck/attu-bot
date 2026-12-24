@@ -223,3 +223,11 @@ def test_permission_audit_scope_and_validation(client, mock_bridge):
         mock_bridge.post_op.assert_awaited_with('/bridge/ops/permissions', {'guild_id': '111', **body})
     mock_bridge.trigger_reload.assert_not_called()
     mock_bridge.invalidate_guild_cache.assert_not_called()
+
+
+def test_retention_inventory_is_read_only(client, mock_bridge):
+    path = '/api/admin/ops/test-guild/retention'
+    assert client.post(path).status_code == 401
+    assert client.post(path, headers=auth).status_code == 200
+    mock_bridge.post_op.assert_awaited_once_with('/bridge/ops/retention', {'guild_id': '111'})
+    mock_bridge.trigger_reload.assert_not_called()

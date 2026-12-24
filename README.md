@@ -97,7 +97,7 @@ repair and diagnostic operations are no longer slash commands. they live on attu
 |---|---|
 | guilds | list guilds, channels, roles; read and patch per-guild config keys; enable or disable features |
 | reload | guild, theme, or system reload signals |
-| ops | guild permission audit (`POST /api/admin/ops/{slug}/permissions`), message backfill (channel or guild), [ccboard conversion](/jhn/doom-bot/-/wikis/features/ccboard#starboard-cutover) (`POST /api/admin/ops/{slug}/ccboard/convert`, `POST /api/admin/ops/{slug}/ccboard/regen-linked` and `POST /api/admin/ops/{slug}/ccboard/status`), ccboard regen/purge/recover/cleanup/recount, logo and emoji-sync and year-links triggers, version/scheduler/year-stats/epoch info, message inspection |
+| ops | retention inventory (`POST /api/admin/ops/{slug}/retention`), guild permission audit (`POST /api/admin/ops/{slug}/permissions`), message backfill (channel or guild), [ccboard conversion](/jhn/doom-bot/-/wikis/features/ccboard#starboard-cutover) (`POST /api/admin/ops/{slug}/ccboard/convert`, `POST /api/admin/ops/{slug}/ccboard/regen-linked` and `POST /api/admin/ops/{slug}/ccboard/status`), ccboard regen/purge/recover/cleanup/recount, logo and emoji-sync and year-links triggers, version/scheduler/year-stats/epoch info, message inspection |
 
 Production Compose publishes the API at `http://127.0.1.6:8080` on the host. Use that address as the local forwarding target.
 
@@ -115,6 +115,8 @@ guild permissions --preview plans/playground/permissions.json
 ```
 
 Preview files require a matching `guild_slug` or string `guild_id`. See [the example](plans/playground/permissions.json) and [permission checks](/jhn/doom-bot/-/wikis/features/playground#permission-checks) for coverage and limits.
+
+Use `guild retention` to preview the secondary guild's 30/90-day policy. It returns counts without deleting anything. Expiry defaults to `indefinite`. Review [retention and safeguards](/jhn/doom-bot/-/wikis/features/playground#retention-and-safeguards) before enabling it. The primary guild always keeps indefinite retention.
 
 Use `inspect message <discord-message-link>` for a summary. Append `--json` to print the full inspection API response, including untruncated message text, embed data, attachment URLs and reaction counts.
 

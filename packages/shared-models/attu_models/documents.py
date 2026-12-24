@@ -78,6 +78,7 @@ class GuildConfigDocument(BaseModel):
     features: dict = {}
     intake: MessageIntake | None = None
     year_lookup: StrictBool | None = None
+    retention: Literal['indefinite', '30/90'] = 'indefinite'
 
     @field_validator('ccboard')
     @classmethod

@@ -105,6 +105,17 @@ async def get_guild_config(
     return {'key': key, 'value': value}
 
 
+async def _check_retention(key: str, value: Any, guild_id: int, bridge: BridgeClient) -> None:
+    if key != 'retention' or value != '30/90':
+        return
+    try:
+        report = await bridge.post_op('/bridge/ops/retention', {'guild_id': str(guild_id), 'check_review': True})
+    except (BridgeError, httpx.HTTPError) as exc:
+        raise HTTPException(status_code=503, detail='cannot verify retention inventory') from exc
+    if report.get('guild_id') != str(guild_id) or report.get('reviewed') is not True:
+        raise HTTPException(status_code=409, detail='configure restricted logs and review guild retention first')
+
+
 async def _check_intake(key: str, value: Any, guild_id: int, bridge: BridgeClient) -> None:
     if key.split('.', 1)[0] != 'intake':
         return
@@ -152,6 +163,7 @@ async def patch_guild_config(
 
     segments = key.split('.')
     await _check_intake(key, body.value, guild_id, bridge)
+    await _check_retention(key, body.value, guild_id, bridge)
 
     # the first per-user edit can precede the display_names map in stored guilds
     if len(segments) == 3 and segments[:2] == ['ccboard', 'display_names']:

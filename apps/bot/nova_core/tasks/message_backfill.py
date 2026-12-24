@@ -8,7 +8,7 @@ import structlog
 from discord import Object
 from discord.utils import time_snowflake
 
-from nova_core.client import intake
+from nova_core.client import intake, retention
 from nova_core.client.core import bot, config
 from nova_core.client.messages import _get_repo, build_message_doc
 from nova_core.starboard.handlers import backfill_message_reactions
@@ -115,18 +115,16 @@ class MessageBackfillTask(BaseTask):
         count = 0
 
         channel_label = f'#{channel.name} ({channel.id})'
-        logger.debug(f'backfill: scanning {channel_label}')
-
         try:
             latest_id = await repo.get_latest_in_channel(guild_id, channel.id)
         except Exception as err:
             logger.warning(f'backfill: could not query latest message for channel {channel.id}: {err}')
             return 0
 
-        if latest_id is not None:
-            logger.debug(f'backfill: resuming {channel_label} after message {latest_id}')
-        else:
-            logger.debug(f'backfill: no prior history for {channel_label}, fetching all')
+        before = retention.cutoff(guild_id)
+        if before:
+            latest_id = max(latest_id or 0, time_snowflake(datetime.fromtimestamp(before, tz=UTC)) - 1)
+        logger.debug(f'backfill: scanning {channel_label} after {latest_id}')
 
         if not intake.allows_channel(guild_id, channel):
             return 0
@@ -159,7 +157,7 @@ class MessageBackfillTask(BaseTask):
         count = 0
 
         channel_label = f'#{channel.name} ({channel.id})'
-        since = datetime.now(tz=UTC) - lookback
+        since = max(datetime.now(tz=UTC) - lookback, datetime.fromtimestamp(retention.cutoff(guild_id), tz=UTC))
         logger.debug(f'backfill: reconciling recent activity in {channel_label} (last {lookback})')
         after = Object(id=time_snowflake(since))
 
@@ -187,6 +185,7 @@ class MessageBackfillTask(BaseTask):
         if missing and intake.allows_channel(guild_id, channel):
             deleted_at = int(datetime.now(tz=UTC).timestamp())
             await repo.mark_bulk_deleted(missing, deleted_at)
+            await retention.original_deleted(guild_id, missing)
         if count > 0 or missing:
             logger.debug(f'backfill: reconciled {count} recent messages from {channel_label}')
 

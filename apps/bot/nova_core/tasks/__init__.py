@@ -9,6 +9,7 @@ from nova_core.tasks.error_hook import ErrorHookTask, error_hook_refresh, error_
 from nova_core.tasks.logo_update import LogoUpdateTask, logo_update_task
 from nova_core.tasks.message_backfill import MessageBackfillTask, message_backfill_task
 from nova_core.tasks.nova_year import NovaYearTask, nova_year_task
+from nova_core.tasks.retention import retention_task
 from nova_core.tasks.scheduler import TaskScheduler, scheduler
 
 
@@ -29,6 +30,7 @@ def register_bot_tasks(s: TaskScheduler) -> None:
         nova_year_task,
         logo_update_task,
         message_backfill_task,
+        retention_task,
     )
     registered = set(s.registered_tasks())
     for task in bot_tasks:

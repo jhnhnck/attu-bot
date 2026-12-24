@@ -272,6 +272,19 @@ def _validate_permission_preview(body: dict[str, Any], guild_id: str) -> None:
             raise HTTPException(status_code=400, detail='preview belongs to another guild')
 
 
+@router.post('/ops/{slug}/retention')
+async def retention_inventory(
+    slug: str,
+    config: Annotated[ServerConfig, Depends(get_config)],
+    bridge: Annotated[BridgeClient, Depends(get_bridge)],
+) -> Any:
+    guild_id = await _resolve_guild(slug, config, bridge)
+    try:
+        return await bridge.post_op('/bridge/ops/retention', {'guild_id': str(guild_id)})
+    except (BridgeError, httpx.HTTPError) as exc:
+        raise HTTPException(status_code=503, detail='retention inventory unavailable for this guild') from exc
+
+
 @router.post('/ops/{slug}/permissions')
 async def guild_permissions(
     slug: str,

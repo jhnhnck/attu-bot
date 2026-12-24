@@ -242,6 +242,7 @@ class GuildConfig(BaseModel):
     ccboard: GuildCCBoard = GuildCCBoard()
     intake: MessageIntake | None = None
     year_lookup: StrictBool | None = None
+    retention: Literal['indefinite', '30/90'] = 'indefinite'
     _display_name: str | None = PrivateAttr(default=None)
 
     async def save(self):
@@ -648,6 +649,7 @@ class NovaConfig:
                     ccboard=GuildCCBoard(**doc.ccboard),
                     intake=doc.intake,
                     year_lookup=doc.year_lookup,
+                    retention=doc.retention,
                 )
 
             if guild not in self.valid_guilds:

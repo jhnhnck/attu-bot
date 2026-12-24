@@ -210,6 +210,7 @@ class TestConfigRepositoryGuild:
         second = _make_guild_config(222)
         first.year_lookup = True
         second.year_lookup = False
+        second.retention = '30/90'
         first.intake = MessageIntake(enabled=True, excluded=['1585706794154467541'])
         second.intake = MessageIntake(enabled=False, excluded=[])
         for cfg in (first, second):
@@ -222,6 +223,7 @@ class TestConfigRepositoryGuild:
                 assert await runtime.load_guild(cfg.id)
                 assert runtime.guild(cfg.id).intake == cfg.intake
                 assert runtime.guild(cfg.id).year_lookup == cfg.year_lookup
+                assert runtime.guild(cfg.id).retention == cfg.retention
             await repo.update_guild_field(222, 'intake', first.intake.model_dump())
             assert await runtime.load_guild(222)
             assert runtime.guild(222).intake == first.intake

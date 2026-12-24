@@ -420,3 +420,19 @@ def test_foreign_guild_destinations_rejected(client, sample_doc, mock_bridge, ke
     assert result.status_code == 422
     repo.update_guild_field.assert_not_called()
     mock_bridge.trigger_reload.assert_not_called()
+
+
+def test_retention_requires_inventory_review(client, sample_doc, mock_bridge):
+    path = '/api/admin/guilds/test-guild/config/retention'
+    mock_bridge.post_op = AsyncMock(return_value={'guild_id': '111', 'reviewed': False})
+    repo = _make_repo_mock(sample_doc)
+    with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo):
+        assert client.patch(path, headers=auth, json={'value': '30/90'}).status_code == 409
+        repo.update_guild_field.assert_not_called()
+        mock_bridge.post_op.return_value['reviewed'] = True
+        assert client.patch(path, headers=auth, json={'value': '30/90'}).status_code == 200
+        repo.update_guild_field.assert_awaited_once_with(111, 'retention', '30/90')
+        mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)
+        mock_bridge.invalidate_guild_cache.assert_awaited_once_with(111)
+        assert client.patch(path, headers=auth, json={'value': 'indefinite'}).status_code == 200
+        assert mock_bridge.post_op.await_count == 2

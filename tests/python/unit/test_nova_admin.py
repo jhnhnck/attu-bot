@@ -549,3 +549,17 @@ def test_guild_permissions_no_cache_and_preview(tmp_path, capsys):
     shell.onecmd(f'guild permissions --json --preview {path}')
     assert json.loads(capsys.readouterr().out) == report
     assert client.request.call_args.kwargs['json'] == {'preview': preview}
+
+
+def test_retention_inventory_requires_selection(capsys):
+    client = MagicMock()
+    report = {'guild_id': '111', 'messages_due': 5, 'log_receipts_due': 2}
+    client.request.side_effect = [_resp([{'id': '111', 'slug': 'test-guild', 'name': 'Test Guild'}]), _resp(report)]
+    shell = AdminCmd(_session(), client)
+    shell.onecmd('guild retention')
+    client.request.assert_not_called()
+    shell.onecmd('guild use test-guild --no-cache')
+    capsys.readouterr()
+    shell.onecmd('guild retention')
+    assert json.loads(capsys.readouterr().out) == report
+    assert client.request.call_args.args[1].endswith('/api/admin/ops/test-guild/retention')

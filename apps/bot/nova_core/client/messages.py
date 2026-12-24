@@ -11,7 +11,7 @@ import structlog
 from discord import Message, RawBulkMessageDeleteEvent, RawMessageDeleteEvent, RawMessageUpdateEvent, Thread
 from pymongo.errors import AutoReconnect
 
-from nova_core.client import intake
+from nova_core.client import intake, retention
 from nova_core.client.core import bot, config
 from nova_core.client.embeds import make_embed
 from nova_core.database.models import MessageAuthor, MessageContent, MessageDocument, MessageRefs
@@ -417,7 +417,8 @@ async def log_edit(payload: RawMessageUpdateEvent) -> None:
     embed = _build_edit_embed(ctx, payload, new_content)
 
     try:
-        await channel.send(embed=embed)
+        sent = await channel.send(embed=embed)
+        await retention.record_log(payload.guild_id, sent)
     except Exception:
         logger.exception(f'failed to send edit log for message {payload.message_id}')
 
@@ -522,7 +523,8 @@ async def log_delete(payload: RawMessageDeleteEvent) -> None:  # noqa: PLR0912, 
         embed.add_field(name='Deleted by', value=actor.mention, inline=True)
 
     try:
-        await channel.send(embed=embed)
+        sent = await channel.send(embed=embed)
+        await retention.record_log(payload.guild_id, sent)
     except Exception:
         logger.exception(f'failed to send delete log for message {payload.message_id}')
 
@@ -559,6 +561,7 @@ async def log_bulk_delete(payload: RawBulkMessageDeleteEvent) -> None:
         embed.add_field(name='Preview', value='\n'.join(lines), inline=False)
 
     try:
-        await channel.send(embed=embed)
+        sent = await channel.send(embed=embed)
+        await retention.record_log(payload.guild_id, sent)
     except Exception:
         logger.exception(f'failed to send bulk delete log in channel {payload.channel_id}')

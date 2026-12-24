@@ -9,7 +9,7 @@ import structlog
 from attu_models import MessageDocument
 from nova_core import ccboard
 from nova_core.ccboard.documents import BoardEntryDocument, ReactionDocument
-from nova_core.client import intake
+from nova_core.client import intake, retention
 from nova_core.client.core import config
 from nova_core.config import GuildCCBoard
 from nova_core.starboard.repositories import StarboardRepository
@@ -316,7 +316,7 @@ async def _ensure_entry(
         snapshot=snapshot,
         reply_snapshot=None if standalone else await board_reply_context(snapshot, reply_snapshot),
     )
-    if not intake.allows_entry(guild_id, entry):
+    if not intake.allows_entry(guild_id, entry) or not await retention.allow_entry(entry):
         return None
     await entry_repo.upsert(entry)
 

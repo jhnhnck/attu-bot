@@ -12,6 +12,7 @@ from attu_models.permissions import PermissionTargets, Snowflake
 from nova_core import __config_version__, __schema__
 from nova_core.bridge import discord_integration as di
 from nova_core.bridge.hmac import verify
+from nova_core.client import retention
 from nova_core.client.core import bot, config
 
 
@@ -241,8 +242,8 @@ async def ops_ccboard_purge(req: CcboardPurgeRequest) -> dict[str, Any]:
         entry = await ccboard._entry_repo.get_by_starboard_message(req.message_id)
     if entry is None:
         entry = await ccboard._entry_repo.get_by_display_message(req.message_id)
-    if entry is None:
-        raise HTTPException(status_code=404, detail=f'no ccboard entry for {req.message_id}')
+    if entry is None or entry.guild_id != req.guild_id or req.guild_id not in config.authorized_guilds:
+        raise HTTPException(status_code=404, detail='no ccboard entry for this guild')
 
     deleted_post = False
     if entry.starboard_message_id:
@@ -257,7 +258,10 @@ async def ops_ccboard_purge(req: CcboardPurgeRequest) -> dict[str, Any]:
 
     now = int(time.time())
     await ccboard._reaction_repo.soft_delete_all_for_message(entry.message_id, now=now)
-    await ccboard._entry_repo.delete(entry.message_id)
+    if retention.active(req.guild_id):
+        await retention.original_deleted(req.guild_id, [entry.message_id])
+    else:
+        await ccboard._entry_repo.delete(entry.message_id)
 
     logger.info(f'ops: ccboard_purge msg={entry.message_id} guild={req.guild_id} deleted_post={deleted_post}')
     return {'purged': True, 'message_id': entry.message_id, 'deleted_post': deleted_post}
@@ -425,6 +429,21 @@ async def ops_info_version() -> dict[str, Any]:
         'python': python_version(),
         'distro': f'{distro_info["ID"].capitalize()} {distro_info["VERSION_ID"]}',
     }
+
+
+class RetentionRequest(BaseModel):
+    guild_id: Snowflake
+    check_review: StrictBool = False
+
+
+@signed.post('/ops/retention')
+async def ops_retention(req: RetentionRequest) -> dict[str, Any]:
+    guild_id = int(req.guild_id)
+    if not bot._bot_initialized or not retention.eligible(guild_id):
+        raise HTTPException(status_code=403, detail='retention requires the initialized secondary guild')
+    if req.check_review:
+        return {'guild_id': req.guild_id, 'reviewed': retention.reviewed(guild_id)}
+    return await retention.inventory(guild_id)
 
 
 class GuildPermissionRequest(BaseModel):

@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 
 
-_CONFIG_SECTIONS = ('channels', 'epoch', 'roles', 'users', 'starboard', 'ccboard', 'intake')
+_CONFIG_SECTIONS = ('channels', 'epoch', 'roles', 'users', 'starboard', 'ccboard', 'intake', 'retention')
 
 
 def _parse_message_id(arg: str) -> int | None:
@@ -233,10 +233,10 @@ class AdminCmd(cmd.Cmd):
                 print(f'{check["status"]} {check["feature"]} [{check["target_id"]}] {check["detail"]}')
 
     def do_guild(self, arg: str) -> None:
-        """guild list | use <slug> [--no-cache] | channels | roles | permissions [--preview file] [--json] | status | refresh."""
+        """guild list | use <slug> [--no-cache] | channels | roles | permissions [--preview file] [--json] | retention | status | refresh."""
         parts = arg.split(None, 1)
         if not parts:
-            print('usage: guild list | use <slug> [--no-cache] | channels | roles | permissions [--preview file] [--json] | status | refresh')
+            print('usage: guild list | use <slug> [--no-cache] | channels | roles | permissions [--preview file] [--json] | retention | status | refresh')
             return
         sub = parts[0]
         rest = parts[1].strip() if len(parts) > 1 else ''
@@ -258,6 +258,14 @@ class AdminCmd(cmd.Cmd):
             if self.session.select_guild(self.client, slug, load_cache=len(args) == 1):
                 g = self.session.current_guild
                 print(f'switched to {slug!r} ({g["name"]}, role={g.get("role")})')
+
+        elif sub == 'retention' and not rest:
+            if not self.session.require_guild():
+                return
+            slug = self.session.guild_slug()
+            result = self.session._request(self.client, 'POST', f'/api/admin/ops/{slug}/retention')
+            if result is not None:
+                print(json.dumps(result, indent=2))
 
         elif sub == 'permissions':
             self._guild_permissions(rest)
@@ -296,7 +304,7 @@ class AdminCmd(cmd.Cmd):
                 print('channels and roles refreshed')
 
         else:
-            print('usage: guild list | use <slug> [--no-cache] | channels | roles | permissions [--preview file] [--json] | status | refresh')
+            print('usage: guild list | use <slug> [--no-cache] | channels | roles | permissions [--preview file] [--json] | retention | status | refresh')
 
     # --- config ---
 

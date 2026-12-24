@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import discord
 
+from nova_core.client import retention
 from nova_core.client.core import bot, config
 
 
@@ -53,6 +54,9 @@ def allows_id(guild_id: int, channel_id: int) -> bool:
 
 def allows_message(guild_id: int, message: discord.Message) -> bool:
     if message.guild is None or message.guild.id != guild_id or not allows_channel(guild_id, message.channel):
+        return False
+    before = retention.cutoff(guild_id)
+    if before and int(message.created_at.timestamp()) < before:
         return False
     ref = message.reference
     if ref is None:

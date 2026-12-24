@@ -88,7 +88,7 @@ async def _convert_one(guild: GuildConfig, row: StarredMessageDocument, progress
     if progress.pending is None:
         stats = progress.stats.copy()
         snapshot, reply = await migration._resolve_snapshots(row, cfg, dry_run=False, stats=stats)
-        migration.check_sources(guild.id, snapshot, reply)
+        await migration.check_sources(guild.id, snapshot, reply)
         progress.pending = PendingCopy(snapshot=snapshot, reply=reply, stats=stats)
         await _save(guild.id, progress)
     pending = progress.pending
