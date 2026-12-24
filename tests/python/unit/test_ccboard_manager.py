@@ -741,3 +741,16 @@ async def test_link_only_snapshot_recovers_still_when_video_is_unavailable(video
     assert not respx_mock.calls
     assert not entry.snapshot.content.embeds
     assert board.send.await_args.kwargs['embeds'][0].image.url == thumbnail
+
+
+def test_shared_leaderboard_credit_is_per_person_and_bot_specific():
+    from nova_core.ccboard.repositories import leaderboard_recipients
+
+    cfg = _make_cfg(shared_credit_bots=['101'], account_links={'102': '101', '201': '202'})
+    assert leaderboard_recipients(cfg, 101, is_bot=True, effective_author_id=201) == {101, 202}
+    assert leaderboard_recipients(cfg, 101, is_bot=True, effective_author_id=102) == {101}
+    assert leaderboard_recipients(cfg, 101, is_bot=True, effective_author_id=None) == {101}
+    assert leaderboard_recipients(cfg, 103, is_bot=True, effective_author_id=None) == set()
+    assert leaderboard_recipients(cfg, 103, is_bot=True, effective_author_id=201) == {202}
+    assert leaderboard_recipients(cfg, 101, is_bot=False, effective_author_id=201) == {202}
+    assert cfg.counted_votes({101: 5, 201: 2}, 201) == {101: 5}

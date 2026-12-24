@@ -49,11 +49,13 @@ _board_display_names = TypeAdapter(BoardDisplayNames)
 AccountLinks = Annotated[dict[_SnowflakeString, _SnowflakeString], AfterValidator(_direct_links)]
 _account_links = TypeAdapter(AccountLinks)
 BoardExclusions = dict[_SnowflakeString, _SnowflakeString | None]
+BoardBotIDs = list[_SnowflakeString]
 StandaloneBotPosts = list[_SnowflakeString]
 NegativeThreshold = Annotated[int, Field(strict=True, lt=0)] | None
 _negative_threshold = TypeAdapter(NegativeThreshold)
 _board_exclusions = TypeAdapter(BoardExclusions)
 _standalone_bot_posts = TypeAdapter(StandaloneBotPosts)
+_shared_credit_bots = TypeAdapter(BoardBotIDs)
 
 
 class GuildConfigDocument(BaseModel):
@@ -83,6 +85,8 @@ class GuildConfigDocument(BaseModel):
             _negative_threshold.validate_python(value['negative_threshold'])
         if 'migration_exclusions' in value:
             _board_exclusions.validate_python(value['migration_exclusions'])
+        if 'shared_credit_bots' in value:
+            _shared_credit_bots.validate_python(value['shared_credit_bots'])
         if 'standalone_bot_posts' in value:
             _standalone_bot_posts.validate_python(value['standalone_bot_posts'])
         return value

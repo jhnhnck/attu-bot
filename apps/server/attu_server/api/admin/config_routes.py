@@ -149,7 +149,7 @@ async def patch_guild_config(
         if key == 'ccboard.negative_threshold':
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='ccboard.negative_threshold must be a negative integer or null') from exc
         if any(error['loc'][:1] == ('ccboard',) for error in exc.errors()):
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='invalid ccboard configuration, check display_names, account_links, negative_threshold, migration_overrides, migration_exclusions and standalone_bot_posts') from exc
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='invalid ccboard configuration, check display_names, account_links, negative_threshold, migration_overrides, migration_exclusions, shared_credit_bots and standalone_bot_posts') from exc
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='invalid guild configuration') from exc
 
     await repo.update_guild_field(guild_id, key, resolved)

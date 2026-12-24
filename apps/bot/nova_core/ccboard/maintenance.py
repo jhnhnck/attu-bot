@@ -279,7 +279,7 @@ async def _prepare(guild: GuildConfig, operation: Operation, *, resume: bool, dr
     previous = Progress.model_validate(stored) if stored else None
     _check_previous(previous, operation, resume=resume)
     # preserve checkpoints created before these optional maps existed
-    omitted = {key for key in ('migration_overrides', 'display_names') if not getattr(guild.ccboard, key)}
+    omitted = {key for key in ('migration_overrides', 'display_names', 'shared_credit_bots') if not getattr(guild.ccboard, key)}
     settings = guild.ccboard.model_dump(mode='json', exclude=omitted)
     fingerprint = hashlib.sha256(json.dumps([guild.starboard.model_dump(mode='json'), settings], sort_keys=True).encode())
     rows = []

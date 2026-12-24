@@ -14,6 +14,15 @@ from nova_core.config import GuildCCBoard
 _BOARD_ORDER = [('starboard_message_id', DESCENDING), ('message_id', ASCENDING)]
 
 
+def leaderboard_recipients(cfg: GuildCCBoard, author_id: int, *, is_bot: bool, effective_author_id: int | None) -> set[int]:
+    """share received credit once per person without changing the stored attribution."""
+    recipient = credited_author(author_id, is_bot=is_bot, effective_author_id=effective_author_id)
+    people = {cfg.primary_account(recipient)} if recipient is not None else set()
+    if is_bot and str(author_id) in cfg.shared_credit_bots:
+        people.add(cfg.primary_account(author_id))
+    return people
+
+
 class ReactionRepository:
     """repository for ccboard reaction documents (one per message_id, user_id).
 
@@ -338,35 +347,34 @@ class EntryRepository:
         docs = await cursor.to_list(length=limit)
         return [credited_author(doc['author_id'], is_bot=doc.get('snapshot', {}).get('author', {}).get('bot', False), effective_author_id=doc.get('effective_author_id')) for doc in docs]
 
-    @staticmethod
-    def _credited_entries(guild_id: int) -> dict:
-        return {'guild_id': guild_id, '$or': [{'effective_author_id': {'$ne': None}}, {'snapshot.author.bot': {'$ne': True}}]}
-
     async def _rank_recipients(self, match: dict, key: str, amount: str | int, limit: int, cfg: GuildCCBoard | None) -> list[dict]:
-        pipeline = [
-            {'$match': match},
-            {'$group': {'_id': {'$ifNull': ['$effective_author_id', '$author_id']}, key: {'$sum': amount}}},
-            {'$sort': {key: -1}},
-        ]
-        if not cfg or not cfg.account_links:
-            pipeline.append({'$limit': limit})
+        if not cfg or not (cfg.account_links or cfg.shared_credit_bots):
+            pipeline = [
+                {'$match': {**match, '$or': [{'effective_author_id': {'$ne': None}}, {'snapshot.author.bot': {'$ne': True}}]}},
+                {'$group': {'_id': {'$ifNull': ['$effective_author_id', '$author_id']}, key: {'$sum': amount}}},
+                {'$sort': {key: -1}},
+                {'$limit': limit},
+            ]
             cursor = await self.db[self.COLLECTION].aggregate(pipeline)
             return await cursor.to_list(length=limit)
 
-        # combine every account before taking the top page, including negative totals
-        cursor = await self.db[self.COLLECTION].aggregate(pipeline)
+        # retain both identities until linked and shared recipients have been deduplicated
+        attribution = {'author': '$author_id', 'recipient': '$effective_author_id', 'bot': '$snapshot.author.bot'}
+        cursor = await self.db[self.COLLECTION].aggregate([{'$match': match}, {'$group': {'_id': attribution, key: {'$sum': amount}}}])
         totals = Counter()
         async for row in cursor:
-            totals[cfg.primary_account(row['_id'])] += row[key]
+            source = row['_id']
+            for person in leaderboard_recipients(cfg, source['author'], is_bot=source.get('bot', False), effective_author_id=source.get('recipient')):
+                totals[person] += row[key]
         return [{'_id': person, key: total} for person, total in totals.most_common(limit)]
 
     async def leaderboard_most_stars(self, guild_id: int, limit: int = 10, *, cfg: GuildCCBoard | None = None) -> list[dict]:
         """top credited users by net points received."""
-        return await self._rank_recipients(self._credited_entries(guild_id), 'total_stars', '$net_points', limit, cfg)
+        return await self._rank_recipients({'guild_id': guild_id}, 'total_stars', '$net_points', limit, cfg)
 
     async def leaderboard_most_starred(self, guild_id: int, limit: int = 10, *, cfg: GuildCCBoard | None = None) -> list[dict]:
         """top credited users by count of messages on the board."""
-        match = {**self._credited_entries(guild_id), 'starboard_message_id': {'$ne': None}}
+        match = {'guild_id': guild_id, 'starboard_message_id': {'$ne': None}}
         return await self._rank_recipients(match, 'starred_messages', 1, limit, cfg)
 
     async def leaderboard_top_messages(self, guild_id: int, limit: int = 10) -> list[BoardEntryDocument]:

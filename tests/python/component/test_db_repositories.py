@@ -931,6 +931,7 @@ async def test_board_settings_survive_guild_reload(db, monkeypatch):
     guild.ccboard.display_names = {'9007199254740993': 'Old Name'}
     guild.ccboard.account_links = {'9007199254740993': '9007199254740995'}
     guild.ccboard.standalone_bot_posts = ['9007199254740999']
+    guild.ccboard.shared_credit_bots = ['9007199254740995']
     guild.ccboard.migration_exclusions = {'9007199254740993': '9007199254740995', '9007199254740997': None}
     await repo.save_guild(guild)
     monkeypatch.setattr(config, 'config_repo', repo)
@@ -946,3 +947,4 @@ async def test_board_settings_survive_guild_reload(db, monkeypatch):
     assert config.guilds[guild.id].ccboard.display_names == {'9007199254740993': 'Old Name', '9007199254740995': 'New Name'}
     assert config.guilds[guild.id].ccboard.primary_account(9007199254740993) == 9007199254740995
     assert config.guilds[guild.id].ccboard.standalone_bot_posts == ['9007199254740999']
+    assert config.guilds[guild.id].ccboard.shared_credit_bots == ['9007199254740995']

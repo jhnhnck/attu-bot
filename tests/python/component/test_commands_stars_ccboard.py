@@ -414,3 +414,46 @@ async def test_ccboard_display_names_on_leaderboards(cc_repos, mock_ctx_factory,
     description = ctx._responses[0]['kwargs']['embed'].description
     assert r'Primary\_Name' in description
     assert 'Alternate' not in description
+
+
+@pytest.mark.parametrize('linked', [False, True])
+async def test_shared_bot_leaderboards_retroactive_and_reversible(cc_repos, mock_ctx_factory, linked):
+    from nova_core.commands.stars import stars_most_stars
+
+    cfg = cc_repos['cfg'].ccboard
+    repo = cc_repos['entry']
+    bot_id = 974297735559806986
+    previous = 456226577798135808
+    cfg.display_names = {str(bot_id): 'poof_'}
+    if linked:
+        cfg.account_links = {str(previous): str(bot_id)}
+    reply = _entry(msg_id_a, bot_id, net_points=10)
+    reply.snapshot.author.bot = True
+    reply.effective_author_id = author_a
+    standalone = _entry(msg_id_b, bot_id, net_points=4, starboard_message_id=board_post_a + 1)
+    standalone.snapshot.author.bot = True
+    unposted = _entry(msg_id_c, bot_id, net_points=-2, starboard_message_id=None)
+    unposted.snapshot.author.bot = True
+    unposted.effective_author_id = author_a
+    for entry in (reply, standalone, unposted):
+        await repo.upsert(entry)
+    if linked:
+        await repo.upsert(_entry(msg_id_c + 1, previous, net_points=3, starboard_message_id=board_post_a + 2))
+    original = await repo.leaderboard_most_stars(test_guild, cfg=cfg)
+    streaks = await repo.recent_authors(test_guild, limit=10)
+    cfg.shared_credit_bots = [str(bot_id)]
+    assert await repo.leaderboard_most_stars(test_guild, cfg=cfg) == [
+        {'_id': bot_id, 'total_stars': 15 if linked else 12},
+        {'_id': author_a, 'total_stars': 8},
+    ]
+    assert await repo.leaderboard_most_starred(test_guild, cfg=cfg) == [
+        {'_id': bot_id, 'starred_messages': 3 if linked else 2},
+        {'_id': author_a, 'starred_messages': 1},
+    ]
+    ctx = mock_ctx_factory(guild_id=test_guild)
+    await stars_most_stars(ctx)
+    assert r'poof\_' in ctx._responses[0]['kwargs']['embed'].description
+    assert await repo.recent_authors(test_guild, limit=10) == streaks
+    assert await repo.get(msg_id_a) == reply
+    cfg.shared_credit_bots = []
+    assert await repo.leaderboard_most_stars(test_guild, cfg=cfg) == original

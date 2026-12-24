@@ -276,14 +276,16 @@ def test_board_exclusions_preserve_string_ids(client, sample_doc, mock_bridge):
 
 
 @pytest.mark.parametrize('valid', [True, False])
-def test_standalone_bot_posts_require_string_ids(client, sample_doc, mock_bridge, valid):
+@pytest.mark.parametrize('key', ['ccboard.standalone_bot_posts', 'ccboard.shared_credit_bots'])
+def test_board_bot_settings_require_string_ids(client, sample_doc, mock_bridge, valid, key):
     repo = _make_repo_mock(sample_doc)
     ids = ['9007199254740993'] if valid else [9007199254740993]
     with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo):
-        response = client.patch('/api/admin/guilds/test-guild/config/ccboard.standalone_bot_posts', json={'value': ids}, headers=auth)
+        response = client.patch(f'/api/admin/guilds/test-guild/config/{key}', json={'value': ids}, headers=auth)
     if valid:
         assert response.status_code == 200
-        repo.update_guild_field.assert_awaited_once_with(111, 'ccboard.standalone_bot_posts', ids)
+        repo.update_guild_field.assert_awaited_once_with(111, key, ids)
+        mock_bridge.invalidate_guild_cache.assert_awaited_once_with(111)
         mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)
     else:
         assert response.status_code == 422
