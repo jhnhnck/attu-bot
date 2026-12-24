@@ -26,6 +26,9 @@ logger = structlog.stdlib.get_logger(__name__)
 # color used for the "replying to" reply-context embed (discord dark background)
 _REPLY_COLOR = 0x2B2D31
 
+_GENAI_AUTHOR_ID = 974297735559806986
+_GENAI_PROMO = 'You can get premium perks for your server by purchasing GenAi Premium. More about premium `/boost info`'
+
 # tenor / giphy / etc. patterns where discord rewrites .gif into a .png proxy preview
 _GIF_HOST_HINTS = ('tenor.com', 'giphy.com', 'gfycat.com', 'klipy.com')
 
@@ -67,6 +70,17 @@ def _jump_url(snapshot: MessageDocument) -> str:
     return format_message_link(snapshot.guild_id, snapshot.channel_id, snapshot.message_id)
 
 
+def _display_text(snapshot: MessageDocument) -> str:
+    """omit the GenAi promotion only when it occupies a whole line."""
+    text = snapshot.content.text
+    if snapshot.author.id != _GENAI_AUTHOR_ID or _GENAI_PROMO not in text:
+        return text
+    lines = text.splitlines()
+    if _GENAI_PROMO not in lines:
+        return text
+    return '\n'.join(line for line in lines if line != _GENAI_PROMO).strip('\n')
+
+
 def _is_voice_attachment(attachment: dict) -> bool:
     """detect a discord voice memo attachment by content type."""
     ct = attachment.get('content_type', '')
@@ -96,7 +110,7 @@ def _resolve_gif_url(stored: dict) -> str | None:
 def video_preview(entry: BoardEntryDocument) -> dict | None:
     """select a standalone animation link, including snapshots taken before Discord unfurled it."""
     content = entry.snapshot.content
-    link = (content.text or '').strip()
+    link = _display_text(entry.snapshot).strip()
     if content.attachments or not link.startswith(('https://tenor.com/view/', 'https://klipy.com/gifs/')) or len(link.split()) != 1:
         return None
     stored = next((item for item in content.embeds if item.get('url') == link), {'url': link})
@@ -184,7 +198,7 @@ def rule_reply_context(entry: BoardEntryDocument, config: GuildCCBoard, state: _
     reply.set_author(name=f'replying to {name}', url=_jump_url(ref_doc))
     content = ref_doc.content
     first = content.embeds[0] if content.embeds else {}
-    reply.description = content.text or content.poll_text
+    reply.description = _display_text(ref_doc) or content.poll_text
     if not reply.description and not _render_poll_result(first, reply):
         reply.description = first.get('title') or first.get('description')
     image = next((item for item in content.attachments if _is_image(item)), None)
@@ -198,7 +212,7 @@ def rule_reply_context(entry: BoardEntryDocument, config: GuildCCBoard, state: _
 
 def rule_text_content(entry: BoardEntryDocument, config: GuildCCBoard, state: _State) -> _State:
     """copy the snapshot text into the main embed description."""
-    text = entry.snapshot.content.text
+    text = _display_text(entry.snapshot)
     if text and text.strip():
         state.main_embed.description = text
     elif entry.snapshot.content.poll_text:
@@ -291,7 +305,7 @@ def rule_sticker(entry: BoardEntryDocument, config: GuildCCBoard, state: _State)
         return state
     if not state.main_embed.image or not state.main_embed.image.url:
         state.main_embed.set_image(url=content.sticker_urls[0])
-    if not content.text and not state.main_embed.description:
+    if not _display_text(entry.snapshot) and not state.main_embed.description:
         state.main_embed.description = '*sticker*'
     return state
 
@@ -304,7 +318,7 @@ def rule_voice_memo(entry: BoardEntryDocument, config: GuildCCBoard, state: _Sta
     # voice memos arrive as a single audio attachment with no other media
     if len(attachments) != 1 or not _is_voice_attachment(attachments[0]):
         return state
-    if state.image_attachments or entry.snapshot.content.text:
+    if state.image_attachments or _display_text(entry.snapshot):
         return state
     state.main_embed.description = 'voice memo - playback unavailable'
     # voice memo has no useful image; clear any stale gallery state

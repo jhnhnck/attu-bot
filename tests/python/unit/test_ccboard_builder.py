@@ -121,6 +121,29 @@ def test_text_only_message_uses_positive_color():
     assert main.author.url == jump_url
 
 
+def test_genai_promotion_is_hidden_in_posts_and_quotes_without_changing_snapshots():
+    promo = 'You can get premium perks for your server by purchasing GenAi Premium. More about premium `/boost info`'
+    image = 'https://cdn.discordapp.com/attachments/123/456/bruh.jpg'
+    post = make_msg(auth_id=974297735559806986, text=promo, attachments=[{'url': image, 'filename': 'bruh.jpg'}])
+    quote = make_msg(msg_id=reply_message_id, auth_id=post.author.id, text=f'first\n{promo}\nlast')
+    entry = make_entry(snapshot=post, reply_snapshot=quote)
+    reply, main = build_embeds(entry, make_config())
+    assert reply.description == 'first\nlast'
+    assert main.description == '*no content*'
+    assert main.image.url == image
+    assert entry.snapshot.content.text == promo
+    assert entry.reply_snapshot.content.text == f'first\n{promo}\nlast'
+
+
+def test_genai_promotion_filter_requires_exact_line_and_original_author():
+    promo = 'You can get premium perks for your server by purchasing GenAi Premium. More about premium `/boost info`'
+    post = make_msg(auth_name='poof_', text=promo)
+    quote = make_msg(msg_id=reply_message_id, auth_id=974297735559806986, text=f'quoted: {promo}')
+    reply, main = build_embeds(make_entry(snapshot=post, reply_snapshot=quote), make_config())
+    assert main.description == promo
+    assert reply.description == quote.content.text
+
+
 def test_zero_net_points_uses_negative_color():
     # spec: positive_color when net > 0, negative_color when net <= 0 (so 0 is negative)
     snap = make_msg(text='controversial')
