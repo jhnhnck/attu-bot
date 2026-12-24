@@ -773,6 +773,7 @@ class TestDiscoverGuild:
         assert 'created' not in result['stats']
         assert result['stats']['untracked'] == 1
         assert result['stats']['would_create'] == 1
+        entry_repo.set_points.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_dry_run_skips_already_tracked_messages(self, recover, entry_repo, monkeypatch):
@@ -834,6 +835,8 @@ class TestDiscoverGuild:
         assert len(ensure_calls) == 1
         assert ensure_calls[0]['real_message_id'] == message_id + 50
         assert ensure_calls[0]['guild_id'] == guild_id
+        entry_repo.set_points.assert_awaited_once_with(message_id + 50, net_points=3, positive_points=3, linked_score=False)
+        entry_repo.mark_dirty.assert_awaited_once_with(message_id + 50, last_reaction_at=ensure_calls[0]['now'])
 
     @pytest.mark.asyncio
     async def test_unavailable_channel_is_skipped(self, recover, entry_repo, monkeypatch):

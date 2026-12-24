@@ -958,27 +958,10 @@ async def test_override_blocked_before_writes(convert_repos, case):
     assert not await convert_repos['reaction'].has_guild_data(test_guild)
 
 
-@pytest.mark.parametrize('dry_run', [True, False])
-async def test_recovery_resumes_within_channel(convert_repos, monkeypatch, dry_run):
-    """use pycord history and a durable checkpoint with only Discord transport stubbed."""
-    import asyncio
-    from datetime import UTC, datetime, timedelta
+def _recovery_channel(cfg, page, last):
     from unittest.mock import AsyncMock, MagicMock
 
     import discord
-
-    from nova_core.ccboard import maintenance, migration
-    from nova_core.ccboard.documents import BoardEntryDocument
-    from nova_core.tasks import scheduler
-
-    cfg = convert_repos['cfg']
-    cfg.starboard.enabled = False
-    await convert_repos['entry'].upsert(BoardEntryDocument(message_id=msg_id, guild_id=test_guild, channel_id=msg_channel, author_id=author_a, snapshot=_message(msg_id)))
-    first = discord.utils.time_snowflake(datetime.now(UTC) - timedelta(days=1))
-    page = [{'id': str(first + i)} for i in reversed(range(100))]
-    future = discord.utils.time_snowflake(datetime.now(UTC) + timedelta(days=1))
-    last = [{'id': str(future)}, {'id': str(first + 100)}]
-    await convert_repos['msg'].upsert(_message(first + 100))
 
     class Channel(discord.abc.Messageable):
         id = msg_channel
@@ -992,7 +975,38 @@ async def test_recovery_resumes_within_channel(convert_repos, monkeypatch, dry_r
     http = channel._state.http
     http.logs_from = AsyncMock(side_effect=[page, TimeoutError, last])
     channel._state.create_message.side_effect = lambda channel, data: MagicMock(id=int(data['id']), reactions=[MagicMock(emoji='⭐')] if data in last else [])
-    channel.fetch_message = AsyncMock(return_value=MagicMock(reactions=[]))
+    reaction = MagicMock(emoji='⭐')
+    reaction.count_details.burst = 0
+    reaction.count_details.normal = 3
+    reaction.users.return_value.__aiter__.return_value = [MagicMock(id=user, bot=False) for user in (user_1, user_2, user_3)]
+    channel.fetch_message = AsyncMock(return_value=MagicMock(reactions=[reaction]))
+    return channel
+
+
+@pytest.mark.parametrize('dry_run', [True, False])
+async def test_recovery_resumes_within_channel(convert_repos, monkeypatch, dry_run):
+    """use pycord history and a durable checkpoint with only Discord transport stubbed."""
+    import asyncio
+    from datetime import UTC, datetime, timedelta
+
+    import discord
+
+    from nova_core.ccboard import maintenance, migration
+    from nova_core.ccboard.documents import BoardEntryDocument
+    from nova_core.tasks import scheduler
+
+    cfg = convert_repos['cfg']
+    cfg.starboard.enabled = False
+    cfg.ccboard.account_links = {str(user_2): str(user_1)}
+    await convert_repos['entry'].upsert(BoardEntryDocument(message_id=msg_id, guild_id=test_guild, channel_id=msg_channel, author_id=author_a, snapshot=_message(msg_id)))
+    first = discord.utils.time_snowflake(datetime.now(UTC) - timedelta(days=1))
+    page = [{'id': str(first + i)} for i in reversed(range(100))]
+    future = discord.utils.time_snowflake(datetime.now(UTC) + timedelta(days=1))
+    last = [{'id': str(future)}, {'id': str(first + 100)}]
+    await convert_repos['msg'].upsert(_message(first + 100))
+
+    channel = _recovery_channel(cfg, page, last)
+    http = channel._state.http
     monkeypatch.setattr(maintenance.bot, 'get_channel', lambda _: channel)
     with pytest.raises(TimeoutError):
         await maintenance.start(test_guild, 'recover', resume=False, dry_run=dry_run, background=False)
@@ -1016,4 +1030,9 @@ async def test_recovery_resumes_within_channel(convert_repos, monkeypatch, dry_r
     assert status['stats']['untracked'] == status['stats']['scanned'] == 1
     assert status['stats']['would_create' if dry_run else 'created'] == 1
     assert [call.kwargs['after'] for call in http.logs_from.await_args_list[1:]] == [first + 99, first + 99]
-    assert (await convert_repos['entry'].get(first + 100) is None) is dry_run
+    recovered = await convert_repos['entry'].get(first + 100)
+    if dry_run:
+        assert recovered is None
+    else:
+        assert recovered.is_dirty
+        assert recovered.net_points == recovered.positive_points == 2

@@ -555,7 +555,7 @@ class AuditorTask(BaseTask):
     async def discover_page(self, guild: GuildConfig, channel_id: int, *, after: int, before: int, dry_run: bool, stats: dict[str, int]) -> int | None:
         """scan one history page, returning the exclusive cursor for the next page."""
         from nova_core.ccboard import migration
-        from nova_core.ccboard.watcher import _ensure_entry
+        from nova_core.ccboard.watcher import _ensure_entry, _recompute_and_mark
 
         bot = _get_bot()
         cfg = guild.ccboard
@@ -587,6 +587,7 @@ class AuditorTask(BaseTask):
                     stats['would_create'] += 1
                     continue
                 migration._check_board_settings(guild)
+                now = int(time.time())
                 entry = await _ensure_entry(
                     real_message_id=message.id,
                     real_channel_id=channel_id,
@@ -594,9 +595,13 @@ class AuditorTask(BaseTask):
                     cfg=cfg,
                     skip_user=0,
                     skip_emoji='',
-                    now=int(time.time()),
+                    now=now,
                 )
-                stats['created' if entry is not None else 'unavailable'] += 1
+                if entry is None:
+                    stats['unavailable'] += 1
+                    continue
+                await _recompute_and_mark(message.id, now=now, cfg=cfg)
+                stats['created'] += 1
 
         return messages[-1].id if len(messages) == page_size else None
 
