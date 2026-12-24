@@ -15,12 +15,12 @@ Report immediately and stop when a tool or app is missing, misconfigured, or mal
 
 Use installed Codex skills for their respective tasks. Use `comment-style` for headers, `docker-commands` for container logs, and `feature-completion` for mock coverage. Keep pycord, FerretDB and MediaWiki conventions in the sections below.
 
-- Canonical plan root: `.claude/plans/`; keep active plans, `archived/`, and each plan's `plan.md`, `log.md`, `bugs.md`, and `pre-mortem.md` in place. Do not start a parallel `docs/plans/` or `notes/plans/` tree
+- Canonical plan root: `plans/`; keep active plans, `archived/`, and each plan's `plan.md`, `log.md`, `bugs.md`, and `pre-mortem.md` in place. Do not start a parallel `docs/plans/` or `notes/plans/` tree
 - Use `plan-create`, `pre-mortem` and `plan-manager` for planning, execution and closure. Use `feature-completion` for verification
-- `.claude/plans/wave-state.json` is a schedule cache. Check plan status and evidence before updating it; its old `artifactUrl` is historical, not a publishing target. Record operator results, local verification, commit, and landing separately; require ancestry evidence before clearing a merge gate
-- `.claude/conflicts.md` is historical concurrency evidence. Preserve it; do not treat an old dispatch note as current ownership
+- `plans/wave-state.json` is a schedule cache. Check plan status and evidence before updating it; its old `artifactUrl` is historical, not a publishing target. Record operator results, local verification, commit, and landing separately; require ancestry evidence before clearing a merge gate
+- `plans/conflicts.md` is historical concurrency evidence. Preserve it; do not treat an old dispatch note as current ownership
 - Commit complete task units without a confirmation gate, following global `commit-style`: feature implementation, tests, docs, config/assets, and relevant backlog updates together; fixes/patches with their regression coverage; refactors with every affected reference. Preserve unrelated edits
-- Main checkout: `/home/jhn/Projects/doom-bot`, base branch `trunk`, not `prod`. There is no universal main-agent worktree requirement. Use `git worktree` when isolation is needed
+- Main checkout: `/home/jhn/Projects/doom-bot`, base branch `trunk`, not `prod`. There is no universal main-agent worktree requirement. Use `git worktree` under `.worktrees/<slug>/` when isolation is needed
 
 When operating as a subagent, assume concurrent work. Do not modify shared Git state with checkout, reset, merge, rebase, or stash unless isolated in your own worktree based on `trunk`. Check for concurrent edits, prefer additive changes, and do not assume exclusive file ownership. Tests are allowed from your own worktree's venv. Subagents must never run Docker or other container tooling; ask the main agent to bring up test MongoDB if needed. This policy does not itself require delegation.
 
@@ -97,7 +97,7 @@ Always pass a Compose file explicitly; `docker-compose.yml` is untracked and may
 
 ## ferretdb compatibility overrides
 
-FerretDB/DocumentDB remains active until the `.claude/plans/mongo-cutover/` work is verified and landed. Read each plan's status table for current progress; migration alone changes no phase state. `ferret:latest` is mutable; the DocumentDB tag in Compose is `17-0.107.0-ferretdb-2.7.0`. Confirm actual versions before revising restrictions.
+FerretDB/DocumentDB remains active until the `plans/mongo-cutover/` work is verified and landed. Read each plan's status table for current progress; migration alone changes no phase state. `ferret:latest` is mutable; the DocumentDB tag in Compose is `17-0.107.0-ferretdb-2.7.0`. Confirm actual versions before revising restrictions.
 
 - Preserve existing avoidance of multi-document transactions, change streams, and `collection.bulk_write`. Sessions do not imply transactions. Reverify capabilities and driver wire behavior before changing these constraints; `bulk_write()` and the wire `bulkWrite` command are distinct
 - Cross-process config reload uses the signed bridge, not the retired signal-polling collection
@@ -126,4 +126,4 @@ Use the existing pair directly; no missing `to-do` skill is required. `docs/to-d
 - Closed items move to `completed tasks` or `resolved`, replace the open marker with ``- 🔴 `YYYY-MM-DD` description``, strip work tags, sort chronologically, and increment `total_completed`/`total_resolved`. Update the final metadata's `last_updated` on content changes. Recurring items stay in `meta` without one-shot markers
 - Carried plan items retain provenance `carried from plan: <slug> (<date>)`; inspect clusters for a common root cause before triage. Do not invent missing logs or mark deferred work complete
 - For docs cleanup, old `agents.md`/`notes/agents.md` rule references go to `AGENTS.md`, architecture references to `docs/architecture.md`, config to `docs/config-system.md`, features to their spec. Old `doom_bot/` paths map to actual monorepo packages; verify every target
-- Deleted `docs/dev/` guides have no direct replacement: local development is in `README.md`, process/state in `.claude/plans/`. Removed `docs/.meta.md` conventions are covered above. Preserve historical coverage/plan logs and valid code examples; navigation edits are a separate task
+- Deleted `docs/dev/` guides have no direct replacement: local development is in `README.md`, process/state in `plans/`. Removed `docs/.meta.md` conventions are covered above. Preserve historical coverage/plan logs and valid code examples; navigation edits are a separate task

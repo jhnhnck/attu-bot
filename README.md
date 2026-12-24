@@ -143,9 +143,11 @@ uv run python apps/bot/doom-bot.py bot
 
 see [architecture](/jhn/doom-bot/-/wikis/architecture) for package layout and file roles; coding conventions and project rules live in [AGENTS.md](AGENTS.md).
 
+Multi-phase plans live in `plans/<slug>/`. Completed plans are under `plans/archived/`.
+
 ### worktrees
 
-optional isolated work uses a branch in `.claude/worktrees/<slug>/`. `scripts/dev-functions.zsh` holds the two helpers that close one out; source it from your shell rc:
+optional isolated work uses a branch in `.worktrees/<slug>/`. `scripts/dev-functions.zsh` holds the two helpers that close one out; source it from your shell rc:
 
 | command | effect |
 |---|---|

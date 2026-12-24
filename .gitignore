@@ -40,12 +40,12 @@ wip/
 
 # editor
 .vscode/*
-.claude/plans
-!.claude/plans
-.claude/plans/archived/
-.claude/plans/wave-state.json
-.claude/conflicts.md
-.claude/worktrees
+
+# local planning records and linked worktrees
+/plans/archived/
+/plans/wave-state.json
+/plans/conflicts.md
+/.worktrees/
 
 # docker prod/dev split
 docker-compose.yml

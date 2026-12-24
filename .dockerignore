@@ -24,7 +24,8 @@ coverage.xml
 htmlcov/
 
 # editor
-.claude/
+plans/
+.worktrees/
 .vscode/
 
 # wip

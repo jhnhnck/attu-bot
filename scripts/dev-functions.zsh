@@ -44,7 +44,7 @@ plan-merge() {
 
     git merge --ff-only "$branch" || return 1
 
-    local wt=".claude/worktrees/${slug}"
+    local wt=".worktrees/${slug}"
     if [[ -d "$wt" ]]; then
         # branch content is already in trunk after ff-only; --force drops any leftover working-tree noise
         git worktree remove "$wt" 2>/dev/null || git worktree remove --force "$wt"
@@ -67,7 +67,7 @@ plan-remove() {
     }
     local branch="${_plan_branch_result}"
 
-    local wt=".claude/worktrees/${slug}"
+    local wt=".worktrees/${slug}"
     if [[ -d "$wt" ]]; then
         git worktree remove "$wt" 2>/dev/null || git worktree remove --force "$wt"
     fi
