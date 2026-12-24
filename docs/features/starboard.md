@@ -4,6 +4,8 @@ legacy starboard is being retired per guild. see the [CCBoard cutover](ccboard.m
 
 ---
 
+the command extension registers `/stars` once before connection. the starboard feature manifest wires the reaction listeners and repository when the bot is ready.
+
 ## Configuration
 
 Configured per-guild in MongoDB under `starboard`:
@@ -152,5 +154,5 @@ only announces at exactly those counts - no announcement at 4, 6, etc. errors du
 ## metadata
 
 ```yaml
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 ```

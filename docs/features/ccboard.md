@@ -167,6 +167,8 @@ only announces at exactly those counts. sent as an embed in the ccboard channel 
 
 ## commands
 
+the command extensions register `/cc` and `/stars` once before connection. the board manifests then wire listeners, tasks and repositories without registering commands again.
+
 the /stars commands use CCBoard when enabled. otherwise they use the legacy reader. /stars recheck pauses when both switches are off.
 
 
@@ -329,6 +331,6 @@ these are load-bearing design constraints in the auditor and watcher. violating 
 ## metadata
 
 ```yaml
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 status: conversion tooling available, production cutover pending
 ```

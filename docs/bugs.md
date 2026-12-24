@@ -86,6 +86,7 @@ _(empty; populated at triage)_
 - 🔴 `2026-09-07` `/ping` stopped registering as a slash command; `9d9bc68` (nova-w2 phase 2) moved its registration into `loader.py`'s `BASE_PACKAGE`, wired via `load_base()` from `_do_ready_init()` on `on_ready` - after pycord's connect-time `auto_sync_commands` had already run a bulk overwrite without it. since `sync_commands()` deletes anything registered on discord but missing locally by default, that first sync deleted an already-live `/ping`, leaving a second, unguarded `bot.sync_commands()` later in the same ready path to silently carry the only chance of restoring it. moved `/ping` back to synchronous registration in `_register_core_commands()`, before `bot.run()` connects, matching its pre-nova-w2 position; `BASE_PACKAGE` no longer carries a `ping` entry
 - 🔴 `2026-12-23` `apps/bot/nova_core/tasks/db_backup.py` failed external compression could leave a zero-byte backup at the final path. reproduced with bzip2 absent from PATH. switched to Python compression, verified staging and atomic publication. production restore verification pending
 - 🔴 `2026-12-23` `scripts/deploy.py` left the version bump off remote `trunk` and rolled back healthy releases on push failure. both deploy paths now check branch ancestry and publish the tested commit to both branches with its tag after health checks. verified rejection and retry using a local git remote
+- 🔴 `2026-12-24` the starboard and ccboard manifests registered `/stars` and `/cc` again after extension setup. removed both duplicate registrations and verified the pending global command list after both features load
 
 ---
 
@@ -136,8 +137,8 @@ read every entry in full, assign severity + disposition, and surface patterns wh
 ### metadata
 
 ```yaml
-last_updated: 2026-12-23
-total_resolved: 10
+last_updated: 2026-12-24
+total_resolved: 11
 ```
 
 ## open

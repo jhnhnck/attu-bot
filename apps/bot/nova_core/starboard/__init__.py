@@ -131,13 +131,6 @@ async def _on_raw_reaction_clear_emoji(payload) -> None:
         )
 
 
-def _setup_commands(bot) -> None:
-    """register starboard slash commands; deferred import to avoid circular dependency."""
-    from nova_core.commands.stars import setup as _setup
-
-    _setup(bot)
-
-
 def __getattr__(name: str):
     # pep 562 lazy attribute - defers FeatureManifest import until first access to break
     # circular import: manifest->tasks->message_backfill->client.messages->database.models->starboard.documents->starboard
@@ -152,7 +145,6 @@ def __getattr__(name: str):
                 'on_raw_reaction_clear': _on_raw_reaction_clear,
                 'on_raw_reaction_clear_emoji': _on_raw_reaction_clear_emoji,
             },
-            setup=_setup_commands,
             guild_config_key='starboard',
             guild_config_model=GuildStarboard,
             document_classes=[StarredMessageDocument],

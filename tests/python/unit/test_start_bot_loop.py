@@ -405,3 +405,28 @@ class TestSingletonCreation:
 
     def test_extensions_list_is_not_empty(self):
         assert len(nova_core.extensions_list) > 0
+
+
+async def test_board_commands_registered_once_after_feature_loading():
+    """exercise real command setup and pycord registration, which the startup orchestration tests mock."""
+    import importlib
+    from unittest.mock import MagicMock
+
+    import discord
+
+    from nova_core import ccboard, starboard
+    from nova_core.loader import FeatureContext
+
+    bot = discord.Bot(intents=discord.Intents.none())
+    with patch.object(nova_core, 'bot', bot):
+        nova_core._register_core_commands()
+        for extension in nova_core.extensions_list:
+            importlib.import_module(extension).setup(bot)
+    loader = FeatureContext(bot, MagicMock(), MagicMock(), MagicMock())
+    with patch.object(starboard, 'init_repos'), patch.object(ccboard, 'init_repos'):
+        loader.load_all(['nova_core.starboard', 'nova_core.ccboard'])
+    names = [command.name for command in bot.pending_application_commands if command.guild_ids is None]
+    assert names.count('ping') == 1
+    assert names.count('stars') == 1
+    assert names.count('cc') == 1
+    assert len(names) == len(set(names))

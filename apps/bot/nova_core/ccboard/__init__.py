@@ -175,13 +175,6 @@ async def _on_raw_reaction_clear_emoji(payload) -> None:
     )
 
 
-def _setup_commands(bot) -> None:
-    """register ccboard slash commands; deferred import to avoid circular dependency."""
-    from nova_core.commands.cc_stars import setup as _setup
-
-    _setup(bot)
-
-
 # import task singletons after all module-level state is defined so that auditor.py and
 # manager.py can safely do `from nova_core import ccboard` at their module top level and
 # receive a partial-but-usable module (all utilities are already defined above).
@@ -198,7 +191,6 @@ manifest = FeatureManifest(
         'on_raw_reaction_clear': _on_raw_reaction_clear,
         'on_raw_reaction_clear_emoji': _on_raw_reaction_clear_emoji,
     },
-    setup=_setup_commands,
     guild_config_key='ccboard',
     guild_config_model=GuildCCBoard,
     document_classes=[ReactionDocument, BoardEntryDocument],
