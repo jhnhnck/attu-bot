@@ -204,6 +204,8 @@ migrate one guild at a time. `scripts/nova_admin.py` sends `POST /api/admin/ops/
 1. rehearse against an isolated restored copy with a controlled Discord target. check counts, elapsed time, an interrupted import and the watcher versus recount on the same message. verify one active vote per user and correct totals
 2. before any production settings or data changes, take a fresh backup of the database including guild settings, messages, starboard and all three CCBoard collections. record the snapshot identifier and timestamp. verify a restore in isolation and compare counts
 3. select the intended guild with `guild use <slug>`. check `guild status`, `feature list`, `config list starboard` and `config list ccboard`. stop if CCBoard is already active or contains data for this guild
+   If a settings request fails, read the stored section again before retrying. A database write can succeed before cache invalidation or bot reload fails. After restoring bridge connectivity, run `reload guild` for the selected guild and verify the settings before preview.
+
 4. keep CCBoard off. set `ccboard.channel_id` to the existing board channel and give every legacy emoji a weight. replace the example custom emoji IDs with the guild's IDs
 
 ```text

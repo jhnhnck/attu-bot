@@ -148,3 +148,11 @@ preview and confirmed conversion apply the same per-guild corrections before imp
 offline preview of the 2026-12-23_124415 backup with three corrections yielded 6,288 entries from 6,297 legacy rows after seven exclusions and two merges. three overlapping votes counted once and one star was added. projected 18,704 reactions, 5,109 existing post links and 16 qualifying unlinked entries. two snapshots remain missing. verify the reply content for #146 and #199 and image for #217 during authorized live validation.
 
 checks before commit - unit yes (1,300), component yes (196), integration yes (21), isolated FerretDB yes (14, fixture removed), guild config roundtrip yes, admin validation and reload yes, private review roundtrip and links yes (238 decisions, 414 links), backup preview yes, docs and diff yes, touched formatting yes, new lint findings no. repository lint and formatting clean no (118 existing findings, 21 in touched files, three unrelated formatting differences). new commands, decorators, routes and schema migrations n/a. live Discord, production changes, deployment and remote landing no. phase 1 remains open.
+
+### 2026-12-24 - linked account rehearsal and bridge JSON requests
+
+the operator reported ccboard off and starboard on. the production status request failed with 422 at the bot and 500 at the admin server. reproduced offline with the real bridge client and bot router. declaring the signed bytes as JSON fixed status, conversion preview, invalidation and reload in the regression test. production status remains unverified.
+
+the private setup command now includes the operator's account pair. offline preview on the same backup yielded 6,288 entries, 18,700 imported reactions, 111 self-votes skipped, five linked votes suppressed, 5,109 linked posts and 16 qualifying unlinked entries. no live settings changed.
+
+checks before commit - unit yes (1,345), component yes (196), integration yes (21), bridge request regression yes, private setup parsing and backup preview yes, docs and diff yes, touched formatting yes, new lint findings no. repository lint and formatting clean no (118 existing findings and three unrelated format differences). new commands, routes, schema and config fields n/a. live Discord, deployment and remote landing no.

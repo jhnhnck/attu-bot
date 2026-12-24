@@ -142,6 +142,8 @@ small http server (uvicorn, port 5050) running inside the bot process. the serve
 
 the signed router supplies the `/bridge` prefix. use `/ops/...` on the router and `/bridge/ops/...` in the server client, including `/bridge/ops/info/epoch` and `/bridge/ops/info/year-stats`.
 
+send the exact signed JSON bytes with `Content-Type: application/json` so the bot can validate request models.
+
 signing payload: `ts\nMETHOD\npath\nbody`. header: `x-bridge-signature: t=<ts>,v1=<hex_digest>`. client is `apps/server/attu_server/bridge_client.py`; CLI for manual calls is `scripts/bridge_curl.py`.
 
 ## package: `packages/attu-wiki/attu_wiki/`

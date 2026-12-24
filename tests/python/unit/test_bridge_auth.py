@@ -261,3 +261,32 @@ def test_signed_calendar_requests(client, bridge_config, make_guild, monkeypatch
     assert stats['current_year'] == 86
     assert stats['epoch_year'] == 85
     assert stats['epoch_time'] == 1700000000
+
+
+async def test_admin_client_signed_json_reaches_bot(bridge_config):
+    """exercise actual HTTP encoding and body validation omitted by mocked admin forwarding and manual bridge headers."""
+    import httpx
+    from attu_server.bridge_client import BridgeClient
+    from attu_server.config import BridgeConfig
+
+    from nova_core.bridge.router import build_app
+    from nova_core.ccboard import maintenance, migration
+    from nova_core.client.core import config
+
+    settings = BridgeConfig(secret=bridge_config.secret)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=build_app()), base_url=settings.bot_url) as client:
+        with patch('attu_server.bridge_client.httpx.AsyncClient', return_value=client):
+            bridge = BridgeClient(settings)
+        payload = {'guild_id': '111', 'resume': False}
+        with patch.object(maintenance, 'status', return_value={'state': 'idle'}) as status:
+            assert await bridge.post_op('/bridge/ops/ccboard/status', payload, timeout=3600.0) == {'state': 'idle'}
+            status.assert_awaited_once_with(111)
+        with patch.object(migration, 'convert_guild', return_value={'entries_processed': 1}) as preview:
+            result = await bridge.post_op('/bridge/ops/ccboard/convert', {**payload, 'dry_run': True})
+            assert result['dry_run'] is True
+            preview.assert_awaited_once_with(111)
+        with patch('nova_core.bridge.router.di.invalidate_guild_cache') as invalidate, patch.object(config, 'load_guild', return_value=True) as reload_guild:
+            await bridge.invalidate_guild_cache(111)
+            await bridge.trigger_reload('guild', 111)
+            invalidate.assert_called_once_with(111)
+            reload_guild.assert_awaited_once_with(111)

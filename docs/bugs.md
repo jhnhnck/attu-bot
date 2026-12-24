@@ -90,6 +90,7 @@ _(empty; populated at triage)_
 - 🔴 `2026-12-24` pycord rejected the full channel list when it encountered type 20. the bridge now falls back to available gateway channels, and the admin CLI can skip channel and role lookups with `guild use <slug> --no-cache`
 - 🔴 `2026-12-24` ctrl+c in the admin CLI printed a traceback. interrupts now exit cleanly at the prompt or stop waiting on an active command. a blank line no longer repeats the previous operation
 - 🔴 `2026-12-24` thirteen bridge operation paths included the router prefix twice. corrected the mounts and verified signed epoch and year stats requests at the paths used by the admin server
+- 🔴 `2026-12-24` `apps/server/attu_server/bridge_client.py` sent signed JSON bytes without a content type. the bot returned 422 on ccboard status and the server surfaced 500. verified the corrected header with the real client and in-memory bot router for status, preview, cache invalidation and reload
 
 ---
 
@@ -141,7 +142,7 @@ read every entry in full, assign severity + disposition, and surface patterns wh
 
 ```yaml
 last_updated: 2026-12-24
-total_resolved: 14
+total_resolved: 15
 ```
 
 ## open

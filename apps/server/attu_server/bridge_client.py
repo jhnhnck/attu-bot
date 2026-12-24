@@ -58,6 +58,9 @@ class BridgeClient:
         body = b'' if json is None else httpx.Request(method, path, json=json).content
         sig = _sign(self._cfg.secret, method, path, body)
         headers = {SIGNATURE_HEADER: sig}
+        if json is not None:
+            # sending the signed bytes via content= bypasses httpx's automatic JSON header
+            headers['Content-Type'] = 'application/json'
         try:
             kw: dict[str, Any] = {'content': body or None, 'headers': headers}
             if params:
