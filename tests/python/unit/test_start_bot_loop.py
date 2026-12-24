@@ -225,24 +225,19 @@ class TestLoadExtensions:
         with patch.object(nova_core.bot, 'load_extension') as mock_load:
             nova_core._load_extensions()
 
-        assert mock_load.call_count == 12
-        mock_load.assert_has_calls(
-            [
-                call('nova_core.commands.cc_stars'),
-                call('nova_core.commands.debug'),
-                call('nova_core.commands.eggs'),
-                call('nova_core.commands.fix'),
-                call('nova_core.commands.link'),
-                call('nova_core.commands.marker'),
-                call('nova_core.commands.query'),
-                call('nova_core.commands.remind'),
-                call('nova_core.commands.stars'),
-                call('nova_core.commands.time'),
-                call('nova_core.commands.wiki'),
-                call('nova_core.commands.year'),
-            ],
-            any_order=False,
-        )
+        assert mock_load.call_args_list == [
+            call('nova_core.commands.debug'),
+            call('nova_core.commands.eggs'),
+            call('nova_core.commands.fix'),
+            call('nova_core.commands.link'),
+            call('nova_core.commands.marker'),
+            call('nova_core.commands.query'),
+            call('nova_core.commands.remind'),
+            call('nova_core.commands.stars'),
+            call('nova_core.commands.time'),
+            call('nova_core.commands.wiki'),
+            call('nova_core.commands.year'),
+        ]
 
     def test_extension_load_failure_raises(self):
         """a failed extension load propagates the exception from _load_extensions"""
@@ -428,5 +423,8 @@ async def test_board_commands_registered_once_after_feature_loading():
     names = [command.name for command in bot.pending_application_commands if command.guild_ids is None]
     assert names.count('ping') == 1
     assert names.count('stars') == 1
-    assert names.count('cc') == 1
+    assert 'cc' not in names
+    stars = next(command for command in bot.pending_application_commands if command.name == 'stars')
+    leaderboard = next(option for option in stars.to_dict()['options'] if option['name'] == 'leaderboard')
+    assert [option['name'] for option in leaderboard['options']].count('top-messages') == 1
     assert len(names) == len(set(names))

@@ -60,8 +60,7 @@ For edits, switch to `trunk` inside `docs/` and pull with `--ff-only` before mak
   - **/stars leaderboard most-stars**: top users by total stars received
   - **/stars leaderboard most-starred**: top users by number of messages on the starboard
   - **/stars leaderboard most-given**: top users by total stars given
-- **/cc stars**: ccboard browsing and leaderboards
-  - **/cc stars top-messages**: top messages by stars
+  - **/stars leaderboard top-messages**: top 10 messages by net points when CCBoard is enabled
 
 - **/link family**: FamilyEcho family trees
   - **/link family list**: lists all registered family trees

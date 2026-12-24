@@ -9,7 +9,7 @@ from discord import ApplicationCommand, ApplicationContext, Bot, SlashCommandGro
 
 from nova_core.client.core import config
 from nova_core.client.embeds import ui_emoji
-from nova_core.client.util import theme_color
+from nova_core.client.util import format_message_link, theme_color
 
 
 logger = structlog.stdlib.get_logger(__name__)
@@ -409,6 +409,44 @@ async def stars_most_given(ctx: ApplicationContext):
         return
     rows = await sb_repo.leaderboard_most_given(guild_id, limit=_PAGE_SIZE)
     await _leaderboard_embed(ctx, rows, 'total_given', 'stars given', 'Most Stars Given')
+
+
+async def _cc_top_messages_embed(ctx: ApplicationContext, entries: list, guild_id: int, title: str, *, points_label: str = 'stars') -> None:
+    """build and send a numbered top-messages embed from BoardEntryDocument list."""
+    if not entries:
+        await ctx.respond(f'no data yet for {title.lower()} {ui_emoji("rockball_player")}', ephemeral=True)
+        return
+
+    lines = []
+    for i, entry in enumerate(entries[:_PAGE_SIZE], start=1):
+        jump_url = format_message_link(guild_id, entry.channel_id, entry.message_id)
+        lines.append(f'**{i}.** {jump_url} - **{entry.net_points}** {points_label}')
+
+    embed = discord.Embed(title=title, description='\n'.join(lines), color=theme_color())
+    await ctx.respond(embed=embed)
+
+
+@leaderboard_group.command(name='top-messages', description='show the top 10 messages by net points')
+async def stars_top_messages(ctx: ApplicationContext):
+    guild_id = ctx.guild.id
+    try:
+        guild_config = config.guild(guild_id)
+    except Exception:
+        await ctx.respond("I couldn't load this server's config", ephemeral=True)
+        return
+
+    if not guild_config.ccboard.enabled:
+        await ctx.respond('ccboard is disabled on this server', ephemeral=True)
+        return
+
+    try:
+        entry_repo = _get_entry_repo()
+    except RuntimeError:
+        await ctx.respond("the ccboard isn't ready yet", ephemeral=True)
+        return
+
+    entries = await entry_repo.leaderboard_top_messages(guild_id, limit=_PAGE_SIZE)
+    await _cc_top_messages_embed(ctx, entries, guild_id, 'Top Messages', points_label=guild_config.ccboard.points_label)
 
 
 # --- extension def ---
