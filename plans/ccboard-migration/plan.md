@@ -83,5 +83,6 @@ see the [operator results](log.md#attu-project) for counts and exceptions. produ
 - [ ] confirm the pre-cutover archive passed integrity checks. record the controlled watcher and auditor check or an explicit decision on the remaining rehearsal gap
 - [ ] verify the Attu manager drained the regeneration queue. inspect existing links, media and scores, and account for the 15 originally unlinked qualifying entries. review the three skipped channels for intended exclusions or outstanding recovery
 - [ ] verify live reaction changes on originals and board posts during a controlled recheck. check one vote per linked person, shared leaderboard credit, streaks and the posted/unposted split in `/stars random` and `/stars lost`
-- [ ] confirm Playground intake and exclusions after opening, then verify a permitted post and its reactions. confirm excluded channels stay out of storage and the board
+- [x] Playground intake enabled with all eight exclusions and `30/90` retention confirmed by readback
+- [ ] verify a permitted Playground post and its reactions. confirm excluded channels stay out of storage and the board
 - [ ] record the observation period and final feature state for both guilds. check for recurring duplicates or unresolved edits before retiring legacy code

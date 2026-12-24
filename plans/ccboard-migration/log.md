@@ -178,7 +178,9 @@ operator results supersede the earlier pending status and override checks. the a
 
 #### jhn's Playground
 
-the secondary guild had empty legacy settings. opening explicitly disabled legacy Starboard. the year lookup write persisted despite a bridge timeout. the operator then enabled CCBoard and verified current permissions with 33 passing, zero missing, zero unknown and 12 skipped. the latest intake readback was disabled with eight exclusions. retention was indefinite at preview. no final intake or retention readback was supplied. this is a new board with no reported historical conversion.
+the secondary guild had empty legacy settings. opening explicitly disabled legacy Starboard. the year lookup write persisted despite a bridge timeout. the operator then enabled CCBoard and verified current permissions with 33 passing, zero missing, zero unknown and 12 skipped. this is a new board with no reported historical conversion.
+
+the operator reviewed 3,694 messages due under the proposed policy, then confirmed `30/90` retention and enabled intake by reading both settings back. the final permission check passed 33 checks with zero missing, zero unknown and 12 skipped. all eight history exclusions matched the saved channel IDs. the feature list confirmed CCBoard and year lookup on, legacy Starboard off. the preview count does not establish how many records the retention task removed. live posting, reactions and exclusion behavior remain unverified.
 
 #### verification and landing
 
