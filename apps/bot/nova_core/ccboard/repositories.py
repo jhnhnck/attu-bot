@@ -3,11 +3,15 @@
 
 from collections import Counter
 
-from pymongo import ASCENDING
+from pymongo import ASCENDING, DESCENDING
 from pymongo.asynchronous.database import AsyncDatabase
 
 from nova_core.ccboard.documents import BoardEntryDocument, ReactionDocument, credited_author
 from nova_core.config import GuildCCBoard
+
+
+# a recent board post can reference a much older original
+_BOARD_ORDER = [('starboard_message_id', DESCENDING), ('message_id', DESCENDING)]
 
 
 class ReactionRepository:
@@ -272,7 +276,7 @@ class EntryRepository:
         return result.modified_count
 
     async def find_settled(self, guild_id: int, *, now: int, debounce_seconds: int = 60, limit: int = 50) -> list[BoardEntryDocument]:
-        """return up to `limit` dirty entries whose last reaction is at least `debounce_seconds` old."""
+        """pick settled edits newest first, then unlinked entries by original message ID."""
         cursor = (
             self
             .db[self.COLLECTION]
@@ -281,6 +285,7 @@ class EntryRepository:
                 'is_dirty': True,
                 'last_reaction_at': {'$lte': now - debounce_seconds},
             })
+            .sort(_BOARD_ORDER)
             .limit(limit)
         )
         docs = await cursor.to_list(length=limit)
@@ -383,9 +388,9 @@ class EntryRepository:
         return [BoardEntryDocument(**{k: v for k, v in doc.items() if k != '_id'}) for doc in docs]
 
     async def linked_posts(self, guild_id: int) -> list[tuple[int, int]]:
-        """stable list of original and post IDs for an edit-only pass."""
-        cursor = self.db[self.COLLECTION].find({'guild_id': guild_id, 'starboard_message_id': {'$ne': None}}, {'message_id': 1, 'starboard_message_id': 1})
-        return sorted([(row['message_id'], row['starboard_message_id']) async for row in cursor])
+        """snapshot original and post IDs in newest-first board order for a new edit pass."""
+        cursor = self.db[self.COLLECTION].find({'guild_id': guild_id, 'starboard_message_id': {'$ne': None}}, {'message_id': 1, 'starboard_message_id': 1}).sort(_BOARD_ORDER)
+        return [(row['message_id'], row['starboard_message_id']) async for row in cursor]
 
 
 class MaintenanceRepository:

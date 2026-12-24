@@ -602,17 +602,19 @@ async def test_resume_interrupted_vote_copy(convert_repos, monkeypatch):
         await migration.convert_guild(test_guild, dry_run=False, resume=True)
 
 
-async def test_linked_only_resumes_without_publishing(convert_repos, monkeypatch):
+@pytest.mark.parametrize('legacy_order', [False, True])
+async def test_linked_only_resumes_without_publishing(convert_repos, monkeypatch, legacy_order):
     from unittest.mock import AsyncMock, MagicMock
 
     import discord
 
-    from nova_core.ccboard import maintenance, migration
+    from nova_core.ccboard import maintenance, migration, repositories
 
     cfg = convert_repos['cfg']
     cfg.starboard.enabled = cfg.ccboard.enabled = False
-    for offset in range(5):
-        await convert_repos['sb'].upsert(_starred(msg_id + offset, starboard_message_id=sb_post_id + offset if offset < 4 else None, reactions={'⭐': [user_1, user_2] if offset else [user_1]}))
+    posts = [sb_post_id + 3, sb_post_id + 1, sb_post_id + 2, sb_post_id, None]
+    for offset, post in enumerate(posts):
+        await convert_repos['sb'].upsert(_starred(msg_id + offset, starboard_message_id=post, reactions={'⭐': [user_1, user_2] if offset else [user_1]}))
         await convert_repos['msg'].upsert(_message(msg_id + offset))
     await migration.convert_guild(test_guild, dry_run=False)
     channel = MagicMock()
@@ -620,8 +622,11 @@ async def test_linked_only_resumes_without_publishing(convert_repos, monkeypatch
     response = MagicMock()
     edit = AsyncMock(side_effect=[None, TimeoutError, discord.NotFound(response, 'missing'), discord.Forbidden(response, 'forbidden')])
     channel.get_partial_message.return_value.edit = edit
-    with pytest.raises(TimeoutError):
-        await maintenance.start(test_guild, 'linked', resume=False, background=False)
+    with monkeypatch.context() as initial_run:
+        if legacy_order:
+            initial_run.setattr(repositories, '_BOARD_ORDER', [('message_id', 1)])
+        with pytest.raises(TimeoutError):
+            await maintenance.start(test_guild, 'linked', resume=False, background=False)
     status = await maintenance.status(test_guild)
     assert (status['completed'], status['total']) == (1, 4)
     assert edit.await_args_list[0].kwargs['content'].startswith('**1 stars** | ')
@@ -634,13 +639,14 @@ async def test_linked_only_resumes_without_publishing(convert_repos, monkeypatch
     result = await maintenance.start(test_guild, 'linked', resume=True, background=False)
     assert result['stats'] == {'edited': 1, 'missing': 1, 'forbidden': 1, 'changed': 1, 'excluded': 0}
     assert result['completed'] == 4
-    assert [call.args[0] for call in channel.get_partial_message.call_args_list] == [sb_post_id, sb_post_id + 1, sb_post_id + 1, sb_post_id + 2]
+    expected = [3, 1, 1, 2] if legacy_order else [3, 2, 2, 1]
+    assert [call.args[0] for call in channel.get_partial_message.call_args_list] == [sb_post_id + offset for offset in expected]
     channel.send.assert_not_called()
     channel.get_partial_message.return_value.reply.assert_not_called()
-    for offset in range(5):
+    for offset, post in enumerate(posts):
         entry = await convert_repos['entry'].get(msg_id + offset)
         assert not entry.is_dirty
-        assert entry.starboard_message_id == (sb_post_id + offset if offset < 3 else None)
+        assert entry.starboard_message_id == (None if offset == 3 else post)
 
 
 async def test_scheduler_and_checkpoint_ownership(convert_repos):
