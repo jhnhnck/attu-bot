@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """tests.python.unit.test_nova_admin | _AdminSession state transitions and slug resolution."""
 
+import json
 import os
 import time as _time
 
@@ -33,6 +34,46 @@ def _resp(data, status=200):
 def _session():
     """create a fresh _AdminSession with test credentials."""
     return _AdminSession(api_key='test-key', server_url='http://localhost:8000')
+
+
+@pytest.mark.parametrize('args', ['{link} --json', '--json {link}'])
+def test_inspect_message_json_preserves_full_response(args, capsys):
+    client = MagicMock()
+    data = {
+        'id': '123456789012345678',
+        'author': {'name': 'author', 'id': '42'},
+        'channel_id': '22',
+        'content': 'a' * 250 + '\n⭐',
+        'embeds': [{'description': 'full preview'}],
+        'attachments': [{'filename': 'clip.mp4', 'url': 'https://example.org/clip.mp4'}],
+        'pinned': False,
+        'edited_at': None,
+    }
+    client.request.return_value = _resp(data)
+    link = f'https://discord.com/channels/11/22/{data["id"]}'
+    AdminCmd(_session(), client).onecmd('inspect message ' + args.format(link=link))
+    output = capsys.readouterr().out
+    assert json.loads(output) == data
+    assert '⭐' in output
+    assert client.request.call_args.kwargs['params'] == {'guild_id': 11, 'channel_id': 22, 'message_id': int(data['id'])}
+
+
+def test_inspect_message_defaults_to_summary(capsys):
+    client = MagicMock()
+    client.request.return_value = _resp({'id': '33', 'channel_id': '22', 'author': {'name': 'author', 'id': '42'}, 'content': 'a' * 200 + 'hidden', 'embeds': [{'title': 'hidden'}]})
+    AdminCmd(_session(), client).onecmd('inspect message https://discord.com/channels/11/22/33')
+    output = capsys.readouterr().out
+    assert 'embeds:   1' in output
+    assert 'a' * 200 + '...' in output
+    assert 'hidden' not in output
+
+
+@pytest.mark.parametrize('args', ['--json', '--json --json', 'https://discord.com/channels/11/22/33 --unknown'])
+def test_inspect_message_bad_flags_do_not_send_request(args, capsys):
+    client = MagicMock()
+    AdminCmd(_session(), client).onecmd(f'inspect message {args}')
+    client.request.assert_not_called()
+    assert 'usage: inspect message' in capsys.readouterr().out
 
 
 # --- get_guilds ---

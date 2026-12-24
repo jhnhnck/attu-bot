@@ -597,15 +597,15 @@ class AdminCmd(cmd.Cmd):
     # --- inspect ---
 
     def do_inspect(self, arg: str) -> None:
-        """inspect message <discord-message-link>."""
-        parts = arg.split(None, 1)
-        if not parts or parts[0] != 'message':
-            print('usage: inspect message <discord-message-link>')
-            return
-        if len(parts) < 2:
-            print('usage: inspect message <discord-message-link>')
-            return
-        link = parts[1].strip()
+        """inspect message <discord-message-link> [--json]"""
+        match arg.split():
+            case ['message', link] if not link.startswith('-'):
+                as_json = False
+            case ['message', link, '--json'] | ['message', '--json', link] if not link.startswith('-'):
+                as_json = True
+            case _:
+                print('usage: inspect message <discord-message-link> [--json]')
+                return
         parsed = _parse_message_link(link)
         if parsed is None:
             print('could not parse message link - expected: https://discord.com/channels/GUILD/CHANNEL/MESSAGE')
@@ -617,7 +617,9 @@ class AdminCmd(cmd.Cmd):
             '/api/admin/ops/inspect/message',
             params={'guild_id': guild_id, 'channel_id': channel_id, 'message_id': message_id},
         )
-        if result is not None:
+        if result is not None and as_json:
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+        elif result is not None:
             print(f'message:  {result["id"]}')
             print(f'author:   {result["author"]["name"]} ({result["author"]["id"]})')
             print(f'channel:  {result["channel_id"]}')
