@@ -60,3 +60,9 @@ Local checks on 2026-12-24. Tests yes (1,597 passed including 11 simulated publi
 The tag pipeline owns verification for `--release`. The script updates the lockfile and pushes trunk and the tag atomically. Reserve the exact title `chore(deploy): release X.Y.Z` for this push. GitLab skips that trunk push by title alone. The legacy deploy path keeps both local tests.
 
 Local verification on trunk passed with 1,413 unit, 202 component and 21 integration tests. Temporary Git remotes covered patch, minor, year rollover, rejected publication and lock failure. Offline YAML checks confirmed tag precedence, title matching and the publication dependency. Live pipeline counts, failure blocking and rollout remain operator checks.
+
+## Manual tag pipelines on 2026-12-24
+
+The operator saw only verification for 91.0.0, including a manual run after protecting tags. That revision only allowed push pipelines to publish. Allow GitLab UI pipelines on protected numeric tags as well. Keep the verification dependency and serialized publication. Use a new patch tag for the first live check.
+
+Local checks passed for 72 source, protection and tag combinations on each workflow revision and all 70 deploy tests. Live publication and rollout remain unverified.

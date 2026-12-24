@@ -160,7 +160,7 @@ optional isolated work uses a branch in `.worktrees/<slug>/`. `scripts/dev-funct
 
 ### tagged images and manual rollout
 
-GitLab runs the dev Compose tests for branches, merge requests and tags. Use an isolated Docker-in-Docker runner tagged `docker` with an amd64 daemon, as in nova-discord. Enable the GitLab Container Registry and protect release tags so only release operators can create them. Only protected numeric tags pushed to GitLab (for example `85.1.6`) publish images after verification. Unprotected tags run tests only. Use GitLab's built-in registry credentials in CI. Keep production secrets off the runner.
+GitLab runs the dev Compose tests for branches, merge requests and tags. Use an isolated Docker-in-Docker runner tagged `docker` with an amd64 daemon, as in nova-discord. Enable the GitLab Container Registry and protect release tags so only release operators can create them. GitLab publishes images after verification for protected numeric tags on push or when you start a pipeline from the GitLab UI. Unprotected tags run tests only. Use GitLab's built-in registry credentials in CI. Keep production secrets off the runner.
 
 From a clean trunk checkout with release tags fetched, preview and then publish a patch with these commands. Both `patch` and `minor` read `~/.attu-epoch.toml`. When the Attu year advances, either starts the new year at `YEAR.0.0`. Within the same year, `patch` increments the patch number and `minor` starts the next minor line.
 
@@ -172,7 +172,9 @@ uv run python scripts/deploy.py patch --release
 
 The script bumps the version, updates `uv.lock` and atomically pushes trunk and the tag without running local tests. GitLab skips the duplicate trunk push pipeline for the generated `chore(deploy): release X.Y.Z` title. The tag pipeline runs the full suite before publishing images. The script leaves the prod branch and running services alone. If the push is interrupted, inspect origin and use the printed retry command. A failed tag pipeline leaves the tag in Git. Retry transient failures on that tag or commit a fix and cut a new version.
 
-A single protected Git tag such as `91.2.3` runs one tag pipeline. The publish job builds each runtime image once. After both exact versions pass their checks, the job updates the Docker tags `91.2` and `91` on both repositories. These are registry aliases, so they create no additional Git tags or pipelines. A late patch on an older minor line can advance that line without moving the major tag backward. Keep the short tags mutable and restrict registry writes to trusted publishers.
+To rerun publication, open **Build > Pipelines > New pipeline** and select the protected numeric tag, for example `91.2.3`. Selecting `trunk` runs verification only. The pipeline uses the CI configuration stored in the selected tag. For tags with the older push-only rule, including `91.0.0`, cut a new patch release containing the updated rule.
+
+A push of a protected Git tag such as `91.2.3` runs one tag pipeline. The publish job builds each runtime image once. After both exact versions pass their checks, the job updates the Docker tags `91.2` and `91` on both repositories. These are registry aliases, so they create no additional Git tags or pipelines. A late patch on an older minor line can advance that line without moving the major tag backward. Keep the short tags mutable and restrict registry writes to trusted publishers.
 
 Copy `docker-compose.release.yml` to the host once. Set the project registry path (without a service name) and version in the host's existing `.env`. Use the real registry path and a major with a successful publish job.
 
