@@ -290,3 +290,41 @@ async def test_admin_client_signed_json_reaches_bot(bridge_config):
             await bridge.trigger_reload('guild', 111)
             invalidate.assert_called_once_with(111)
             reload_guild.assert_awaited_once_with(111)
+
+
+def test_signed_permission_audit(client, bridge_config, make_guild, monkeypatch):
+    import json
+    from unittest.mock import AsyncMock, MagicMock
+
+    from nova_core.client.core import bot
+
+    path = '/bridge/ops/permissions'
+
+    def send(**data):
+        body = json.dumps(data).encode()
+        signature = _sign(bridge_config.secret, 'POST', path, body, int(time.time()))
+        return client.post(path, content=body, headers={'x-bridge-signature': signature, 'content-type': 'application/json'})
+
+    cfg = make_guild(guild_id=111)
+    cfg.ccboard.enabled = True
+    cfg.ccboard.channel_id = 0
+    guild = MagicMock(id=111, unavailable=False, channels=[MagicMock(id=333)], active_threads=AsyncMock(return_value=[]))
+    guild.fetch_channels = AsyncMock(return_value=guild.channels)
+    monkeypatch.setattr(bot, 'get_guild', lambda _: guild)
+    monkeypatch.setattr(bot, 'is_ready', lambda: True)
+    monkeypatch.setattr(bot, '_bot_initialized', False)
+    assert client.post(path, json={'guild_id': '111'}).status_code == 401
+    assert send(guild_id='999').status_code == 404
+    assert send(guild_id='111', preview={'guild_id': '999'}).status_code == 400
+    assert send(guild_id='111').status_code == 503
+    guild.active_threads.assert_not_called()
+    monkeypatch.setattr(bot, '_bot_initialized', True)
+    report = send(guild_id='111', preview={'guild_id': '111', 'welcome': '444'}).json()
+    assert report['preview']
+    assert not report['ok']
+    assert report['checks'][0]['target_id'] == '444'
+    current = send(guild_id='111').json()
+    assert not current['preview']
+    assert not current['ok']
+    assert current['checks'][0]['feature'] == 'ccboard'
+    assert cfg.ccboard.channel_id == 0

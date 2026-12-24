@@ -8,6 +8,7 @@ import structlog
 from fastapi import APIRouter, Depends, FastAPI, HTTPException
 from pydantic import BaseModel, StrictBool
 
+from attu_models.permissions import PermissionTargets, Snowflake
 from nova_core import __config_version__, __schema__
 from nova_core.bridge import discord_integration as di
 from nova_core.bridge.hmac import verify
@@ -416,6 +417,34 @@ async def ops_info_version() -> dict[str, Any]:
         'python': python_version(),
         'distro': f'{distro_info["ID"].capitalize()} {distro_info["VERSION_ID"]}',
     }
+
+
+class GuildPermissionRequest(BaseModel):
+    guild_id: Snowflake
+    preview: PermissionTargets | None = None
+
+
+@signed.post('/ops/permissions')
+async def ops_permissions(req: GuildPermissionRequest) -> dict[str, Any]:
+    from nova_core.bridge.permissions import audit_permissions, configured_targets
+
+    if int(req.guild_id) not in config.authorized_guilds:
+        raise HTTPException(status_code=404, detail='guild not found')
+    guild_id = int(req.guild_id)
+    if req.preview and req.preview.guild_id != req.guild_id:
+        raise HTTPException(status_code=400, detail='preview belongs to another guild')
+    if not bot._bot_initialized or not bot.is_ready() or guild_id not in config.valid_guilds:
+        raise HTTPException(status_code=503, detail='guild is not ready')
+    guild = bot.get_guild(guild_id)
+    if guild is None or guild.id != guild_id:
+        raise HTTPException(status_code=503, detail='guild unavailable')
+    cfg = config.guild(guild_id)
+    primary = config.get_guild_by_role('primary')
+    secondary = config.get_guild_by_role('secondary')
+    targets = req.preview or configured_targets(cfg, primary=primary is not None and primary.id == guild_id, emoji_host=secondary is not None and secondary.id == guild_id)
+    report = await audit_permissions(guild, targets, current_config=None if req.preview else cfg)
+    report['preview'] = req.preview is not None
+    return report
 
 
 @signed.get('/ops/info/year-stats')
