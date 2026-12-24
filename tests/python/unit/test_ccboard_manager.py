@@ -555,3 +555,92 @@ async def test_sweep_uses_escaped_display_name_of_primary():
     assert r'Old\_Name' in description
     assert '@everyone' not in description
     assert 'Alternate' not in description
+
+
+@pytest.fixture
+def video_post():
+    entry = _make_entry()
+    item = {'filename': 'SPOILER_clip.mp4', 'size': 4, 'content_type': 'video/mp4', 'url': 'https://cdn.discordapp.com/attachments/1/42/clip.mp4?expired'}
+    entry.snapshot.content = MessageContent(text='', attachments=[item])
+    board = _patched_channel()
+    board.guild.id = guild_id
+    board.guild.filesize_limit = 1024
+    source = board.guild.get_channel_or_thread.return_value
+    state = MagicMock(allowed_mentions=None)
+    state.http.get_from_cdn = AsyncMock(return_value=b'clip')
+    attachment = discord.Attachment(state=state, data=dict(item, id='42', url=item['url'].replace('expired', 'fresh')))
+    source.fetch_message = AsyncMock(return_value=MagicMock(attachments=[attachment]))
+    board.send.return_value.id = new_post_id
+    return entry, board, state, source
+
+
+async def test_video_post_refreshes_url_and_preserves_spoiler(video_post):
+    entry, board, state, source = video_post
+    with patch('nova_core.ccboard.manager._get_entry_repo', return_value=_patched_repo()), patch('nova_core.client.core.bot', _stub_get_channel(board)):
+        await ManagerTask()._sync_post(entry, _make_cfg(emojis={}))
+    source.fetch_message.assert_awaited_once_with(message_id)
+    state.http.get_from_cdn.assert_awaited_once_with('https://cdn.discordapp.com/attachments/1/42/clip.mp4?fresh')
+    board.send.assert_awaited_once()
+    payload = board.send.await_args.kwargs
+    assert payload['embeds'][0].description == '*no content*'
+    assert payload['files'][0].spoiler
+    assert payload['files'][0].fp.read() == b'clip'
+    assert payload['allowed_mentions'].to_dict()['parse'] == []
+
+
+async def test_video_edit_preserves_old_files_and_skips_duplicate_uploads(video_post):
+    """exercise real pycord multipart serialization since a mocked edit also accepts files on partial messages."""
+    import json
+
+    from discord.http import HTTPClient
+
+    from nova_core.ccboard.delivery import edit_post
+
+    entry, board, state, source = video_post
+    board.id = ccboard_channel_id
+    old = {'id': '29', 'filename': 'other.txt', 'size': 3, 'url': 'https://example.org/other.txt', 'proxy_url': 'https://example.org/other.txt'}
+    data = {'id': str(post_id), 'attachments': [old], 'embeds': [], 'edited_timestamp': None, 'type': 0, 'pinned': False, 'mention_everyone': False, 'tts': False, 'content': ''}
+    http = HTTPClient.__new__(HTTPClient)
+    http.request = AsyncMock(return_value=data)
+    state.http = http
+    board.fetch_message = AsyncMock(return_value=discord.Message(state=state, channel=board, data=data))
+    await edit_post(entry, _make_cfg(), board, post_id)
+    form = http.request.await_args.kwargs['form']
+    payload = json.loads(form[0]['value'])
+    assert [str(a['id']) for a in payload['attachments']] == ['29', '0']
+    assert form[1]['filename'] == 'SPOILER_clip.mp4'
+    assert payload['embeds'][0]['description'] == '*no content*'
+
+    uploaded = dict(old, id='99', filename='SPOILER_clip.mp4', size=4)
+    board.fetch_message.return_value = discord.Message(state=state, channel=board, data=dict(data, attachments=[old, uploaded]))
+    await edit_post(entry, _make_cfg(), board, post_id)
+    source.fetch_message.assert_awaited_once()
+    assert 'files' not in http.request.await_args.kwargs
+    assert 'attachments' not in http.request.await_args.kwargs['json']
+    assert http.request.await_args.kwargs['json']['embeds'][0]['description'] == '*no content*'
+
+
+@pytest.mark.parametrize('problem', ['oversize', 'missing', 'replaced', 'download', 'upload'])
+async def test_unavailable_video_keeps_the_board_post(video_post, problem):
+    from nova_core.ccboard.delivery import edit_post
+
+    entry, board, state, source = video_post
+    post = MagicMock(attachments=[], edit=AsyncMock())
+    board.fetch_message = AsyncMock(return_value=post)
+    if problem == 'oversize':
+        board.guild.filesize_limit = 3
+    elif problem == 'missing':
+        source.fetch_message.side_effect = discord.NotFound(MagicMock(status=404), 'missing')
+    elif problem == 'replaced':
+        source.fetch_message.return_value.attachments[0].id = 43
+    elif problem == 'download':
+        state.http.get_from_cdn.side_effect = TimeoutError
+    else:
+        post.edit.side_effect = [discord.HTTPException(MagicMock(status=413), 'too large'), None]
+    await edit_post(entry, _make_cfg(), board, post_id)
+    assert post.edit.await_count == (2 if problem == 'upload' else 1)
+    payload = post.edit.await_args.kwargs
+    assert 'files' not in payload
+    assert payload['embeds'][0].description == '*idk, see original message*'
+    assert str(message_id) in payload['content']
+    board.send.assert_not_called()

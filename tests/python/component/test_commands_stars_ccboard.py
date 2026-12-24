@@ -88,6 +88,20 @@ async def cc_repos(component_db, make_guild):
 
 
 class TestCCBoardStarsRandom:
+    async def test_video_defers_and_tracks_the_original_display(self, cc_repos, mock_ctx_factory):
+        from nova_core.commands.stars import stars_random
+
+        entry = _entry(msg_id_a)
+        entry.snapshot.content = MessageContent(text='', attachments=[{'filename': 'movie.MP4', 'size': 12}])
+        await cc_repos['entry'].upsert(entry)
+        ctx = mock_ctx_factory(guild_id=test_guild)
+        ctx.guild.filesize_limit = 10
+        ctx.interaction.edit_original_response = AsyncMock()
+        await stars_random(ctx)
+        ctx.defer.assert_awaited_once()
+        assert ctx.interaction.edit_original_response.await_args.kwargs['embeds'][0].description == '*idk, see original message*'
+        assert (await cc_repos['entry'].get(msg_id_a)).display_message_ids == [9999999999]
+
     async def test_random_returns_entry_with_board_post(self, cc_repos, mock_ctx_factory):
         """ccboard random: seeded entry with starboard_message_id appears in response."""
         await cc_repos['entry'].upsert(_entry(msg_id_a, positive_points=3, starboard_message_id=board_post_a))

@@ -7,7 +7,8 @@ from datetime import timedelta
 import discord
 import structlog
 
-from nova_core.ccboard.builder import build_content, build_embeds, format_board_user
+from nova_core.ccboard.builder import format_board_user
+from nova_core.ccboard.delivery import deliver, edit_post
 from nova_core.ccboard.documents import BoardEntryDocument, credited_author
 from nova_core.ccboard.repositories import EntryRepository
 from nova_core.client.core import config
@@ -161,7 +162,6 @@ class ManagerTask(BaseTask):
         from nova_core.client.core import bot
 
         entry_repo = _get_entry_repo()
-        content = build_content(entry, cfg)
 
         qualifies = cfg.qualifies_for_post(positive_points=entry.positive_points, net_points=entry.net_points)
         if entry.starboard_message_id is None and not qualifies:
@@ -175,17 +175,14 @@ class ManagerTask(BaseTask):
                 logger.warning(f'ccboard manager: channel {cfg.channel_id} unavailable: {err}')
                 return
 
-        embeds = build_embeds(entry, cfg)
-
         # no post yet: create one and announce sweeps on success
         if entry.starboard_message_id is None:
-            await self._create_post(entry, cfg, channel, content, embeds)
+            await self._create_post(entry, cfg, channel)
             return
 
         # post exists: edit in place, falling back to recreate / reply on errors
         try:
-            existing = channel.get_partial_message(entry.starboard_message_id)
-            await existing.edit(content=content, embeds=embeds)
+            await edit_post(entry, cfg, channel, entry.starboard_message_id)
             logger.debug(f'ccboard manager: updated post {entry.starboard_message_id} for message {entry.message_id}')
             return
         except discord.NotFound:
@@ -194,7 +191,7 @@ class ManagerTask(BaseTask):
             await entry_repo.set_starboard_message(entry.message_id, None)
             entry.starboard_message_id = None
             if qualifies:
-                await self._create_post(entry, cfg, channel, content, embeds)
+                await self._create_post(entry, cfg, channel)
             return
         except discord.Forbidden:
             if not qualifies:
@@ -207,9 +204,9 @@ class ManagerTask(BaseTask):
             try:
                 try:
                     old = channel.get_partial_message(entry.starboard_message_id)
-                    new_msg = await channel.send(content=content, embeds=embeds, reference=old)
+                    new_msg = await deliver(entry, cfg, channel.guild, channel.send, reference=old)
                 except discord.NotFound:
-                    new_msg = await channel.send(content=content, embeds=embeds)
+                    new_msg = await deliver(entry, cfg, channel.guild, channel.send)
                 await entry_repo.set_starboard_message(entry.message_id, new_msg.id)
                 await entry_repo.set_reply_created(entry.message_id)
                 emoji = _lowest_positive_emoji(cfg)
@@ -229,8 +226,6 @@ class ManagerTask(BaseTask):
         entry: BoardEntryDocument,
         cfg: GuildCCBoard,
         channel,
-        content: str,
-        embeds: list[discord.Embed],
     ) -> None:
         """send a new ccboard post, persist the id, react, and announce sweeps.
 
@@ -238,7 +233,7 @@ class ManagerTask(BaseTask):
         re-raise so the next tick retries cleanly.
         """
         entry_repo = _get_entry_repo()
-        new_msg = await channel.send(content=content, embeds=embeds, allowed_mentions=discord.AllowedMentions.none())
+        new_msg = await deliver(entry, cfg, channel.guild, channel.send)
         try:
             await entry_repo.set_starboard_message(entry.message_id, new_msg.id)
         except Exception:

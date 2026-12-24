@@ -16,7 +16,7 @@ from pydantic import BaseModel
 
 from attu_models import MessageDocument
 from nova_core.ccboard import get_lock, migration
-from nova_core.ccboard.builder import build_content, build_embeds
+from nova_core.ccboard.delivery import edit_post
 from nova_core.ccboard.migration import ConversionBlockedError
 from nova_core.ccboard.repositories import MaintenanceRepository
 from nova_core.client.core import bot, config
@@ -134,9 +134,8 @@ async def _edit_one(guild: GuildConfig, original: int, post: int) -> str:
             return 'excluded'
         channel = bot.get_channel(cfg.channel_id) or await bot.fetch_channel(cfg.channel_id)
         migration._check_board_settings(guild)
-        content = build_content(entry, cfg)
         try:
-            await channel.get_partial_message(post).edit(content=content, embeds=build_embeds(entry, cfg), allowed_mentions=discord.AllowedMentions.none())
+            await edit_post(entry, cfg, channel, post)
         except discord.NotFound:
             return 'missing'
         except discord.Forbidden:

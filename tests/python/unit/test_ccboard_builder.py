@@ -355,3 +355,23 @@ def test_display_names_use_posting_ids_without_changing_snapshots_or_credit():
     assert context.to_dict()['author'] == {'name': 'replying to Reply', 'url': reply_jump_url}
     assert entry.model_dump() == before
     assert build_embeds(entry, make_config())[1].author.name == 'Deleted User'
+
+
+def test_textless_media_and_empty_messages_have_distinct_fallbacks():
+    entry = make_entry(snapshot=make_msg(text='  ', embeds=[{'url': 'https://example.org'}]))
+    assert build_embeds(entry, make_config())[0].description == '*idk, see original message*'
+    assert build_embeds(entry, make_config(), has_files=True)[0].description == '*no content*'
+    entry.snapshot.content.attachments = [{'url': 'https://example.org/photo.png'}]
+    assert build_embeds(entry, make_config())[0].description == '*no content*'
+    entry.snapshot.content.poll_text = 'pick one'
+    assert build_embeds(entry, make_config())[0].description == 'pick one'
+
+
+def test_quoted_video_is_never_used_as_an_image():
+    reply = make_msg(msg_id=reply_message_id, attachments=[{'url': 'https://example.org/clip.mp4', 'content_type': 'video/mp4'}])
+    entry = make_entry(snapshot=make_msg(text='hello'), reply_snapshot=reply)
+    quote, main = build_embeds(entry, make_config(), has_files=True)
+    assert quote.description == '*idk, see original message*'
+    assert quote.author.url == reply_jump_url
+    assert 'image' not in quote.to_dict()
+    assert main.description == 'hello'

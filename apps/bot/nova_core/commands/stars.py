@@ -50,8 +50,7 @@ def _get_cc_reaction_repo():
 
 async def _show_ccboard_random(ctx: ApplicationContext, guild_id: int, guild_config, *, min_positive: int, max_positive: int | None = None) -> None:
     """ccboard path for /stars random and /stars lost - per-guild config gate."""
-    from nova_core.ccboard.builder import build_content as cc_build_content
-    from nova_core.ccboard.builder import build_embeds as cc_build_embeds
+    from nova_core.ccboard.delivery import deliver, has_video
 
     try:
         entry_repo = _get_entry_repo()
@@ -69,10 +68,11 @@ async def _show_ccboard_random(ctx: ApplicationContext, guild_id: int, guild_con
         await ctx.respond(f'no messages found with {label} {ui_emoji("rockball_player")}', ephemeral=True)
         return
 
-    content = cc_build_content(entry, cc_cfg)
-    embeds = cc_build_embeds(entry, cc_cfg)
-
-    await ctx.respond(content=content, embeds=embeds)
+    if has_video(entry):
+        await ctx.defer()
+        await deliver(entry, cc_cfg, ctx.guild, ctx.interaction.edit_original_response)
+    else:
+        await deliver(entry, cc_cfg, ctx.guild, ctx.respond)
     try:
         interaction = ctx.interaction
         if interaction is None:

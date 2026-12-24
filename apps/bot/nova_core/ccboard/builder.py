@@ -111,6 +111,11 @@ def rule_base(entry: BoardEntryDocument, config: GuildCCBoard, state: _State) ->
     return state
 
 
+def _ensure_description(embed: discord.Embed, *, has_media: bool = False) -> None:
+    if not (embed.description or '').strip():
+        embed.description = '*no content*' if embed.image or has_media else '*idk, see original message*'
+
+
 def rule_reply_context(entry: BoardEntryDocument, config: GuildCCBoard, state: _State) -> _State:
     """prepend a quoted-reply embed when the snapshot was a reply"""
     ref_doc = entry.reply_snapshot
@@ -120,16 +125,13 @@ def rule_reply_context(entry: BoardEntryDocument, config: GuildCCBoard, state: _
     reply = discord.Embed(color=_REPLY_COLOR)
     name = config.display_names.get(str(ref_doc.author.id), ref_doc.author.name)
     reply.set_author(name=f'replying to {name}', url=_jump_url(ref_doc))
-    if ref_doc.content.text:
-        reply.description = ref_doc.content.text
-    elif ref_doc.content.poll_text:
-        reply.description = ref_doc.content.poll_text
-    elif not ref_doc.content.attachments:
-        first = ref_doc.content.embeds[0] if ref_doc.content.embeds else None
-        reply.description = (first.get('title') or first.get('description') if first else None) or '*message has no text preview*'
-
-    if ref_doc.content.attachments and ref_doc.content.attachments[0].get('url'):
-        reply.set_image(url=ref_doc.content.attachments[0]['url'])
+    content = ref_doc.content
+    first = content.embeds[0] if content.embeds else {}
+    reply.description = content.text or content.poll_text or first.get('title') or first.get('description')
+    image = next((item for item in content.attachments if _is_image(item)), None)
+    if image:
+        reply.set_image(url=image['url'])
+    _ensure_description(reply)
 
     state.reply_embed = reply
     return state
@@ -138,8 +140,10 @@ def rule_reply_context(entry: BoardEntryDocument, config: GuildCCBoard, state: _
 def rule_text_content(entry: BoardEntryDocument, config: GuildCCBoard, state: _State) -> _State:
     """copy the snapshot text into the main embed description."""
     text = entry.snapshot.content.text
-    if text:
+    if text and text.strip():
         state.main_embed.description = text
+    elif entry.snapshot.content.poll_text:
+        state.main_embed.description = entry.snapshot.content.poll_text
     return state
 
 
@@ -289,7 +293,7 @@ _PIPELINE: tuple[_RULE, ...] = (
 )
 
 
-def build_embeds(entry: BoardEntryDocument, config: GuildCCBoard) -> list[discord.Embed]:
+def build_embeds(entry: BoardEntryDocument, config: GuildCCBoard, *, has_files: bool = False) -> list[discord.Embed]:
     """run the rule pipeline and return the full embed list for one ccboard entry.
 
     rules are pure: each takes (entry, config, state) and returns the updated state.
@@ -300,6 +304,7 @@ def build_embeds(entry: BoardEntryDocument, config: GuildCCBoard) -> list[discor
     state = _State(main_embed=discord.Embed())
     for rule in _PIPELINE:
         state = rule(entry, config, state)
+    _ensure_description(state.main_embed, has_media=has_files or bool(state.extra_embeds))
     out: list[discord.Embed] = []
     if state.reply_embed is not None:
         out.append(state.reply_embed)
