@@ -39,3 +39,11 @@ Guild menus commit `2a76244`, Wiki `51e5c6b`. Implemented an opt-in secondary-gu
 - Import coverage yes. The integration suite caught a circular import when Starboard loaded before the scheduler. Moved repository loading into the retention accessor. Fresh-process import and the complete rerun passed. No new extension or predicate.
 - Admin, config and docs yes. String IDs, review checks, disabled defaults, persistence, cache invalidation, reload, API and CLI tests included. New collections hold delivery receipts and removed board IDs. No existing records require a schema conversion. Migration rollback not applicable.
 - Lint and format on new code yes. No new findings compared with the prior commit. Repository clean no, 113 baseline lint findings and two unrelated files needing formatting. Diff and scope checks yes. Production inventory, activation, live verification, landing, push and deployment no.
+
+## 2026-12-24 phase 1 close
+
+Closed locally in `ae76f46`, Wiki `f2ec007`, on `feature/playground`. The permission audit was rebased to `4df65ec` and published earlier. Intake, command menus and retention are local only. No trunk landing or live rollout is claimed.
+
+The primary command definitions, activation failure, isolated reloads, excluded source paths and cleanup boundaries passed offline. Pycord's global-first sync and shallow group copies required explicit ordering and separate child objects. Reconciliation must stop on incomplete history to avoid treating unread messages as deleted. Keep the operator gate for the actual guild menus, log audience, inventory, storage notice and communication checks. No production settings were inspected or changed. The static primary and secondary roles and proposed channel IDs remain assumptions for that review.
+
+Phase 2 can begin with the community settings, wording, board scoring and appearance work. Leave Playground's year lookup disabled until its Gregorian calendar is available. Publish the Wiki branch before the parent branch when authorized.

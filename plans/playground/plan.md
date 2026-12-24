@@ -69,7 +69,7 @@ Use a teacher-at-recess tone. Render only the intended user or role mention. Che
 - Streak `{user} is on a streak!`
 - New Year `{role} The year is now {year} AD :fireworks:`
 
-## 1. Guild boundaries and safe intake (in progress)
+## 1. Guild boundaries and safe intake (closed in ae76f46)
 
 No dependencies. Capture Attu's command tree, wording, feature settings and representative outputs in offline fixtures. Trace the existing Playground guild configuration before selecting defaults, including its emoji hosting role. Preserve legacy Attu behavior without granting new or unidentified guilds Attu privileges.
 
