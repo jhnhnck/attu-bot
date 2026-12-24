@@ -95,13 +95,24 @@ repair and diagnostic operations are no longer slash commands. they live on attu
 |---|---|
 | guilds | list guilds, channels, roles; read and patch per-guild config keys; enable or disable features |
 | reload | guild, theme, or system reload signals |
-| ops | message backfill (channel or guild), [ccboard conversion](/jhn/doom-bot/-/wikis/features/ccboard#starboard-cutover) (`POST /api/admin/ops/{slug}/ccboard/convert`, `POST /api/admin/ops/{slug}/ccboard/regen-linked` and `POST /api/admin/ops/{slug}/ccboard/status`), ccboard regen/purge/recover/cleanup/recount, logo and emoji-sync and year-links triggers, version/scheduler/year-stats/epoch info, message inspection |
+| ops | guild permission audit (`POST /api/admin/ops/{slug}/permissions`), message backfill (channel or guild), [ccboard conversion](/jhn/doom-bot/-/wikis/features/ccboard#starboard-cutover) (`POST /api/admin/ops/{slug}/ccboard/convert`, `POST /api/admin/ops/{slug}/ccboard/regen-linked` and `POST /api/admin/ops/{slug}/ccboard/status`), ccboard regen/purge/recover/cleanup/recount, logo and emoji-sync and year-links triggers, version/scheduler/year-stats/epoch info, message inspection |
 
 Production Compose publishes the API at `http://127.0.1.6:8080` on the host. Use that address as the local forwarding target.
 
 `scripts/nova_admin.py` is an interactive REPL over those routes (`guild`, `config`, `feature`, `reload`, `backfill`, `ccboard`, `trigger`, `info`, `inspect`); `scripts/bridge_curl.py` signs raw bridge calls for manual use.
 
 Use `guild list` to find the exact slug. If channel or role lookup fails during selection, use `guild use <slug> --no-cache` to skip both lookups and clear the previous guild's cached lists. You can then run `config list epoch`, `info epoch` and `info year-stats`. Run `guild refresh` to load channels and roles when available. If Pycord encounters an unsupported channel type, the bot falls back to the available guild's cached channels and still requests active threads.
+
+Run `guild permissions` after selecting a guild to check the bot's current access. Add `--json` for every check, including passes. Missing permissions and unknown results both block readiness. A preview replaces the audit targets for that request only. It does not save settings, read message content or send test messages.
+
+From the repository root, use this batch in nova-admin to preview Playground.
+
+```text
+guild use jhns-playground --no-cache
+guild permissions --preview plans/playground/permissions.json
+```
+
+Preview files require a matching `guild_slug` or string `guild_id`. See [the example](plans/playground/permissions.json) and [permission checks](/jhn/doom-bot/-/wikis/features/playground#permission-checks) for coverage and limits.
 
 Use `inspect message <discord-message-link>` for a summary. Append `--json` to print the full inspection API response, including untruncated message text, embed data, attachment URLs and reaction counts.
 

@@ -526,3 +526,26 @@ def test_interrupt_during_startup_or_prompt_exits_cleanly(monkeypatch, interrupt
     monkeypatch.setattr('builtins.input', MagicMock(side_effect=KeyboardInterrupt()))
     assert nova_admin.main() == 130
     client.__exit__.assert_called_once()
+
+
+def test_guild_permissions_no_cache_and_preview(tmp_path, capsys):
+    client = MagicMock()
+    report = {'preview': True, 'ok': False, 'counts': {'missing': 1}, 'checks': [{'status': 'missing', 'feature': 'marker', 'target_id': '333', 'detail': 'grant send_messages'}]}
+    client.request.side_effect = [_resp([{'id': '111', 'slug': 'test-guild', 'name': 'Test Guild'}]), _resp(report), _resp(report)]
+    shell = AdminCmd(_session(), client)
+    shell.onecmd('guild permissions')
+    client.request.assert_not_called()
+    shell.onecmd('guild use test-guild --no-cache')
+    path = tmp_path / 'targets.json'
+    shell.onecmd(f'guild permissions --preview {path}')
+    assert client.request.call_count == 1
+    preview = {'guild_id': '111', 'markers': ['333']}
+    path.write_text(json.dumps({'guild_slug': 'other'}))
+    shell.onecmd(f'guild permissions --preview {path}')
+    assert client.request.call_count == 1
+    path.write_text(json.dumps({'guild_slug': 'test-guild', 'markers': ['333']}))
+    shell.onecmd(f'guild permissions --preview {path}')
+    assert 'missing marker [333] grant send_messages' in capsys.readouterr().out
+    shell.onecmd(f'guild permissions --json --preview {path}')
+    assert json.loads(capsys.readouterr().out) == report
+    assert client.request.call_args.kwargs['json'] == {'preview': preview}

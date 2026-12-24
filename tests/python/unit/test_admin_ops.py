@@ -207,3 +207,19 @@ def test_board_maintenance_forwarding(client, mock_bridge, operation):
     assert client.post(path, json=body).status_code in (401, 403)
     assert client.post(path, json=body, headers=auth).status_code == 200
     mock_bridge.post_op.assert_awaited_once_with(f'/bridge/ops/ccboard/{operation}', {'guild_id': '111', **body}, timeout=3600.0)
+
+
+def test_permission_audit_scope_and_validation(client, mock_bridge):
+    path = '/api/admin/ops/test-guild/permissions'
+    assert client.post(path, json={}).status_code in (401, 403)
+    for preview in ({'guild_id': 111}, {'guild_id': '111', 'logs': 123}, {'guild_id': '111', 'unknown': 'sensitive'}):
+        response = client.post(path, json={'preview': preview}, headers=auth)
+        assert response.status_code == 422
+        assert 'sensitive' not in response.text
+    assert client.post(path, json={'preview': {'guild_id': '112'}}, headers=auth).status_code == 400
+    mock_bridge.post_op.assert_not_awaited()
+    for body in ({}, {'preview': {'guild_id': '111', 'logs': '333'}}):
+        assert client.post(path, json=body, headers=auth).json() == {'ok': True}
+        mock_bridge.post_op.assert_awaited_with('/bridge/ops/permissions', {'guild_id': '111', **body})
+    mock_bridge.trigger_reload.assert_not_called()
+    mock_bridge.invalidate_guild_cache.assert_not_called()

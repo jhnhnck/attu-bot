@@ -8,6 +8,7 @@ import json
 import os
 import sys
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -190,11 +191,52 @@ class AdminCmd(cmd.Cmd):
 
     # --- guild ---
 
+    def _guild_permissions(self, arg: str) -> None:
+        if not self.session.require_guild():
+            return
+        options = arg.split()
+        as_json = '--json' in options
+        if as_json:
+            options.remove('--json')
+        body = {}
+        if options:
+            if len(options) != 2 or options[0] != '--preview':
+                print('usage: guild permissions [--preview file] [--json]')
+                return
+            try:
+                preview = json.loads(Path(options[1]).read_text())
+            except (OSError, ValueError):
+                print('could not read permission preview JSON')
+                return
+            if not isinstance(preview, dict):
+                print('expected a permission preview object')
+                return
+            if 'guild_slug' in preview:
+                if preview.pop('guild_slug') != self.session.guild_slug():
+                    print('preview belongs to another guild')
+                    return
+                preview.setdefault('guild_id', str(self.session.guild_id()))
+            body['preview'] = preview
+        slug = self.session.guild_slug()
+        report = self.session._request(self.client, 'POST', f'/api/admin/ops/{slug}/permissions', json=body)
+        if report is None:
+            return
+        if as_json:
+            print(json.dumps(report, ensure_ascii=False))
+            return
+        mode = 'preview' if report['preview'] else 'current'
+        result = 'ready' if report['ok'] else 'blocked'
+        print(f'{slug} ({mode}) {result}')
+        print('  '.join(f'{key}={value}' for key, value in report['counts'].items()))
+        for check in report['checks']:
+            if check['status'] != 'pass':
+                print(f'{check["status"]} {check["feature"]} [{check["target_id"]}] {check["detail"]}')
+
     def do_guild(self, arg: str) -> None:
-        """guild list | use <slug> [--no-cache] | channels | roles | status | refresh."""
+        """guild list | use <slug> [--no-cache] | channels | roles | permissions [--preview file] [--json] | status | refresh."""
         parts = arg.split(None, 1)
         if not parts:
-            print('usage: guild list | use <slug> [--no-cache] | channels | roles | status | refresh')
+            print('usage: guild list | use <slug> [--no-cache] | channels | roles | permissions [--preview file] [--json] | status | refresh')
             return
         sub = parts[0]
         rest = parts[1].strip() if len(parts) > 1 else ''
@@ -216,6 +258,9 @@ class AdminCmd(cmd.Cmd):
             if self.session.select_guild(self.client, slug, load_cache=len(args) == 1):
                 g = self.session.current_guild
                 print(f'switched to {slug!r} ({g["name"]}, role={g.get("role")})')
+
+        elif sub == 'permissions':
+            self._guild_permissions(rest)
 
         elif sub == 'channels':
             if not self.session.require_guild():
@@ -251,7 +296,7 @@ class AdminCmd(cmd.Cmd):
                 print('channels and roles refreshed')
 
         else:
-            print('usage: guild list | use <slug> [--no-cache] | channels | roles | status | refresh')
+            print('usage: guild list | use <slug> [--no-cache] | channels | roles | permissions [--preview file] [--json] | status | refresh')
 
     # --- config ---
 

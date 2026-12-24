@@ -3,12 +3,14 @@
 
 from typing import Annotated, Any
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, StrictBool
+from pydantic import BaseModel, StrictBool, ValidationError
 
+from attu_models.permissions import PermissionTargets
 from attu_server.api.admin.guilds import _build_guild_slug_map
 from attu_server.api.admin.slugs import resolve_guild_id
-from attu_server.bridge_client import BridgeClient
+from attu_server.bridge_client import BridgeClient, BridgeError
 from attu_server.config import ServerConfig
 from attu_server.deps import get_bridge, get_config
 
@@ -259,6 +261,32 @@ async def ops_trigger_year_links(
 ) -> Any:
     guild_id = await _resolve_guild(slug, config, bridge)
     return await bridge.post_op('/bridge/ops/trigger/year-links', {'guild_id': guild_id})
+
+
+def _validate_permission_preview(body: dict[str, Any], guild_id: str) -> None:
+    if body.keys() - {'preview'}:
+        raise HTTPException(status_code=422, detail='expected an optional preview object')
+    if 'preview' in body:
+        preview = PermissionTargets.model_validate(body['preview'])
+        if preview.guild_id != guild_id:
+            raise HTTPException(status_code=400, detail='preview belongs to another guild')
+
+
+@router.post('/ops/{slug}/permissions')
+async def guild_permissions(
+    slug: str,
+    config: Annotated[ServerConfig, Depends(get_config)],
+    bridge: Annotated[BridgeClient, Depends(get_bridge)],
+    body: dict[str, Any],
+) -> Any:
+    try:
+        guild_id = str(await _resolve_guild(slug, config, bridge))
+        _validate_permission_preview(body, guild_id)
+        return await bridge.post_op('/bridge/ops/permissions', {'guild_id': guild_id, **body})
+    except ValidationError as err:
+        raise HTTPException(status_code=422, detail='invalid permission preview. use string IDs and known targets') from err
+    except (BridgeError, httpx.HTTPError) as err:
+        raise HTTPException(status_code=502, detail='guild permission audit unavailable') from err
 
 
 @router.get('/ops/{slug}/info/year-stats')

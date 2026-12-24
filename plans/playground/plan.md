@@ -1,6 +1,6 @@
 # jhn's Playground
 
-Planning only, 2026-12-24. Based on the [Playground proposal](../../docs/features/playground.md). Reviewed against application `d6cdf9e` and Wiki `8eaf157`. All implementation, operator checks and rollout remain pending.
+Planned 2026-12-24. Based on the [Playground proposal](../../docs/features/playground.md). Reviewed against application `d6cdf9e` and Wiki `8eaf157`. Operator checks and rollout remain pending.
 
 ## Decision
 
@@ -69,7 +69,7 @@ Use a teacher-at-recess tone. Render only the intended user or role mention. Che
 - Streak `{user} is on a streak!`
 - New Year `{role} The year is now {year} AD :fireworks:`
 
-## 1. Guild boundaries and safe intake (not started)
+## 1. Guild boundaries and safe intake (in progress)
 
 No dependencies. Capture Attu's command tree, wording, feature settings and representative outputs in offline fixtures. Trace the existing Playground guild configuration before selecting defaults, including its emoji hosting role. Preserve legacy Attu behavior without granting new or unidentified guilds Attu privileges.
 
