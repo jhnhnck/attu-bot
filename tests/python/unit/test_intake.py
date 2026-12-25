@@ -122,9 +122,13 @@ async def test_cached_reply_and_queued_post_rechecked(guild, public_channels, mo
     task._refresh_links = AsyncMock()
     task._sync_post = AsyncMock()
     await task.run()
+    # the mock bypasses query filtering, so this also exercises the in-lock recheck
+    eligible = repo.find_settled.await_args.kwargs['eligible']
+    assert not eligible(entry)
     task._sync_post.assert_not_awaited()
     repo.mark_synced.assert_not_awaited()
     guild.intake = MessageIntake(enabled=True, excluded=[])
+    assert eligible(entry)
     await task.run()
     task._sync_post.assert_awaited_once()
 

@@ -185,3 +185,9 @@ the operator reviewed 3,694 messages due under the proposed policy, then confirm
 #### verification and landing
 
 the recovery safeguards and cleanup landed via `2da8c2d` including `23fd444` and `2d0473b`. the manual auditor registration fix `c142939` passed 1,525 unit, 226 component and 21 integration tests. these commits are ancestors of local trunk and the tracked origin/trunk at `88f23f0` (91.1.1). deployment of that release is unverified. this update used operator output and local history only. phase 2 remains open and legacy retirement is blocked.
+
+### 2026-12-25 - Attu posting interruption
+
+the operator reported a missing post for original `1585867739191582900`. CCBoard was enabled, Starboard disabled and the manager running. the primary guild uses default intake. the stored reactions total +12 before any author or account filtering. the production queue was not inspected.
+
+a local database reproduction placed 50 inaccessible linked entries ahead of one eligible message. three polls made zero delivery attempts until one slot freed up. the regression test verifies that three eligible entries now reach the sync step oldest first, all 50 restricted entries remain pending and an entry can sync when accessible again. after deployment, check the original and a fresh qualifying post before concluding that Attu has recovered. review any remaining inaccessible sources separately.

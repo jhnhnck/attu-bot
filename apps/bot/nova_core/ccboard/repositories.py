@@ -2,6 +2,7 @@
 """nova_core.ccboard.repositories | MongoDB repository classes for the ccboard feature."""
 
 from collections import Counter
+from collections.abc import Callable
 
 from pymongo import ASCENDING, DESCENDING
 from pymongo.asynchronous.database import AsyncDatabase
@@ -280,21 +281,33 @@ class EntryRepository:
         )
         return result.modified_count
 
-    async def find_settled(self, guild_id: int, *, now: int, debounce_seconds: int = 60, limit: int = 50) -> list[BoardEntryDocument]:
-        """pick settled edits newest first, then unlinked entries oldest first by original message ID."""
-        cursor = (
-            self
-            .db[self.COLLECTION]
-            .find({
-                'guild_id': guild_id,
-                'is_dirty': True,
-                'last_reaction_at': {'$lte': now - debounce_seconds},
-            })
-            .sort(_BOARD_ORDER)
-            .limit(limit)
-        )
-        docs = await cursor.to_list(length=limit)
-        return [BoardEntryDocument(**{k: v for k, v in doc.items() if k != '_id'}) for doc in docs]
+    async def find_settled(
+        self,
+        guild_id: int,
+        *,
+        now: int,
+        debounce_seconds: int = 60,
+        limit: int = 50,
+        eligible: Callable[[BoardEntryDocument], bool] | None = None,
+    ) -> list[BoardEntryDocument]:
+        """pick eligible edits newest first, then unlinked originals oldest first."""
+        if limit <= 0:
+            return []
+        query = {
+            'guild_id': guild_id,
+            'is_dirty': True,
+            'last_reaction_at': {'$lte': now - debounce_seconds},
+        }
+        # a full page of inaccessible snapshots must not block later entries
+        batch = []
+        async with self.db[self.COLLECTION].find(query).sort(_BOARD_ORDER).batch_size(limit) as cursor:
+            async for doc in cursor:
+                entry = BoardEntryDocument.model_validate(doc)
+                if eligible is None or eligible(entry):
+                    batch.append(entry)
+                    if len(batch) == limit:
+                        break
+        return batch
 
     async def get_random(
         self,

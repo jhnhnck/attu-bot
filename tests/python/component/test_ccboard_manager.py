@@ -2,11 +2,13 @@
 """tests.python.component.test_ccboard_manager | settled-entry pickup query."""
 
 import time
+from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
 
 from attu_models import MessageAuthor, MessageContent, MessageDocument, MessageRefs
+from nova_core.ccboard import manager
 from nova_core.ccboard.documents import BoardEntryDocument
 from nova_core.ccboard.repositories import EntryRepository
 
@@ -97,6 +99,34 @@ class TestFindSettled:
         remaining = await entry_repo.find_settled(test_guild, now=_now())
         assert [entry.message_id for entry in remaining] == [1003, 1000, 1004]
         assert await entry_repo.linked_posts(test_guild) == [(1002, 2003), (1001, 2002), (1003, 2001)]
+
+    async def test_visibility_skips_leave_room_for_new_posts(self, entry_repo, guild, public_channels, monkeypatch):
+        """exercise the real queue and intake checks, replacing only Discord delivery."""
+        guild.ccboard.enabled = True
+        monkeypatch.setattr(manager, '_get_entry_repo', lambda: entry_repo)
+        task = manager.ManagerTask()
+        task._applied_links[test_guild] = guild.ccboard.account_links.copy()
+        sync = AsyncMock(return_value=None)
+        monkeypatch.setattr(task, '_sync_post', sync)
+        for mid in range(1, 51):
+            blocked = _entry(mid)
+            blocked.starboard_message_id = 1000 + mid
+            blocked.snapshot.public = False
+            await entry_repo.upsert(blocked)
+        for mid in (53, 52, 51):
+            candidate = _entry(mid)
+            candidate.positive_points = candidate.net_points = 12
+            await entry_repo.upsert(candidate)
+
+        await task.run()
+        assert [call.args[0].message_id for call in sync.await_args_list] == [51, 52, 53]
+        pending = await entry_repo.find_settled(test_guild, now=_now())
+        assert [entry.message_id for entry in pending] == list(range(50, 0, -1))
+        blocked.snapshot.public = True
+        await entry_repo.upsert(blocked)
+        await task.run()
+        assert sync.await_count == 4
+        assert sync.await_args.args[0].message_id == 50
 
     async def test_empty_when_nothing_dirty(self, entry_repo):
         """no dirty entries -> empty list"""

@@ -3,6 +3,7 @@
 
 import time
 from datetime import timedelta
+from functools import partial
 from typing import Literal
 
 import discord
@@ -141,7 +142,13 @@ class ManagerTask(BaseTask):
 
             try:
                 await self._refresh_links(guild_id, cc_cfg)
-                settled = await entry_repo.find_settled(guild_id, now=now, debounce_seconds=_SETTLE_SECONDS, limit=_BATCH_LIMIT)
+                settled = await entry_repo.find_settled(
+                    guild_id,
+                    now=now,
+                    debounce_seconds=_SETTLE_SECONDS,
+                    limit=_BATCH_LIMIT,
+                    eligible=partial(intake.allows_entry, guild_id),
+                )
             except Exception:
                 logger.exception(f'ccboard manager: score refresh or find_settled failed for guild {guild_id}')
                 continue
