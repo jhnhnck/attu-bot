@@ -191,3 +191,9 @@ the recovery safeguards and cleanup landed via `2da8c2d` including `23fd444` and
 the operator reported a missing post for original `1585867739191582900`. CCBoard was enabled, Starboard disabled and the manager running. the primary guild uses default intake. the stored reactions total +12 before any author or account filtering. the production queue was not inspected.
 
 a local database reproduction placed 50 inaccessible linked entries ahead of one eligible message. three polls made zero delivery attempts until one slot freed up. the regression test verifies that three eligible entries now reach the sync step oldest first, all 50 restricted entries remain pending and an entry can sync when accessible again. after deployment, check the original and a fresh qualifying post before concluding that Attu has recovered. review any remaining inaccessible sources separately.
+
+### 2026-12-25 - queue progress after the visibility fix
+
+the operator confirmed the new build and reported two snapshots. dirty entries fell from 4,650 to 4,632 and linked edits fell from 3,453 to 3,435. unposted entries stayed at 1,197. original `1585867739191582900` remained dirty and unlinked with 12 positive points, net 12 and no previous sync. this confirms progress on edits while the original waited. it does not establish how many unposted entries qualify.
+
+the new queue order and `ccboard backlog` still need production verification. after deployment, check for the missing post and compare the eligible counts over successive polls. do not start another regeneration for this check.

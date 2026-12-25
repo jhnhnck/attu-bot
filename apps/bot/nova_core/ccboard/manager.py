@@ -31,7 +31,7 @@ logger = structlog.stdlib.get_logger(__name__)
 # debounce window in seconds before a dirty entry is considered settled
 _SETTLE_SECONDS = 60
 
-# max entries processed per tick to avoid discord rate-limit spikes
+# separate per-guild limits for unposted entries and edits
 _BATCH_LIMIT = 50
 
 # streak counts that trigger a sweep announcement
@@ -51,6 +51,21 @@ def _get_entry_repo() -> EntryRepository:
     if ccboard._entry_repo is None:
         raise RuntimeError('ccboard entry repo not initialized')
     return ccboard._entry_repo
+
+
+def _qualifies(cfg: GuildCCBoard, entry: BoardEntryDocument) -> bool:
+    return cfg.qualifies_for_post(positive_points=entry.positive_points, net_points=entry.net_points)
+
+
+async def backlog(guild_id: int) -> dict[str, int | bool]:
+    cfg = config.guild(guild_id).ccboard
+    counts = await _get_entry_repo().backlog(
+        guild_id,
+        cutoff=int(time.time()) - _SETTLE_SECONDS,
+        eligible=partial(intake.allows_entry, guild_id),
+        qualifies=partial(_qualifies, cfg),
+    )
+    return {'enabled': cfg.enabled, 'intake': intake.enabled(guild_id), **counts}
 
 
 def _lowest_positive_emoji(cfg: GuildCCBoard) -> str | None:
@@ -126,54 +141,57 @@ class ManagerTask(BaseTask):
         await config.wait_for_ready()
 
     async def run(self) -> None:
-        from nova_core import ccboard
-
-        entry_repo = _get_entry_repo()
-        now = int(time.time())
-
+        ready = {}
         for guild_id in list(config.authorized_guilds):
             try:
-                guild_cfg = config.guild(guild_id)
+                cfg = config.guild(guild_id).ccboard
+                if not cfg.enabled or not intake.enabled(guild_id):
+                    continue
+                await self._refresh_links(guild_id, cfg)
             except UnauthorizedGuild:
                 continue
-            cc_cfg = guild_cfg.ccboard
-            if not cc_cfg.enabled or not intake.enabled(guild_id):
-                continue
-
-            try:
-                await self._refresh_links(guild_id, cc_cfg)
-                settled = await entry_repo.find_settled(
-                    guild_id,
-                    now=now,
-                    debounce_seconds=_SETTLE_SECONDS,
-                    limit=_BATCH_LIMIT,
-                    eligible=partial(intake.allows_entry, guild_id),
-                )
             except Exception:
-                logger.exception(f'ccboard manager: score refresh or find_settled failed for guild {guild_id}')
+                logger.exception(f'ccboard manager: score refresh failed for guild {guild_id}')
                 continue
+            ready[guild_id] = cfg
 
-            requeued = False
-            for entry in settled:
-                # a fresh query must sort newly cleared links among the unlinked originals
-                if requeued and entry.starboard_message_id is None:
-                    break
-                lock = ccboard.get_lock(entry.message_id)
-                async with lock:
-                    if not intake.allows_entry(guild_id, entry) or config.guild(guild_id).ccboard is not cc_cfg:
-                        continue
-                    try:
-                        if await self._sync_post(entry, cc_cfg) == 'requeue':
-                            requeued = True
-                            continue
-                    except Exception:
-                        # leave is_dirty=True so the next tick retries; log and move on
-                        logger.exception(f'ccboard manager: sync failed for message {entry.message_id}')
-                        continue
-                    try:
-                        await entry_repo.mark_synced(entry.message_id, now=now)
-                    except Exception:
-                        logger.exception(f'ccboard manager: mark_synced failed for message {entry.message_id}')
+        # service new posts across all guilds before starting historical edits
+        for posted in (False, True):
+            for guild_id, cfg in ready.items():
+                try:
+                    await self._drain(guild_id, cfg, posted=posted)
+                except Exception:
+                    logger.exception(f'ccboard manager: queue failed for guild {guild_id} posted={posted}')
+
+    async def _drain(self, guild_id: int, cfg: GuildCCBoard, *, posted: bool) -> None:
+        from nova_core import ccboard
+
+        repo = _get_entry_repo()
+        now = int(time.time())
+        batch = await repo.find_settled(
+            guild_id,
+            now=now,
+            debounce_seconds=_SETTLE_SECONDS,
+            limit=_BATCH_LIMIT,
+            posted=posted,
+            eligible=partial(intake.allows_entry, guild_id),
+            prioritize=None if posted else partial(_qualifies, cfg),
+        )
+        for queued in batch:
+            async with ccboard.get_lock(queued.message_id):
+                if config.guild(guild_id).ccboard is not cfg:
+                    return
+                # votes or a board link may have changed while earlier sends waited
+                entry = await repo.get(queued.message_id)
+                if entry is None or not entry.is_dirty or entry.last_reaction_at > now - _SETTLE_SECONDS:
+                    continue
+                if (entry.starboard_message_id is not None) != posted or not intake.allows_entry(guild_id, entry):
+                    continue
+                try:
+                    if await self._sync_post(entry, cfg) != 'requeue':
+                        await repo.mark_synced(entry.message_id, now=now)
+                except Exception:
+                    logger.exception(f'ccboard manager: sync failed for message {entry.message_id}')
 
     async def _sync_post(self, entry: BoardEntryDocument, cfg: GuildCCBoard) -> Literal['requeue'] | None:  # noqa: PLR0911, PLR0912 - branchy create/update/replace logic with multiple discord error cases
         """return requeue to keep a missing post dirty for chronological publication."""
@@ -185,7 +203,7 @@ class ManagerTask(BaseTask):
             logger.warning(f'[{entry.guild_id}] ccboard skipped nested entry {entry.message_id}')
             return None
 
-        qualifies = cfg.qualifies_for_post(positive_points=entry.positive_points, net_points=entry.net_points)
+        qualifies = _qualifies(cfg, entry)
         if entry.starboard_message_id is None and not qualifies:
             return None
 

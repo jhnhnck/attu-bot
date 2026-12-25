@@ -133,6 +133,16 @@ async def ops_backfill_guild(
     return await bridge.post_op('/bridge/ops/backfill/guild', {'guild_id': guild_id, 'lookback_days': body.lookback_days})
 
 
+@router.get('/ops/{slug}/ccboard/backlog')
+async def ops_ccboard_backlog(
+    slug: str,
+    config: Annotated[ServerConfig, Depends(get_config)],
+    bridge: Annotated[BridgeClient, Depends(get_bridge)],
+) -> Any:
+    guild_id = await _resolve_guild(slug, config, bridge)
+    return await bridge.get_op('/bridge/ops/ccboard/backlog', params={'guild_id': str(guild_id)}, timeout=90.0)
+
+
 @router.post('/ops/{slug}/ccboard/regen')
 async def ops_ccboard_regen(
     slug: str,

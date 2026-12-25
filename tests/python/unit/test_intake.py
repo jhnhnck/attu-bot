@@ -116,7 +116,11 @@ async def test_cached_reply_and_queued_post_rechecked(guild, public_channels, mo
     monkeypatch.setattr(watcher, '_get_message_repo', lambda: repo)
     assert await watcher._resolve_reply_snapshot(snapshot, guild.id) is None
     entry = MagicMock(guild_id=guild.id, channel_id=444, message_id=888, snapshot=snapshot, reply_snapshot=reply)
-    repo.find_settled.return_value = [entry]
+    entry.is_dirty = True
+    entry.last_reaction_at = 0
+    entry.starboard_message_id = None
+    repo.get.return_value = entry
+    repo.find_settled.side_effect = [[entry], [], [entry], []]
     monkeypatch.setattr(manager, '_get_entry_repo', lambda: repo)
     task = ManagerTask()
     task._refresh_links = AsyncMock()

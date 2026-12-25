@@ -81,7 +81,7 @@ see the [operator results](log.md#attu-project) for counts and exceptions. produ
 - [x] Attu recovery finished with three inaccessible channels. duplicate review returned zero after cleanup and resume
 - [x] Playground uses a new board. CCBoard enabled, Starboard disabled and current permissions ready
 - [ ] confirm the pre-cutover archive passed integrity checks. record the controlled watcher and auditor check or an explicit decision on the remaining rehearsal gap
-- [ ] verify the Attu manager drained the regeneration queue. inspect existing links, media and scores, and account for the 15 originally unlinked qualifying entries. review the three skipped channels for intended exclusions or outstanding recovery
+- [ ] use `ccboard backlog` on Attu to verify qualifying posts and eligible edits drain. review blocked entries separately. inspect existing links, media and scores, and account for the 15 originally unlinked qualifying entries. review the three skipped channels for intended exclusions or outstanding recovery
 - [ ] verify live reaction changes on originals and board posts during a controlled recheck. check one vote per linked person, shared leaderboard credit, streaks and the posted/unposted split in `/stars random` and `/stars lost`
 - [x] Playground intake enabled with all eight exclusions and `30/90` retention confirmed by readback
 - [ ] verify a permitted Playground post and its reactions. confirm excluded channels stay out of storage and the board

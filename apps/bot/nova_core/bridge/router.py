@@ -334,7 +334,7 @@ class DuplicateRemovalRequest(BaseModel, extra='forbid'):
     revision: str = Field(pattern='^[a-f0-9]{64}$')
 
 
-def _check_duplicate_guild(guild_id: int) -> None:
+def _check_board_guild(guild_id: int) -> None:
     from nova_core import ccboard
 
     if guild_id not in config.authorized_guilds:
@@ -343,11 +343,19 @@ def _check_duplicate_guild(guild_id: int) -> None:
         raise HTTPException(status_code=503, detail='ccboard unavailable')
 
 
+@signed.get('/ops/ccboard/backlog')
+async def ops_ccboard_backlog(guild_id: Snowflake) -> dict[str, int | bool]:
+    from nova_core.ccboard.manager import backlog
+
+    _check_board_guild(int(guild_id))
+    return await backlog(int(guild_id))
+
+
 @signed.get('/ops/ccboard/duplicates')
 async def ops_ccboard_duplicates(guild_id: Snowflake) -> dict[str, Any]:
     from nova_core.ccboard.auditor import duplicate_report
 
-    _check_duplicate_guild(int(guild_id))
+    _check_board_guild(int(guild_id))
     return await duplicate_report(config.guild(int(guild_id)), bot.user.id)
 
 
@@ -356,7 +364,7 @@ async def ops_ccboard_remove_duplicates(req: DuplicateRemovalRequest) -> dict[st
     from nova_core.ccboard.duplicates import remove_duplicates
     from nova_core.ccboard.migration import ConversionBlockedError
 
-    _check_duplicate_guild(int(req.guild_id))
+    _check_board_guild(int(req.guild_id))
     if not req.confirm:
         return {'blocked': 'duplicate removal requires confirmation'}
     try:

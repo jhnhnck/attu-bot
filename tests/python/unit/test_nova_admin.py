@@ -732,3 +732,37 @@ def test_year_stats_uses_the_guild_era(capsys):
     output = capsys.readouterr().out
     assert output.count('2027 AD') == 2
     assert ' PC' not in output
+
+
+def test_board_backlog(capsys):
+    session = _session()
+    client = MagicMock()
+    shell = AdminCmd(session, client)
+    shell.onecmd('ccboard backlog')
+    session.current_guild = {'slug': 'test-guild', 'id': '111'}
+    shell.onecmd('ccboard backlog --confirm')
+    client.request.assert_not_called()
+    capsys.readouterr()
+    data = {
+        'enabled': True,
+        'intake': True,
+        'total': 6324,
+        'dirty': 4632,
+        'waiting': 0,
+        'settled': 4632,
+        'edits': 3435,
+        'unposted': 1197,
+        'blocked_edits': 50,
+        'blocked_unposted': 3,
+        'qualifying': 15,
+        'below_threshold': 1179,
+    }
+    client.request.return_value = _resp(data)
+    shell.onecmd('ccboard backlog')
+    assert client.request.call_args.args == ('GET', 'http://localhost:8000/api/admin/ops/test-guild/ccboard/backlog')
+    output = capsys.readouterr().out
+    assert '4,632 pending of 6,324' in output
+    assert '15 qualifying, 1,179 below threshold, 3 blocked' in output
+    assert '3,385 eligible, 50 blocked' in output
+    shell.onecmd('ccboard backlog --json')
+    assert json.loads(capsys.readouterr().out) == data

@@ -289,6 +289,8 @@ class EntryRepository:
         debounce_seconds: int = 60,
         limit: int = 50,
         eligible: Callable[[BoardEntryDocument], bool] | None = None,
+        posted: bool | None = None,
+        prioritize: Callable[[BoardEntryDocument], bool] | None = None,
     ) -> list[BoardEntryDocument]:
         """pick eligible edits newest first, then unlinked originals oldest first."""
         if limit <= 0:
@@ -298,16 +300,44 @@ class EntryRepository:
             'is_dirty': True,
             'last_reaction_at': {'$lte': now - debounce_seconds},
         }
+        if posted is not None:
+            query['starboard_message_id'] = {'$ne': None} if posted else None
         # a full page of inaccessible snapshots must not block later entries
         batch = []
+        deferred = []
         async with self.db[self.COLLECTION].find(query).sort(_BOARD_ORDER).batch_size(limit) as cursor:
             async for doc in cursor:
                 entry = BoardEntryDocument.model_validate(doc)
-                if eligible is None or eligible(entry):
-                    batch.append(entry)
-                    if len(batch) == limit:
-                        break
-        return batch
+                if eligible is not None and not eligible(entry):
+                    continue
+                if prioritize is not None and not prioritize(entry):
+                    if len(deferred) < limit:
+                        deferred.append(entry)
+                    continue
+                batch.append(entry)
+                if len(batch) == limit:
+                    break
+        return batch + deferred[: limit - len(batch)]
+
+    async def backlog(self, guild_id: int, *, cutoff: int, eligible: Callable[[BoardEntryDocument], bool], qualifies: Callable[[BoardEntryDocument], bool]) -> dict[str, int]:
+        """count both queues without changing entries or retrieving live messages."""
+        collection = self.db[self.COLLECTION]
+        total = await collection.count_documents({'guild_id': guild_id})
+        counts = {'total': total, 'dirty': 0, 'waiting': 0, 'settled': 0, 'edits': 0, 'unposted': 0, 'blocked_edits': 0, 'blocked_unposted': 0, 'qualifying': 0, 'below_threshold': 0}
+        async for doc in collection.find({'guild_id': guild_id, 'is_dirty': True}):
+            counts['dirty'] += 1
+            if doc.get('last_reaction_at', 0) > cutoff:
+                counts['waiting'] += 1
+                continue
+            counts['settled'] += 1
+            entry = BoardEntryDocument.model_validate(doc)
+            queue = 'edits' if entry.starboard_message_id is not None else 'unposted'
+            counts[queue] += 1
+            if not eligible(entry):
+                counts['blocked_' + queue] += 1
+            elif queue == 'unposted':
+                counts['qualifying' if qualifies(entry) else 'below_threshold'] += 1
+        return counts
 
     async def get_random(
         self,

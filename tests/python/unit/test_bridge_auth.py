@@ -396,3 +396,26 @@ def test_signed_duplicate_removal(client, bridge_config, make_guild, monkeypatch
         remove.assert_not_awaited()
         assert send('111', True).json() == {'deleted': 1}
         remove.assert_awaited_once_with(guild, 'a' * 64)
+
+
+def test_signed_board_backlog(client, bridge_config, make_guild, monkeypatch):
+    from unittest.mock import MagicMock
+
+    from nova_core import ccboard
+    from nova_core.bridge import router
+    from nova_core.ccboard import manager
+
+    make_guild(guild_id=111)
+    monkeypatch.setattr(router.config, 'authorized_guilds', {111})
+    monkeypatch.setattr(router.config, 'valid_guilds', [111])
+    monkeypatch.setattr(router, 'bot', MagicMock())
+    monkeypatch.setattr(ccboard, '_entry_repo', MagicMock())
+    monkeypatch.setattr(ccboard, '_reaction_repo', MagicMock())
+    path = '/bridge/ops/ccboard/backlog'
+    headers = {'x-bridge-signature': _sign(bridge_config.secret, 'GET', path, b'', int(time.time()))}
+    with patch.object(manager, 'backlog', return_value={'dirty': 7, 'enabled': True}) as report:
+        assert client.get(path, params={'guild_id': '111'}).status_code == 401
+        assert client.get(path, params={'guild_id': '112'}, headers=headers).status_code == 404
+        report.assert_not_awaited()
+        assert client.get(path, params={'guild_id': '111'}, headers=headers).json() == {'dirty': 7, 'enabled': True}
+        report.assert_awaited_once_with(111)

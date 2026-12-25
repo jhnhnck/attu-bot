@@ -268,3 +268,12 @@ def test_retention_inventory_is_read_only(client, mock_bridge):
     assert client.post(path, headers=auth).status_code == 200
     mock_bridge.post_op.assert_awaited_once_with('/bridge/ops/retention', {'guild_id': '111'})
     mock_bridge.trigger_reload.assert_not_called()
+
+
+def test_ccboard_backlog_is_read_only_and_guild_scoped(client, mock_bridge):
+    path = '/api/admin/ops/test-guild/ccboard/backlog'
+    assert client.get(path).status_code == 401
+    assert client.get(path.replace('test-guild', 'unknown'), headers=auth).status_code == 404
+    assert client.get(path, headers=auth).json() == {'ok': True}
+    mock_bridge.get_op.assert_awaited_once_with('/bridge/ops/ccboard/backlog', params={'guild_id': '111'}, timeout=90.0)
+    mock_bridge.post_op.assert_not_awaited()

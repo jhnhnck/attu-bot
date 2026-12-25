@@ -135,3 +135,56 @@ class TestFindSettled:
 
         results = await entry_repo.find_settled(test_guild, now=now, debounce_seconds=60, limit=50)
         assert results == []
+
+
+async def test_independent_queue_limits_and_backlog(entry_repo, guild, public_channels, monkeypatch):
+    """use real selection and scoring with small batches and a stub for Discord writes."""
+    from freezegun import freeze_time
+
+    with freeze_time('2026-12-25 12:00:00'):
+        guild.ccboard.enabled = True
+        guild.ccboard.threshold = 6
+        guild.ccboard.negative_threshold = -6
+        monkeypatch.setattr(manager, '_get_entry_repo', lambda: entry_repo)
+        monkeypatch.setattr(manager, '_BATCH_LIMIT', 2)
+        task = manager.ManagerTask()
+        task._applied_links[test_guild] = guild.ccboard.account_links.copy()
+        sync = AsyncMock(return_value=None)
+        monkeypatch.setattr(task, '_sync_post', sync)
+        for mid in range(12, 0, -1):
+            row = _entry(mid)
+            if mid >= 9:
+                row.starboard_message_id = 2000 - mid
+            if mid in (8, 12):
+                row.snapshot.public = False
+            if mid == 7:
+                row.last_reaction_at = _now() - 59
+            if mid in (4, 6):
+                row.positive_points = row.net_points = 12
+            if mid == 5:
+                row.net_points = -4
+                row.last_reaction_at = _now() - 60
+            await entry_repo.upsert(row)
+        await entry_repo.upsert(_entry(13, is_dirty=False))
+        await entry_repo.upsert(_entry(14, guild=other_guild))
+        report = await manager.backlog(test_guild)
+        assert report == {
+            'enabled': True,
+            'intake': True,
+            'total': 13,
+            'dirty': 12,
+            'waiting': 1,
+            'settled': 11,
+            'edits': 4,
+            'unposted': 7,
+            'blocked_edits': 1,
+            'blocked_unposted': 1,
+            'qualifying': 3,
+            'below_threshold': 3,
+        }
+        await task.run()
+        assert [call.args[0].message_id for call in sync.await_args_list] == [4, 5, 9, 10]
+        assert (await manager.backlog(test_guild))['dirty'] == 8
+        sync.reset_mock()
+        await task.run()
+        assert [call.args[0].message_id for call in sync.await_args_list] == [6, 1, 11]

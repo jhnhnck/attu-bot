@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import discord
 import pytest
+from freezegun import freeze_time
 
 from attu_models import MessageAuthor, MessageContent, MessageDocument, MessageRefs
 from nova_core.ccboard.documents import BoardEntryDocument
@@ -270,7 +271,9 @@ async def test_missing_post_waits_for_chronological_batch(guild, public_channels
     older = _make_entry()
     older.message_id = older.snapshot.message_id = message_id - 1
     repo = _patched_repo()
-    repo.find_settled.side_effect = [[entry, older], [older, entry]]
+    entry.is_dirty = older.is_dirty = True
+    repo.find_settled.side_effect = [[], [entry], [older, entry], []]
+    repo.get = AsyncMock(side_effect=[entry, older, entry])
     channel = _patched_channel()
     channel.get_partial_message.return_value.edit = AsyncMock(side_effect=discord.NotFound(MagicMock(status=404), 'gone'))
     channel.send.side_effect = [AsyncMock(id=new_post_id), AsyncMock(id=new_post_id + 1)]
@@ -788,3 +791,31 @@ async def test_manager_suppresses_previously_queued_nested_post(monkeypatch):
         await task._sync_post(entry, _make_cfg())
         create.assert_not_awaited()
     repo.get_by_starboard_message.assert_awaited_once_with(message_id)
+
+
+@freeze_time('2026-12-25 12:00:00')
+async def test_manager_rechecks_queue_state_under_lock(guild, public_channels, monkeypatch):
+    """ignore stale candidates even when the selection query saw them as eligible."""
+    from nova_core.ccboard import manager
+
+    guild.ccboard = _make_cfg()
+    repo = _patched_repo()
+    repo.find_settled.side_effect = [[_make_entry() for _ in range(4)], []]
+    synced = _make_entry()
+    synced.is_dirty = False
+    linked = _make_entry(starboard_message_id=post_id)
+    linked.is_dirty = True
+    recent = _make_entry()
+    recent.is_dirty = True
+    recent.last_reaction_at = int(manager.time.time())
+    repo.get = AsyncMock(side_effect=[None, synced, linked, recent])
+    monkeypatch.setattr(manager, '_get_entry_repo', lambda: repo)
+    task = ManagerTask()
+    task._applied_links[guild_id] = {}
+    sync = AsyncMock()
+    monkeypatch.setattr(task, '_sync_post', sync)
+    await task.run()
+    assert [call.kwargs['posted'] for call in repo.find_settled.await_args_list] == [False, True]
+    assert repo.get.await_count == 4
+    sync.assert_not_awaited()
+    repo.mark_synced.assert_not_awaited()
