@@ -55,16 +55,7 @@ check_secrets:
   before_script: []
   needs: [secret_detection]
   script:
-    - |
-      python - <<'PY'
-      import json
-      import sys
-
-      with open("gl-secret-detection-report.json") as report:
-          result = json.load(report)
-      if result["scan"]["status"] != "success" or result["vulnerabilities"] != []:
-          sys.exit("secret scan incomplete or findings detected, review the restricted report")
-      PY
+    - python scripts/check_secrets.py
 
 verify:
   stage: verify
