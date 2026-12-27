@@ -87,11 +87,11 @@ ignore = [
   "import-private-name",
   "too-many-public-methods",
   "too-many-locals",
-  "too-many-positional-arguments",
+  "too-many-positional-parameters",
   "too-many-nested-blocks",
   "non-augmented-assignment",
   "literal-membership",
-  "no-self-use",
+  "unused-self",
   "unspecified-encoding",
   "unnecessary-return-none",
   "implicit-return-value",
@@ -103,15 +103,15 @@ ignore = [
   "suspicious-subprocess-import",
   "line-too-long",
   "import-outside-top-level",
-  "too-many-arguments",
-  "logging-too-many-args",
+  "too-many-parameters",
+  "logging-too-many-arguments",
   "magic-value-comparison",
   "mutable-class-default",
   "typing-only-first-party-import",
   "typing-only-third-party-import",
   "typing-only-standard-library-import",
-  "raise-vanilla-class",
-  "raise-vanilla-args",
+  "raise-exception-or-base-exception",
+  "raise-exception-with-message",
   "quoted-annotation",
   "missing-trailing-comma",
   "noqa-comments",  # preview rule wants `ruff: ignore`; rule #4 is built on `noqa` and cannot be edited
@@ -148,7 +148,7 @@ exclude = ["*.wip.py", "wip/", ".venv/"]
 ]
 "tests/**" = [
   "assert",
-  "hardcoded-password-func-arg",
+  "hardcoded-password-argument",
   "module-import-not-at-top-of-file",
 ]
 "apps/bot/nova_core/commands/debug.py" = ["suspicious-non-cryptographic-random-usage"]

@@ -2,7 +2,7 @@
 """attu_server.main | fastapi app factory + lifespan + middleware."""
 
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -22,7 +22,7 @@ logger = logging.getLogger('attu_server')
 
 def _build_lifespan(cfg: ServerConfig):
     @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         storage = MongoStorage()
         await storage.connect(cfg.database.url, cfg.database.name)
 

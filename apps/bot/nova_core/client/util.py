@@ -2,7 +2,7 @@
 """nova_core.client.util | generic utils."""
 
 import colorsys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from typing import Any, cast
 
@@ -107,7 +107,7 @@ def webhook_logging(scope: structlog.stdlib.BoundLogger) -> Callable:
 
 
 @contextmanager
-def event_log_context(**fields: object) -> Iterator[None]:
+def event_log_context(**fields: object) -> Generator[None]:
     """bind structlog contextvars for the duration of an event handler body.
 
     listen-style event handlers don't go through bot.before_invoke/after_invoke, so they need
