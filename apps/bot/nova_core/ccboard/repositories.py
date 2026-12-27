@@ -7,7 +7,7 @@ from collections.abc import Callable
 from pymongo import ASCENDING, DESCENDING
 from pymongo.asynchronous.database import AsyncDatabase
 
-from nova_core.ccboard.documents import BoardEntryDocument, ReactionDocument, credited_author
+from nova_core.ccboard.documents import BoardEntryDocument, DisplayLocation, ReactionDocument, credited_author
 from nova_core.config import GuildCCBoard
 
 
@@ -236,11 +236,17 @@ class EntryRepository:
             {'$set': {'reply_created': True}},
         )
 
-    async def append_display_message_id(self, message_id: int, display_message_id: int, *, cap: int = 20) -> None:
-        """push a display message id, keeping only the most recent `cap` entries."""
+    async def append_display_message_id(self, message_id: int, display_message_id: int, *, channel_id: int, cap: int = 20) -> None:
+        """keep the redirect index and its channel evidence bounded in one write."""
+        location = DisplayLocation(message_id=display_message_id, channel_id=channel_id)
         await self.db[self.COLLECTION].update_one(
             {'message_id': message_id},
-            {'$push': {'display_message_ids': {'$each': [display_message_id], '$slice': -cap}}},
+            {
+                '$push': {
+                    'display_message_ids': {'$each': [display_message_id], '$slice': -cap},
+                    'display_locations': {'$each': [location.model_dump()], '$slice': -cap},
+                },
+            },
         )
 
     async def score_rows(self, guild_id: int, *, linked_only: bool = False) -> list[dict]:

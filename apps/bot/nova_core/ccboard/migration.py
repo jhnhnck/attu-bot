@@ -91,7 +91,7 @@ async def _resolve_snapshots(starred: StarredMessageDocument, cfg: GuildCCBoard,
 
 async def _build_and_upsert_entry(starred, snapshot: MessageDocument, reply_snapshot: MessageDocument | None, *, effective_author_id: int | None, now: int) -> None:
     """build a BoardEntryDocument from a StarredMessageDocument and upsert; preserves
-    last_synced_at, starboard_message_id, and display_message_ids on existing entries
+    last_synced_at, starboard_message_id, display_message_ids and display_locations on existing entries
     so re-running the migration is idempotent."""
     entry_repo = _get_entry_repo()
     existing = await entry_repo.get(starred.message_id)
@@ -110,6 +110,7 @@ async def _build_and_upsert_entry(starred, snapshot: MessageDocument, reply_snap
         effective_author_id=effective_author_id,
         starboard_message_id=starboard_message_id,
         display_message_ids=display_message_ids,
+        display_locations=existing.display_locations if existing else [],
         net_points=0,
         positive_points=0,
         last_reaction_at=now - 120,

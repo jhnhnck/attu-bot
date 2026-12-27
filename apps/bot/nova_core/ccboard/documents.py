@@ -38,6 +38,11 @@ def credited_author(author_id: int, *, is_bot: bool, effective_author_id: int | 
     return None if is_bot else author_id
 
 
+class DisplayLocation(BaseModel):
+    message_id: int
+    channel_id: int
+
+
 class BoardEntryDocument(BaseModel):
     """MongoDB document for one tracked message on the ccboard.
 
@@ -54,6 +59,7 @@ class BoardEntryDocument(BaseModel):
     effective_author_id: int | None = None  # only human authors receive credit by default
     starboard_message_id: int | None = None
     display_message_ids: list[int] = []  # ids of /stars responses showing this entry; capped at 20
+    display_locations: list[DisplayLocation] = []
     net_points: int = 0  # sum of counted votes
     linked_score: bool = False  # revisit this score if all account links are removed
     positive_points: int = 0  # sum of positive-value reactions only; threshold uses this

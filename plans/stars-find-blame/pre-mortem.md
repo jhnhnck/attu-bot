@@ -4,7 +4,7 @@
 
 ### Risks
 
-- [high] premise - a known display ID may have no channel. Phase 1 must round-trip an ID-only entry, resolve one source from a saved vote and leave another unknown without declaring a complete check.
+- [high] premise - a known display ID may have no channel. Phase 0 must round-trip an ID-only entry, resolve one source from a saved vote and leave another unknown without declaring a complete check.
 - [high] integration - an original-only diff deletes redirected votes. Phase 1 must retain the 5 + 3 + 2 fixture before phase 2 enables writes.
 - [high] dependency - one burst page can fail after normal voters were fetched. In phase 2 fail the second page and prove both missing voters and an existing conflicting vote survive.
 - [high] operational - the manager can clear a dirty entry on a failed edit. In phase 2 inject an unavailable channel, retry after recovery and verify one post with the same ID.
@@ -14,7 +14,7 @@
 
 ### Walking-skeleton check
 
-Phase 1 exercises the link, persisted source mapping, mocked reaction pages, score projection and manager eligibility before writes. Include a sample blame row from each physical source. Stop expansion if a missing channel can erase a vote.
+Phase 0 checks storage and projection offline. Phase 1 exercises the link, persisted source mapping, mocked reaction pages, score projection and manager eligibility before writes. Include a sample blame row from each physical source. Stop expansion if a missing channel can erase a vote.
 
 ### Phase-order revisions
 

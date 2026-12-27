@@ -5,7 +5,7 @@ end-to-end tests using real EntryRepository + ReactionRepository. discord gatewa
 objects (bot, interaction) are faked; DB queries run against a live FerretDB.
 """
 
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import pytest_asyncio
@@ -169,7 +169,7 @@ class TestCCBoardStarsRandom:
 
         response_msg_id = 9999000001
         ctx = mock_ctx_factory(guild_id=test_guild)
-        ctx.interaction.original_response = AsyncMock(return_value=type('M', (), {'id': response_msg_id})())
+        ctx.interaction.original_response = AsyncMock(return_value=MagicMock(id=response_msg_id, channel=MagicMock(id=msg_channel + 10)))
 
         from nova_core.commands.stars import stars_random
 
@@ -177,6 +177,7 @@ class TestCCBoardStarsRandom:
 
         updated = await cc_repos['entry'].get(msg_id_a)
         assert response_msg_id in updated.display_message_ids
+        assert updated.display_locations[0].channel_id == msg_channel + 10
 
     async def test_lost_returns_below_threshold_entry(self, cc_repos, mock_ctx_factory):
         """ccboard lost: entry with positive_points=1 and no board post is returned."""
@@ -193,6 +194,8 @@ class TestCCBoardStarsRandom:
         assert len(ctx._responses) == 1
         content = ctx._responses[0]['kwargs'].get('content', '')
         assert str(msg_id_b) in content
+        updated = await cc_repos['entry'].get(msg_id_b)
+        assert updated.display_locations[0].channel_id == ctx.channel.id
         assert str(msg_id_a) not in content
 
     async def test_lost_no_match_responds_ephemeral(self, cc_repos, mock_ctx_factory):
@@ -457,3 +460,68 @@ async def test_shared_bot_leaderboards_retroactive_and_reversible(cc_repos, mock
     assert await repo.get(msg_id_a) == reply
     cfg.shared_credit_bots = []
     assert await repo.leaderboard_most_stars(test_guild, cfg=cfg) == original
+
+
+async def test_display_inventory_round_trip(cc_repos, mock_ctx_factory):
+    """fake the interaction only, then use real redirects, stored sources and manager eligibility."""
+    from nova_core.ccboard.manager import _qualifies
+    from nova_core.ccboard.sources import source_channels
+    from nova_core.ccboard.watcher import _resolve_redirect
+    from nova_core.commands.stars import stars_random
+
+    entries, reactions = cc_repos['entry'], cc_repos['reaction']
+    display, destination = 9999999999, msg_channel + 15
+    await entries.upsert(_entry(msg_id_a))
+    await stars_random(mock_ctx_factory(guild_id=test_guild, channel_id=destination))
+    locations = {msg_id_a: msg_channel, board_post_a: ccboard_channel, display: destination}
+    for index, source in enumerate([msg_id_a] * 5 + [board_post_a] * 3 + [display] * 2):
+        await reactions.upsert_active(
+            ReactionDocument(
+                message_id=msg_id_a,
+                guild_id=test_guild,
+                user_id=reactor_a + index,
+                author_id=author_a,
+                emoji_str='⭐',
+                point_value=1,
+                reacted_at=1704067200,
+                source_message_id=source,
+                source_channel_id=locations[source],
+            )
+        )
+    entry = await entries.get(msg_id_a)
+    votes = await reactions.list_for_message(msg_id_a)
+    for source, channel in locations.items():
+        assert await _resolve_redirect(test_guild, channel, source, ccboard_channel) == (msg_id_a, msg_channel)
+    assert source_channels(entry, ccboard_channel, votes) == locations
+    cfg = cc_repos['cfg'].ccboard
+    net, positive = await reactions.linked_points(entry, cfg)
+    assert (net, positive) == (10, 10)
+    assert _qualifies(cfg, entry.model_copy(update={'net_points': net, 'positive_points': positive}))
+    assert await entries.get(msg_id_a) == entry
+    assert {v.user_id: v for v in await reactions.list_for_message(msg_id_a)} == {v.user_id: v for v in votes}
+
+
+async def test_legacy_display_recovery_cap_and_conversion(cc_repos, component_db):
+    """skip conversion's external intake checks to isolate its real repository round trip."""
+    from nova_core.ccboard import migration
+    from nova_core.ccboard.sources import source_channels
+    from nova_core.starboard.documents import StarredMessageDocument
+
+    entries = cc_repos['entry']
+    old = _entry(msg_id_a).model_dump(exclude={'display_locations'})
+    old['display_message_ids'] = [101, 102]
+    await component_db[entries.COLLECTION].insert_one(old)
+    await entries.append_display_message_id(msg_id_a, 103, channel_id=203)
+    mixed = await entries.get(msg_id_a)
+    vote = ReactionDocument(message_id=msg_id_a, guild_id=test_guild, user_id=reactor_a, author_id=author_a, emoji_str='⭐', reacted_at=1704067200, source_message_id=101, source_channel_id=201)
+    assert source_channels(mixed, ccboard_channel, [vote]) == {msg_id_a: msg_channel, board_post_a: ccboard_channel, 101: 201, 102: None, 103: 203}
+    for display in range(104, 124):
+        await entries.append_display_message_id(msg_id_a, display, channel_id=display + 100)
+    starred = StarredMessageDocument(message_id=msg_id_a, channel_id=msg_channel, guild_id=test_guild, author_id=author_a)
+    with patch.object(migration, 'check_sources', new_callable=AsyncMock), patch.object(migration, '_get_starboard_repo'):
+        await migration._build_and_upsert_entry(starred, mixed.snapshot, None, effective_author_id=None, now=1704067200)
+    updated = await entries.get(msg_id_a)
+    assert updated.display_message_ids == list(range(104, 124))
+    assert [(item.message_id, item.channel_id) for item in updated.display_locations] == [(i, i + 100) for i in range(104, 124)]
+    assert await entries.get_by_display_message(103) is None
+    assert source_channels(updated, ccboard_channel, [vote])[101] == 201

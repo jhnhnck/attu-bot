@@ -1198,3 +1198,23 @@ async def test_duplicate_removal_deletes_only_nested_post(duplicate_case, entry_
     assert message.delete.await_count == int(not missing)
     assert entry_repo.delete_duplicate.await_args.args[0].message_id == 222
     assert reaction_repo.soft_delete_all_for_message.await_args.args == (222,)
+
+
+def test_source_inventory_preserves_unknown_and_conflicting_locations(entry_doc):
+    from nova_core.ccboard.documents import DisplayLocation
+    from nova_core.ccboard.sources import source_channels
+
+    entry_doc.display_message_ids = [101, 102, 103]
+    entry_doc.display_locations = [DisplayLocation(message_id=103, channel_id=203)]
+    vote = _db_reaction(7, emoji_star)
+    rows = [
+        vote.model_copy(update={'source_message_id': 101, 'source_channel_id': 201, 'removed': True}),
+        vote.model_copy(update={'source_message_id': 102, 'source_channel_id': 202, 'guild_id': test_guild + 1}),
+        vote.model_copy(update={'source_message_id': 102, 'source_channel_id': 202, 'message_id': message_id + 1}),
+        vote.model_copy(update={'source_message_id': 103, 'source_channel_id': 303}),
+        vote.model_copy(update={'source_message_id': 104, 'source_channel_id': 204}),
+        vote.model_copy(update={'source_message_id': 105, 'source_channel_id': 205, 'removed': True}),
+    ]
+    expected = {message_id: channel_id, 101: 201, 102: None, 103: None, 104: 204}
+    assert source_channels(entry_doc, ccboard_channel_id, rows) == expected
+    assert source_channels(entry_doc, ccboard_channel_id, reversed(rows)) == expected

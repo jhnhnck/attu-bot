@@ -1,6 +1,6 @@
 # /stars find and /stars blame
 
-Planned 2026-12-27 against `9c6d917` and local Wiki `7312e0c`. Planning only. No phases opened, landed or deployed.
+Planned 2026-12-27 against `9c6d917` and local Wiki `7312e0c`. Work is isolated on `feature/stars-find-blame`. Merge only at the end.
 
 ## User experience
 
@@ -26,15 +26,22 @@ A command wrapper around the existing auditor is small but leaves original-only 
 
 | Phase | Status | Depends on | Observable outcome |
 |---|---|---|---|
-| 1. Resolve and inventory | not started | none | three links yield the same original and source inventory in an offline round trip |
+| 0. Display locations | in progress | none | new displays round-trip with channels and old vote sources recover missing locations |
+| 1. Resolve and inventory | not started | 0 | three links yield the same original and source inventory in an offline round trip |
 | 2. Reconcile and find | not started | 1 | find returns a board link and the manager consumes a safe refresh |
 | 3. Explain votes | not started | 1 and 2 | blame lists tracked rows in stable order without writes or mentions |
+
+## 0. Display locations
+
+- Save the actual response channel ID and message ID for both random and lost. Keep the indexed `display_message_ids` and add bounded, self-identifying pairs in the same atomic update. Keep 20 recent displays, including during conversion reruns. Old documents default to no pairs. No positional joins, schema bump or bulk migration.
+- Build a read-only source inventory. Use the original channel, configured board channel, recorded pairs and matching guild/entry vote sources. Historical display IDs can recover channels from active or removed votes. Include active vote sources beyond the cap. Treat conflicting or missing channels as unresolved. Recovery supplies candidates for phase 1 verification, never proof of ownership. No guessed channels or destructive cleanup.
+- **Exit check** - exercise command response to MongoDB to source inventory offline. Resolve three links with existing redirects, project five original, three board and two display votes and check manager eligibility without writing during the read. Test mixed old/new documents, missing evidence, conflicts, conversion and eviction. No live checks or changes to recheck in this phase.
 
 ## 1. Resolve and inventory
 
 - Trace `commands/stars.py`, `ccboard/watcher.py` redirect and entry creation, `documents.py`, `repositories.py` and the shared models. Validate guild, actual channel/message pairing, caller visibility and intake for the supplied target and original. Recheck ownership under the original's lock. Reject loops, ambiguous mappings and unowned bot copies, including Components V2 headers. Never seed a nested board entry.
 - Inventory the original, current board post, known displays and physical source pairs from active votes. Deduplicate by channel and message. Verify copies belong to that original before counting them. Do not infer a display's channel from the original or from where find was invoked.
-- `append_display_message_id` retains 20 IDs without channels. Save the actual response channel alongside each new display in the same repository update. Preserve ID lookups, cap and ordering. Round-trip old documents with no locations. Recover older locations from a verified input link, saved message or vote source when possible. Mark remaining gaps partial. Do not scan unrelated channels. Assess whether additive optional storage needs a schema change under project rules. If a migration is necessary include backup, rollback and rollback tests.
+- Extend phase 0 recovery with verified input links and saved messages. Mark unresolved locations partial and never scan unrelated channels.
 - **Exit check** - use dev MongoDB and offline Discord fixtures to pass original, board and display links through resolution, a dry-run source read, vote projection and manager selection on a disposable fixture. Seed five original votes, three board votes and two display votes from distinct users. Expect ten retained and no dry-run writes. Render one sample blame row per source. Simulate 20 delayed displays and a concurrent vote, with bounded waits and a retry or partial result on changed ownership. Cover source-only votes beyond the cap, missing channels, mismatched ownership and forbidden links.
 
 ## 2. Reconcile and find

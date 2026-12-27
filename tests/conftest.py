@@ -293,6 +293,7 @@ def mock_ctx_factory():
         # interaction (for commands that call original_response() after respond())
         mock_message = MagicMock()
         mock_message.id = 9999999999
+        mock_message.channel = ctx.channel
         mock_message.edit = AsyncMock()
         ctx.interaction = MagicMock()
         ctx.interaction.original_response = AsyncMock(return_value=mock_message)

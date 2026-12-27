@@ -76,7 +76,7 @@ async def _show_ccboard_random(ctx: ApplicationContext, guild_id: int, guild_con
         if interaction is None:
             raise RuntimeError('missing interaction')
         response_msg = await interaction.original_response()
-        await entry_repo.append_display_message_id(entry.message_id, response_msg.id)
+        await entry_repo.append_display_message_id(entry.message_id, response_msg.id, channel_id=response_msg.channel.id)
     except Exception as err:
         logger.warning(f'ccboard: could not store /stars display_message_id: {err}')
 
