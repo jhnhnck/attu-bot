@@ -99,7 +99,7 @@ class TestCCBoardStarsRandom:
         ctx.interaction.edit_original_response = AsyncMock()
         await stars_random(ctx)
         ctx.defer.assert_awaited_once()
-        assert ctx.interaction.edit_original_response.await_args.kwargs['embeds'][0].description == '*idk, see original message*'
+        assert ctx.interaction.edit_original_response.await_args.kwargs['embeds'][0].description == '*sent a video*'
         assert (await cc_repos['entry'].get(msg_id_a)).display_message_ids == [9999999999]
 
     async def test_random_returns_entry_with_board_post(self, cc_repos, mock_ctx_factory):

@@ -3,6 +3,7 @@
 
 import asyncio
 import contextlib
+import mimetypes
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -288,26 +289,29 @@ async def build_embeds(  # noqa: PLR0912, PLR0915 - embed assembly requires hand
                 url=ref_jump,
                 icon_url=ref_avatar,
             )
-            if ref_doc.content.text:
+            if (ref_doc.content.text or '').strip():
                 reply_embed.description = ref_doc.content.text
-            elif not ref_doc.content.attachments:
-                # poll, system message, or other non-text content
-                if ref_doc.content.poll_text:
-                    reply_embed.description = ref_doc.content.poll_text
-                else:
-                    first = ref_doc.content.embeds[0] if ref_doc.content.embeds else None
-                    reply_embed.description = (first.get('title') or first.get('description') if first else None) or '*message has no text preview*'
+            elif ref_doc.content.attachments:
+                reply_embed.description = _attachment_caption(ref_doc.content.attachments)
+            # poll, system message, or other non-text content
+            elif ref_doc.content.poll_text:
+                reply_embed.description = ref_doc.content.poll_text
+            else:
+                first = ref_doc.content.embeds[0] if ref_doc.content.embeds else None
+                reply_embed.description = (first.get('title') or first.get('description') if first else None) or '*message has no text preview*'
             # show first image attachment from the referenced message
-            if ref_doc.content.attachments and ref_doc.content.attachments[0].get('url'):
-                reply_embed.set_image(url=ref_doc.content.attachments[0]['url'])
+            if image := next((item for item in ref_doc.content.attachments if _is_image(item)), None):
+                reply_embed.set_image(url=image['url'])
             embeds.append(reply_embed)
 
     main_embed = discord.Embed(color=color)
     main_embed.set_author(name=message_doc.author.name, url=jump_url, icon_url=avatar_url)
     main_embed.timestamp = datetime.fromtimestamp(message_doc.created_at, tz=UTC)
 
-    if message_doc.content.text:
+    if (message_doc.content.text or '').strip():
         main_embed.description = message_doc.content.text
+    elif message_doc.content.attachments:
+        main_embed.description = _attachment_caption(message_doc.content.attachments)
 
     image_attachments = [a for a in message_doc.content.attachments if _is_image(a)]
     if image_attachments:
@@ -315,13 +319,13 @@ async def build_embeds(  # noqa: PLR0912, PLR0915 - embed assembly requires hand
     elif not message_doc.content.embeds and message_doc.content.sticker_urls:
         # sticker-only or sticker + text message - show the sticker as the embed image
         main_embed.set_image(url=message_doc.content.sticker_urls[0])
-        if not message_doc.content.text:
+        if not main_embed.description:
             main_embed.description = '*sticker*'
 
     hydrated_embed: discord.Embed | None = None
     if message_doc.content.embeds:
         stored = message_doc.content.embeds[0]
-        if not message_doc.content.text and _should_merge_stored_embed(stored):
+        if not main_embed.description and _should_merge_stored_embed(stored):
             _merge_stored_embed(main_embed, stored, has_attachment_image=bool(image_attachments))
         else:
             hydrated_embed = _hydrate_stored_embed(stored)
@@ -341,15 +345,31 @@ async def build_embeds(  # noqa: PLR0912, PLR0915 - embed assembly requires hand
     return embeds
 
 
+def _attachment_kind(attachment: dict) -> str:
+    mime = (attachment.get('content_type') or '').lower()
+    if not mime or mime == 'application/octet-stream':
+        name = attachment.get('filename') or ''
+        url = _strip_query(attachment.get('url') or '')
+        mime = mimetypes.guess_file_type(name)[0] or mimetypes.guess_file_type(url)[0] or ''
+        if not mime and _looks_like_image_url(url):
+            return 'image'
+    return mime.partition('/')[0]
+
+
+def _attachment_caption(attachments: list[dict]) -> str:
+    kinds = {_attachment_kind(item) for item in attachments}
+    kind = kinds.pop() if len(kinds) == 1 else 'file'
+    single, plural = {
+        'image': ('an image', 'images'),
+        'video': ('a video', 'videos'),
+        'audio': ('an audio file', 'audio files'),
+    }.get(kind, ('a file', 'files'))
+    count = len(attachments)
+    return f'*sent {single}*' if count == 1 else f'*sent {count} {plural}*'
+
+
 def _is_image(attachment: dict) -> bool:
-    """return True if the attachment is an image or otherwise looks like one."""
-    url = attachment.get('url')
-    if not url:
-        return False
-    ct = attachment.get('content_type', '')
-    if ct.startswith('image/'):
-        return True
-    return _looks_like_image_url(url)
+    return bool(attachment.get('url')) and _attachment_kind(attachment) == 'image'
 
 
 # --- reaction processing ---

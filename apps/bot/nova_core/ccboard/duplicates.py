@@ -13,6 +13,7 @@ from nova_core.ccboard.documents import BoardEntryDocument
 from nova_core.ccboard.migration import ConversionBlockedError
 from nova_core.ccboard.watcher import board_header_target
 from nova_core.client.core import bot
+from nova_core.client.messages import message_header
 from nova_core.config import GuildConfig
 
 
@@ -43,7 +44,7 @@ async def _votes_unchanged(review: auditor.DuplicateReview, message_id: int, gui
 
 async def _check_post(guild: GuildConfig, entry: BoardEntryDocument, counted: dict[int, int], message: discord.Message) -> str | None:
     cfg = guild.ccboard
-    target = board_header_target(message.content, guild.id, message.author.id, bot.user.id)
+    target = board_header_target(message_header(message), guild.id, message.author.id, bot.user.id)
     if message.guild is None or message.guild.id != guild.id or message.id != entry.starboard_message_id or message.channel.id != cfg.channel_id or target != (entry.channel_id, entry.message_id):
         return 'post identity mismatch'
     reactions, partial = await auditor.collect_live_reactions(message, configured_emojis=set(cfg.emojis))

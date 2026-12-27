@@ -129,7 +129,7 @@ def test_genai_promotion_is_hidden_in_posts_and_quotes_without_changing_snapshot
     entry = make_entry(snapshot=post, reply_snapshot=quote)
     reply, main = build_embeds(entry, make_config())
     assert reply.description == 'first\nlast'
-    assert main.description == '*no content*'
+    assert main.description == '*sent an image*'
     assert main.image.url == image
     assert entry.snapshot.content.text == promo
     assert entry.reply_snapshot.content.text == f'first\n{promo}\nlast'
@@ -261,13 +261,13 @@ def test_sticker_with_text_keeps_text():
     assert embeds[0].image.url == 'https://cdn.example/sticker.png'
 
 
-def test_voice_memo_no_preview_notice():
+def test_audio_attachment_caption():
     attachments = [{'filename': 'voice-message.ogg', 'url': 'https://cdn.example/voice.ogg', 'content_type': 'audio/ogg', 'size': 5000}]
     snap = make_msg(text='', attachments=attachments)
     entry = make_entry(snapshot=snap)
     embeds = build_embeds(entry, make_config())
     assert len(embeds) == 1
-    assert embeds[0].description == 'voice memo - playback unavailable'
+    assert embeds[0].description == '*sent an audio file*'
     # voice memo has no usable preview image - py-cord returns None for unset .image
     assert getattr(embeds[0].image, 'url', None) is None
 
@@ -438,7 +438,7 @@ def test_textless_media_and_empty_messages_have_distinct_fallbacks():
     assert build_embeds(entry, make_config())[0].description == '*idk, see original message*'
     assert build_embeds(entry, make_config(), has_files=True)[0].description == '*no content*'
     entry.snapshot.content.attachments = [{'url': 'https://example.org/photo.png'}]
-    assert build_embeds(entry, make_config())[0].description == '*no content*'
+    assert build_embeds(entry, make_config())[0].description == '*sent an image*'
     entry.snapshot.content.poll_text = 'pick one'
     assert build_embeds(entry, make_config())[0].description == 'pick one'
 
@@ -447,7 +447,7 @@ def test_quoted_video_is_never_used_as_an_image():
     reply = make_msg(msg_id=reply_message_id, attachments=[{'url': 'https://example.org/clip.mp4', 'content_type': 'video/mp4'}])
     entry = make_entry(snapshot=make_msg(text='hello'), reply_snapshot=reply)
     quote, main = build_embeds(entry, make_config(), has_files=True)
-    assert quote.description == '*idk, see original message*'
+    assert quote.description == '*sent a video*'
     assert quote.author.url == reply_jump_url
     assert 'image' not in quote.to_dict()
     assert main.description == 'hello'

@@ -23,6 +23,7 @@ from nova_core import ccboard
 from nova_core.ccboard.documents import ReactionDocument
 from nova_core.client import intake
 from nova_core.client.core import config
+from nova_core.client.messages import message_header
 from nova_core.config import GuildCCBoard, GuildConfig, UnauthorizedGuild
 
 
@@ -648,7 +649,7 @@ class AuditorTask:
             async with ccboard.get_lock(message.id):
                 if await entries.get(message.id) is not None:
                     continue
-                if await is_board_output(guild.id, message.id, message.author.id, message.content):
+                if await is_board_output(guild.id, message.id, message.author.id, message_header(message)):
                     stats['skipped_displays'] = stats.get('skipped_displays', 0) + 1
                     continue
                 stats['untracked'] += 1

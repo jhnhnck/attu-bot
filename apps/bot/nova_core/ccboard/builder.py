@@ -13,6 +13,7 @@ from nova_core.ccboard.documents import BoardEntryDocument
 from nova_core.client.util import format_message_link
 from nova_core.config import GuildCCBoard
 from nova_core.starboard.handlers import (
+    _attachment_caption,
     _hydrate_stored_embed,
     _is_image,
     _parse_color,
@@ -79,12 +80,6 @@ def _display_text(snapshot: MessageDocument) -> str:
     if _GENAI_PROMO not in lines:
         return text
     return '\n'.join(line for line in lines if line != _GENAI_PROMO).strip('\n')
-
-
-def _is_voice_attachment(attachment: dict) -> bool:
-    """detect a discord voice memo attachment by content type."""
-    ct = attachment.get('content_type', '')
-    return ct.startswith('audio/')
 
 
 def _is_gif_url(url: str | None) -> bool:
@@ -204,6 +199,8 @@ def rule_reply_context(entry: BoardEntryDocument, config: GuildCCBoard, state: _
     image = next((item for item in content.attachments if _is_image(item)), None)
     if image:
         reply.set_image(url=image['url'])
+    if content.attachments and not (reply.description or '').strip():
+        reply.description = _attachment_caption(content.attachments)
     _ensure_description(reply)
 
     state.reply_embed = reply
@@ -217,6 +214,8 @@ def rule_text_content(entry: BoardEntryDocument, config: GuildCCBoard, state: _S
         state.main_embed.description = text
     elif entry.snapshot.content.poll_text:
         state.main_embed.description = entry.snapshot.content.poll_text
+    elif entry.snapshot.content.attachments:
+        state.main_embed.description = _attachment_caption(entry.snapshot.content.attachments)
     return state
 
 
@@ -310,23 +309,6 @@ def rule_sticker(entry: BoardEntryDocument, config: GuildCCBoard, state: _State)
     return state
 
 
-def rule_voice_memo(entry: BoardEntryDocument, config: GuildCCBoard, state: _State) -> _State:
-    """recognize voice memos and replace the empty preview with a notice."""
-    attachments = entry.snapshot.content.attachments
-    if not attachments:
-        return state
-    # voice memos arrive as a single audio attachment with no other media
-    if len(attachments) != 1 or not _is_voice_attachment(attachments[0]):
-        return state
-    if state.image_attachments or _display_text(entry.snapshot):
-        return state
-    state.main_embed.description = 'voice memo - playback unavailable'
-    # voice memo has no useful image; clear any stale gallery state
-    state.main_embed.set_image(url=None)
-    state.main_embed.url = None
-    return state
-
-
 def rule_gif(entry: BoardEntryDocument, config: GuildCCBoard, state: _State) -> _State:
     """show a GIF or still preview unless the video is already attached."""
     if state.gif_uploaded:
@@ -365,7 +347,6 @@ _PIPELINE: tuple[_RULE, ...] = (
     rule_extra_images,
     rule_link_previews,
     rule_sticker,
-    rule_voice_memo,
     rule_gif,
     rule_forwarded,
 )

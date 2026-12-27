@@ -607,7 +607,13 @@ async def test_video_post_refreshes_url_and_preserves_spoiler(video_post):
     state.http.get_from_cdn.assert_awaited_once_with('https://cdn.discordapp.com/attachments/1/42/clip.mp4?fresh')
     board.send.assert_awaited_once()
     payload = board.send.await_args.kwargs
-    assert payload['embeds'][0].description == '*no content*'
+    assert 'embeds' not in payload
+    assert 'content' not in payload
+    header, card, gallery = payload['view'].to_components()
+    assert str(message_id) in header['content']
+    assert '*sent a video*' in card['components'][0]['content']
+    assert gallery['items'][0]['media']['url'] == 'attachment://SPOILER_clip.mp4'
+    assert gallery['items'][0]['spoiler']
     assert payload['files'][0].spoiler
     assert payload['files'][0].fp.read() == b'clip'
     assert payload['allowed_mentions'].to_dict()['parse'] == []
@@ -634,7 +640,10 @@ async def test_video_edit_preserves_old_files_and_skips_duplicate_uploads(video_
     payload = json.loads(form[0]['value'])
     assert [str(a['id']) for a in payload['attachments']] == ['29', '0']
     assert form[1]['filename'] == 'SPOILER_clip.mp4'
-    assert payload['embeds'][0]['description'] == '*no content*'
+    assert payload['flags'] & 32768
+    assert not payload['embeds']
+    assert payload['content'] is None
+    assert '*sent a video*' in payload['components'][1]['components'][0]['content']
 
     uploaded = dict(old, id='99', filename='SPOILER_clip.mp4', size=4)
     board.fetch_message.return_value = discord.Message(state=state, channel=board, data=dict(data, attachments=[old, uploaded]))
@@ -642,7 +651,7 @@ async def test_video_edit_preserves_old_files_and_skips_duplicate_uploads(video_
     source.fetch_message.assert_awaited_once()
     assert 'files' not in http.request.await_args.kwargs
     assert 'attachments' not in http.request.await_args.kwargs['json']
-    assert http.request.await_args.kwargs['json']['embeds'][0]['description'] == '*no content*'
+    assert http.request.await_args.kwargs['json']['components'] == payload['components']
 
 
 @pytest.mark.parametrize('problem', ['oversize', 'missing', 'replaced', 'download', 'upload'])
@@ -666,7 +675,7 @@ async def test_unavailable_video_keeps_the_board_post(video_post, problem):
     assert post.edit.await_count == (2 if problem == 'upload' else 1)
     payload = post.edit.await_args.kwargs
     assert 'files' not in payload
-    assert payload['embeds'][0].description == '*idk, see original message*'
+    assert payload['embeds'][0].description == '*sent a video*'
     assert str(message_id) in payload['content']
     board.send.assert_not_called()
 
@@ -819,3 +828,35 @@ async def test_manager_rechecks_queue_state_under_lock(guild, public_channels, m
     assert repo.get.await_count == 4
     sync.assert_not_awaited()
     repo.mark_synced.assert_not_awaited()
+
+
+async def test_video_score_header_survives_component_serialization(video_post, monkeypatch):
+    from nova_core.ccboard.delivery import deliver
+    from nova_core.ccboard.watcher import board_header_target
+    from nova_core.client import messages
+
+    entry, board, _, _ = video_post
+    entry.snapshot.content.text = 'original caption'
+    await deliver(entry, _make_cfg(), board.guild, board.send)
+    header, card, gallery = board.send.await_args.kwargs['view'].to_components()
+    assert 'original caption' in card['components'][0]['content']
+    assert gallery['type'] == 12
+    author = MagicMock(id=99)
+    monkeypatch.setattr(messages, 'bot', MagicMock(user=author))
+    post = MagicMock(author=author, content='', components=[discord.components.TextDisplay(header)])
+    assert board_header_target(messages.message_header(post), entry.guild_id, author.id, author.id) == (entry.channel_id, entry.message_id)
+    post.author = MagicMock(id=100)
+    assert messages.message_header(post) == ''
+
+
+async def test_video_card_without_remaining_files_keeps_component_layout(video_post):
+    from nova_core.ccboard.delivery import edit_post
+
+    entry, board, _, _ = video_post
+    entry.snapshot.content.text = 'a' * 4000
+    board.guild.filesize_limit = 1
+    post = MagicMock(attachments=[], edit=AsyncMock(), flags=discord.MessageFlags(is_components_v2=True))
+    board.fetch_message = AsyncMock(return_value=post)
+    await edit_post(entry, _make_cfg(), board, post_id)
+    header, card = post.edit.await_args.kwargs['view'].to_components()
+    assert len(header['content']) + len(card['components'][0]['content']) <= 4000

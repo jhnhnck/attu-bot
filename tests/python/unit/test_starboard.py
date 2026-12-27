@@ -1334,3 +1334,24 @@ async def test_paused_starboard_skips_backfill(make_starboard_guild, mock_sb_rep
     await message_backfill_task._reconcile_pending_starred_docs(test_guild)
     assert not message.mock_calls
     assert not mock_sb_repo.mock_calls
+
+
+@pytest.mark.parametrize(
+    ('attachments', 'caption'),
+    [
+        ([{'url': 'https://cdn.example/photo.JPG?size=20', 'content_type': None}], '*sent an image*'),
+        ([{'filename': 'clip.MP4'}], '*sent a video*'),
+        ([{'filename': 'song.mp3'}], '*sent an audio file*'),
+        ([{'filename': 'notes.pdf'}], '*sent a file*'),
+        ([{'filename': 'a.png'}, {'filename': 'b.jpg'}], '*sent 2 images*'),
+        ([{'filename': 'a.png'}, {'filename': 'b.mp4'}], '*sent 2 files*'),
+    ],
+)
+async def test_attachment_only_caption(attachments, caption, monkeypatch):
+    monkeypatch.setattr('nova_core.client.core.bot', MagicMock(get_user=MagicMock(return_value=None)))
+    doc = _make_msg_doc(content='  ', attachments=attachments)
+    main, *_ = await build_embeds(doc, test_guild, 0xEEDD20)
+    assert main.description == caption
+    doc.content.text = 'original'
+    main, *_ = await build_embeds(doc, test_guild, 0xEEDD20)
+    assert main.description == 'original'

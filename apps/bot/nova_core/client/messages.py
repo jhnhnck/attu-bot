@@ -33,6 +33,15 @@ def _get_repo() -> MessageRepository:
 # --- helpers ---
 
 
+def message_header(message: Message) -> str:
+    """recover the score header from our video cards for board redirect and duplicate checks."""
+    if not message.content and bot.user and message.author.id == bot.user.id:
+        components = getattr(message, 'components', None)
+        if components and isinstance(components[0], discord.components.TextDisplay):
+            return components[0].content
+    return message.content or ''
+
+
 def _is_archive_channel(channel_id: int, guild_id: int, parent_channel_id: int | None = None) -> bool:
     """return True if the channel (or its thread parent) is a lore or canon channel."""
     try:
@@ -198,7 +207,7 @@ async def build_message_doc(message: Message, *, archive_files: bool = True) -> 
         raw_embeds = snapshot_msg.embeds
         raw_sticker_ids = [s.id for s in snapshot_msg.stickers]
     else:
-        raw_text = message.content or ''
+        raw_text = message_header(message)
         raw_attachments = message.attachments
         raw_embeds = message.embeds
         raw_sticker_ids = [s.id for s in message.stickers]

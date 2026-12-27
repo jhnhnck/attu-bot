@@ -140,6 +140,43 @@ def _check_source(entry: BoardEntryDocument, guild: discord.Guild) -> None:
         raise discord.ClientException('board source unavailable for publication')
 
 
+def _video_card(header: str, embeds: list[discord.Embed], filenames: list[str]) -> discord.ui.DesignerView:
+    """place uploaded videos after the original message in a single non-interactive card."""
+    view = discord.ui.DesignerView(discord.ui.TextDisplay(header), timeout=None, store=False)
+    # reserve space for the main message when a long quote precedes it
+    remaining = 4000 - len(header)
+    for embed in embeds:
+        parts = []
+        if embed.author:
+            name = discord.utils.escape_markdown(embed.author.name)
+            parts.append(f'**[{name}]({embed.author.url})**' if embed.author.url else f'**{name}**')
+        if embed.title:
+            parts.append(f'**{embed.title}**')
+        if embed.description:
+            parts.append(embed.description)
+        parts.extend(f'**{field.name}**\n{field.value}' for field in embed.fields)
+        if embed.footer:
+            parts.append(f'-# {embed.footer.text}')
+        if embed.timestamp:
+            parts.append(f'-# <t:{int(embed.timestamp.timestamp())}:f>')
+        card = discord.ui.Container(color=embed.color)
+        if parts and remaining:
+            text = '\n'.join(parts)
+            limit = min(remaining, 1000) if embed.author and embed.author.name.startswith('replying to ') else remaining
+            if len(text) > limit:
+                text = text[: limit - 1] + '…'
+            remaining -= len(text)
+            card.add_item(discord.ui.TextDisplay(text))
+        if embed.image:
+            card.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(embed.image.url)))
+        if card.items:
+            view.add_item(card)
+    items = [discord.MediaGalleryItem(f'attachment://{name}', spoiler=name.startswith('SPOILER_')) for name in filenames]
+    if items:
+        view.add_item(discord.ui.MediaGallery(*items))
+    return view
+
+
 async def deliver(
     entry: BoardEntryDocument,
     cfg: GuildCCBoard,
@@ -147,11 +184,14 @@ async def deliver(
     send: Callable[..., Awaitable],
     *,
     existing: Sequence[discord.Attachment] = (),
+    editing: bool = False,
+    keep_card: bool = False,
     **kwargs,
 ) -> discord.Message | None:
     """send or edit one message, retaining uploads across retries and score changes."""
     _check_source(entry, guild)
-    kwargs.update(content=build_content(entry, cfg), allowed_mentions=discord.AllowedMentions.none())
+    kwargs['allowed_mentions'] = discord.AllowedMentions.none()
+    header = build_content(entry, cfg)
     preview = video_preview(entry)
     filename = f'ccboard-{entry.message_id}.mp4'
     uploaded = preview is not None and any(item.filename == filename for item in existing)
@@ -165,22 +205,31 @@ async def deliver(
             else:
                 files = await _attachment_files(entry, guild, existing, stack)
         _check_source(entry, guild)
+
+        def payload(uploads: list[discord.File]) -> dict:
+            embeds = build_embeds(entry, cfg, has_files=bool(existing or uploads), gif_uploaded=uploaded or bool(preview and uploads))
+            names = [item.filename for item in existing if any(_matches(video, item) for video in _videos(entry))]
+            names.extend(file.filename for file in uploads if not preview)
+            if names or keep_card:
+                clear = {'content': None, 'embeds': []} if editing else {}
+                return dict(clear, view=_video_card(header, embeds, names))
+            return {'content': header, 'embeds': embeds}
+
         if files:
             try:
-                embeds = build_embeds(entry, cfg, has_files=True, gif_uploaded=preview is not None)
-                return await send(**kwargs, embeds=embeds, files=files)
+                return await send(**kwargs, **payload(files), files=files)
             except discord.HTTPException as err:
                 if err.status != 413 and err.code != 40005:
                     raise
                 logger.warning(f'ccboard: upload too large for message {entry.message_id}', exc_info=True)
         _check_source(entry, guild)
-        return await send(**kwargs, embeds=build_embeds(entry, cfg, has_files=bool(existing), gif_uploaded=uploaded))
+        return await send(**kwargs, **payload([]))
 
 
 async def edit_post(entry: BoardEntryDocument, cfg: GuildCCBoard, channel, post: int) -> None:
     """pycord needs a full message to retain existing attachments during multipart edits."""
     if has_video(entry):
         message = await channel.fetch_message(post)
-        await deliver(entry, cfg, channel.guild, message.edit, existing=message.attachments)
+        await deliver(entry, cfg, channel.guild, message.edit, existing=message.attachments, editing=True, keep_card=message.flags.is_components_v2 is True)
     else:
         await deliver(entry, cfg, channel.guild, channel.get_partial_message(post).edit)
