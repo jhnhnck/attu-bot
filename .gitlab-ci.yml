@@ -1,4 +1,7 @@
-stages: [verify, publish]
+include:
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+
+stages: [verify, policy, publish]
 
 workflow:
   rules:
@@ -29,6 +32,40 @@ default:
     - docker info
     - docker compose version
 
+secret_detection:
+  stage: verify
+  services: []
+  before_script: []
+  allow_failure: false
+  rules:
+    - if: '$CI_COMMIT_TAG'
+      variables:
+        GIT_DEPTH: "1"
+        GIT_STRATEGY: clone
+        SECRET_DETECTION_LOG_OPTIONS: "-1"
+    - if: '$CI_COMMIT_BRANCH || $CI_PIPELINE_SOURCE == "merge_request_event"'
+  artifacts:
+    paths: [gl-secret-detection-report.json]
+    access: developer
+
+check_secrets:
+  stage: policy
+  image: python:3.13-alpine
+  services: []
+  before_script: []
+  needs: [secret_detection]
+  script:
+    - |
+      python - <<'PY'
+      import json
+      import sys
+
+      with open("gl-secret-detection-report.json") as report:
+          result = json.load(report)
+      if result["scan"]["status"] != "success" or result["vulnerabilities"] != []:
+          sys.exit("secret scan incomplete or findings detected, review the restricted report")
+      PY
+
 verify:
   stage: verify
   script:
@@ -39,7 +76,7 @@ verify:
 
 publish:
   stage: publish
-  needs: [verify]
+  needs: [verify, check_secrets]
   resource_group: container-releases
   rules:
     - if: '($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "web") && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG =~ /^[0-9]+\.[0-9]+\.[0-9]+$/'
