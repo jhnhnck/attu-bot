@@ -12,3 +12,15 @@ Started at `4530599` in `.worktrees/stars-find-blame`, branch `feature/stars-fin
 - Phase gate yes. The 5 + 3 + 2 fixture retained ten distinct votes without read-side writes. The two bounded arrays need not be the same length while legacy IDs remain. Match by ID. No new defects found in review. Existing original-only reconciliation remains unsafe for redirected votes until phase 2. Phase 1 must verify ownership and visibility before treating any recovered location as authoritative.
 
 Phase 0 closed locally in `92e039b` with Wiki `45aecd4`. Neither has landed on trunk. Keep the worktree and its Wiki checkout through the final merge. No operator verification, publication or deployment. Phase 1 is next and has not started.
+
+## 2026-12-28 - phase 1 opened
+
+Started at `b48b835` on feature/stars-find-blame in .worktrees/stars-find-blame. Scope and exit checks follow phase 1 in plan.md. Baseline 111 lint findings and two Wiki formatting differences. Exercise the read path offline only, leaving reconciliation and commands for later phases.
+
+## 2026-12-28 - phase 1 verification and review
+
+- Tests yes. Worktree full offline run with dev MongoDB passed 1,553 unit, 237 component and 21 integration tests. All three target links returned the same 5 + 3 + 2 votes, signed projection, manager eligibility and source-specific sample rows. Entry and vote records were unchanged.
+- Mock compensation yes. Discord transport and reaction users are simulated. Real intake, Components V2 header extraction, normal reaction collection, repository ownership queries and scoring run in component tests. Slow reads used reduced time budgets. No operator run.
+- Review yes. An early link fetch could predate the vote snapshot. Collection now reads fresh messages and regression coverage verifies this. Concurrent vote or ownership changes reject the result under lock. Timeouts and unavailable copies remain incomplete. No new unresolved findings.
+- Lint and format yes on touched files. Repository baseline unchanged at 111 findings and two Wiki style examples. Diff checks yes. Migrations, config, admin API, command registration, predicates, public documentation and storage changes not applicable to the internal read path.
+- Phase gate yes. The resolver requires a readable tracked original and a verified bot header for copies. Phase 2 must distinguish an untracked original from a rejected target, preserve a verified board link on incomplete reads, and validate again within the write lock. Phase 3 must avoid the live scan for blame. The sample renderer only proves the row layout here. No changes to current recheck behavior.

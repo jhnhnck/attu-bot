@@ -525,3 +525,199 @@ async def test_legacy_display_recovery_cap_and_conversion(cc_repos, component_db
     assert [(item.message_id, item.channel_id) for item in updated.display_locations] == [(i, i + 100) for i in range(104, 124)]
     assert await entries.get_by_display_message(103) is None
     assert source_channels(updated, ccboard_channel, [vote])[101] == 201
+
+
+@pytest_asyncio.fixture
+async def tracked_sources(cc_repos, component_db, public_channels, monkeypatch):
+    """replace Discord transport while retaining real intake, score headers, source reads and ownership queries."""
+    import discord
+
+    from attu_models.repositories import MessageRepository
+    from nova_core.ccboard import inventory
+    from nova_core.client import messages
+
+    entries = cc_repos['entry']
+    await entries.upsert(_entry(msg_id_a))
+    await entries.append_display_message_id(msg_id_a, msg_id_b, channel_id=msg_channel + 1)
+    channels = {key: public_channels(key) for key in (msg_channel, ccboard_channel, msg_channel + 1)}
+    client = MagicMock(user=MagicMock(id=991), get_channel=channels.get)
+    monkeypatch.setattr(inventory, 'bot', client)
+    monkeypatch.setattr(messages, 'bot', client)
+    monkeypatch.setattr(messages, '_message_repo', MessageRepository(component_db))
+    original = f'https://discord.com/channels/{test_guild}/{msg_channel}/{msg_id_a}'
+    header = f'**10 stars** | {original}'
+    caller = MagicMock(guild=channels[msg_channel].guild, id=992)
+    physical = {}
+
+    def message(source):
+        return physical[source]
+
+    for source, channel_id, count, offset in [(msg_id_a, msg_channel, 5, 0), (board_post_a, ccboard_channel, 3, 5), (msg_id_b, msg_channel + 1, 2, 8)]:
+        channel = channels[channel_id]
+        channel.fetch_message = AsyncMock(side_effect=message)
+        author = author_a if source == msg_id_a else client.user.id
+        msg = MagicMock(id=source, guild=channel.guild, channel=channel, author=MagicMock(id=author), reference=None, snapshots=[])
+        msg.content = 'original' if source == msg_id_a else header
+        if source == msg_id_b:
+            msg.content = ''
+            msg.components = [discord.components.TextDisplay({'type': 10, 'content': header})]
+        reaction = MagicMock(emoji='⭐', count_details=MagicMock(normal=count, burst=0))
+        users = [MagicMock(id=reactor_a + index, bot=False) for index in range(offset, offset + count)]
+        reaction.users.return_value.__aiter__.return_value = users
+        msg.reactions = [reaction]
+        physical[source] = msg
+        for user in users:
+            await cc_repos['reaction'].upsert_active(ReactionDocument(message_id=msg_id_a, author_id=author_a, user_id=user.id, guild_id=test_guild, emoji_str='⭐', reacted_at=1704067200, point_value=1, source_message_id=source, source_channel_id=channel_id))
+    return caller, original, physical
+
+
+async def test_inventory_resolves_all_links_and_projects_real_votes(cc_repos, tracked_sources):
+    from nova_core.ccboard.inventory import inspect_sources, resolve_target, sample_vote
+    from nova_core.ccboard.manager import _qualifies
+
+    caller, _, physical = tracked_sources
+    original = await cc_repos['entry'].get(msg_id_a)
+    before = await cc_repos['reaction'].list_for_message(msg_id_a)
+    for message in physical.values():
+        target = await resolve_target(caller, f'https://discord.com/channels/{test_guild}/{message.channel.id}/{message.id}')
+        assert target.entry == original
+        result = await inspect_sources(target, caller)
+        assert not result.partial
+        assert {key: len(rows) for key, rows in result.rows.items()} == {msg_id_a: 5, board_post_a: 3, msg_id_b: 2}
+        weights = {row.user_id: target.settings.reaction_points(row.emoji_str, is_super=row.is_super) for rows in result.rows.values() for row in rows}
+        net, positive = target.settings.vote_totals(weights, author_a)
+        assert (net, positive) == (10, 10)
+        assert _qualifies(target.settings, original.model_copy(update={'net_points': net, 'positive_points': positive}))
+        for source, rows in result.rows.items():
+            vote = target.votes[rows[0].user_id]
+            assert vote.source_message_id == source
+            assert vote.source_channel_id == target.channels[source]
+            assert sample_vote(result, vote) == f'⭐ +1 · <https://discord.com/channels/{test_guild}/{vote.source_channel_id}/{source}> · <@{vote.user_id}> · tracked at <t:1704067200:f>'
+    assert await cc_repos['entry'].get(msg_id_a) == original
+    assert await cc_repos['reaction'].list_for_message(msg_id_a) == before
+
+
+async def test_inventory_rejects_cycles_ambiguous_and_unowned_links(cc_repos, tracked_sources):
+    from nova_core.ccboard.inventory import SourceError, resolve_target
+
+    caller, link, physical = tracked_sources
+    entries = cc_repos['entry']
+    with pytest.raises(SourceError):
+        await resolve_target(caller, link.replace(str(msg_channel), str(ccboard_channel)))
+    with pytest.raises(SourceError):
+        await resolve_target(caller, link.replace(str(test_guild), '234'))
+    display = physical[msg_id_b]
+    display.id = msg_id_c
+    physical[msg_id_c] = display
+    with pytest.raises(SourceError):
+        await resolve_target(caller, f'https://discord.com/channels/{test_guild}/{msg_channel + 1}/{msg_id_c}')
+    await entries.upsert(_entry(msg_id_c, starboard_message_id=msg_id_b))
+    with pytest.raises(SourceError):
+        await resolve_target(caller, link)
+    await entries.upsert(_entry(msg_id_c, starboard_message_id=None))
+    await entries.set_starboard_message(msg_id_a, msg_id_a)
+    with pytest.raises(SourceError):
+        await resolve_target(caller, link)
+
+
+async def test_inventory_partial_and_forbidden_sources(tracked_sources):
+    import discord
+
+    from nova_core.ccboard.inventory import SourceError, inspect_sources, resolve_target
+
+    caller, link, physical = tracked_sources
+    board = physical[board_post_a]
+    board.content = board.content.replace(str(msg_id_a), str(msg_id_c))
+    display = physical[msg_id_b]
+    display.channel.permissions_for.side_effect = lambda who: discord.Permissions(view_channel=who != caller, read_message_history=True)
+    result = await inspect_sources(await resolve_target(caller, link), caller)
+    assert result.incomplete == {board_post_a, msg_id_b}
+    assert set(result.rows) == {msg_id_a}
+    display.channel.fetch_message.assert_not_awaited()
+    with pytest.raises(SourceError):
+        await resolve_target(caller, f'https://discord.com/channels/{test_guild}/{msg_channel + 1}/{msg_id_b}')
+
+
+async def test_inventory_discards_concurrent_vote(cc_repos, tracked_sources):
+    from nova_core import ccboard
+    from nova_core.ccboard.inventory import SourceError, inspect_sources, resolve_target
+
+    caller, link, physical = tracked_sources
+    target = await resolve_target(caller, link)
+
+    async def during_read(mid):
+        assert not ccboard.get_lock(msg_id_a).locked()
+        await cc_repos['reaction'].soft_delete(msg_id_a, reactor_a, expected_emoji='⭐', now=1704067201)
+        return physical[mid]
+
+    physical[board_post_a].channel.fetch_message.side_effect = during_read
+    with pytest.raises(SourceError):
+        await inspect_sources(target, caller)
+
+
+async def test_inventory_recovers_legacy_display_channels(cc_repos, tracked_sources):
+    from nova_core.ccboard.inventory import inspect_sources, resolve_target
+    from nova_core.client.messages import _get_repo
+
+    caller, link, physical = tracked_sources
+    entry = _entry(msg_id_a)
+    entry.display_message_ids = [msg_id_c]
+    await cc_repos['entry'].upsert(entry)
+    channel = physical[msg_id_b].channel
+    copy = MagicMock(id=msg_id_c, channel=channel, guild=channel.guild, author=physical[msg_id_b].author, content=physical[board_post_a].content, reactions=[], snapshots=[], reference=None)
+    physical[msg_id_c] = copy
+    target = await resolve_target(caller, link)
+    assert target.channels[msg_id_c] is None
+    result = await inspect_sources(target, caller)
+    assert result.incomplete == {msg_id_c}
+    assert len(result.rows[msg_id_b]) == 2
+    direct = await resolve_target(caller, f'https://discord.com/channels/{test_guild}/{channel.id}/{msg_id_c}')
+    assert direct.channels[msg_id_c] == channel.id
+    saved = _snapshot(msg_id_c)
+    saved.channel_id = channel.id
+    await _get_repo().upsert(saved)
+    recovered = await inspect_sources(await resolve_target(caller, link), caller)
+    assert not recovered.partial
+    assert recovered.rows[msg_id_c] == []
+    assert await cc_repos['entry'].get(msg_id_a) == entry
+
+
+async def test_inventory_bounds_slow_display_reads(cc_repos, tracked_sources, monkeypatch):
+    import asyncio
+
+    from nova_core.ccboard import inventory
+    from nova_core.ccboard.documents import DisplayLocation
+
+    caller, link, physical = tracked_sources
+    channel = physical[msg_id_b].channel
+    entry = _entry(msg_id_a)
+    entry.display_message_ids = list(range(msg_id_b, msg_id_b + 20))
+    entry.display_locations = [DisplayLocation(message_id=mid, channel_id=channel.id) for mid in entry.display_message_ids]
+    await cc_repos['entry'].upsert(entry)
+    target = await inventory.resolve_target(caller, link)
+
+    async def stalled(mid):
+        await asyncio.Event().wait()
+
+    channel.fetch_message.side_effect = stalled
+    monkeypatch.setattr(inventory, '_SCAN_SECONDS', 0.05)
+    monkeypatch.setattr(inventory, '_SOURCE_SECONDS', 0.02)
+    result = await inventory.inspect_sources(target, caller)
+    assert result.incomplete == set(entry.display_message_ids)
+    assert 1 <= channel.fetch_message.await_count < 20
+    assert len(result.rows[msg_id_a]) == 5
+
+
+async def test_inventory_rechecks_ownership_after_read(cc_repos, tracked_sources):
+    from nova_core.ccboard.inventory import SourceError, inspect_sources, resolve_target
+
+    caller, link, physical = tracked_sources
+    target = await resolve_target(caller, link)
+
+    async def relink(mid):
+        await cc_repos['entry'].set_starboard_message(msg_id_a, None)
+        return physical[mid]
+
+    physical[board_post_a].channel.fetch_message.side_effect = relink
+    with pytest.raises(SourceError):
+        await inspect_sources(target, caller)

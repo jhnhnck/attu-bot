@@ -201,6 +201,17 @@ class EntryRepository:
             return BoardEntryDocument(**doc)
         return None
 
+    async def conflicting_sources(self, original_id: int, source_ids: list[int]) -> set[int]:
+        """find sources also claimed by a different original, including nested entries."""
+        fields = ('message_id', 'starboard_message_id', 'display_message_ids')
+        query = {'$or': [{key: {'$in': source_ids}} for key in fields]}
+        conflicts = set()
+        wanted = set(source_ids)
+        async for row in self.db[self.COLLECTION].find(query, dict.fromkeys(fields, 1)):
+            if row['message_id'] != original_id:
+                conflicts.update(wanted.intersection((row['message_id'], row.get('starboard_message_id'), *row.get('display_message_ids', []))))
+        return conflicts
+
     async def get_by_starboard_message(self, starboard_message_id: int) -> BoardEntryDocument | None:
         doc = await self.db[self.COLLECTION].find_one({'starboard_message_id': starboard_message_id})
         if doc:
