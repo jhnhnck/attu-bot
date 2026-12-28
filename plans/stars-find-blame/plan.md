@@ -29,7 +29,7 @@ A command wrapper around the existing auditor is small but leaves original-only 
 | 0. Display locations | closed in `92e039b` | none | new displays round-trip with channels and old vote sources recover missing locations |
 | 1. Resolve and inventory | closed in `414f0e2` | 0 | three links yield the same original and source inventory in an offline round trip |
 | 2. Reconcile and find | closed in `ff90336` | 1 | find returns a board link and the manager consumes a safe refresh |
-| 3. Explain votes | in progress | 1 and 2 | blame lists tracked rows in stable order without writes or mentions |
+| 3. Explain votes | closed in `5db31ac` | 1 and 2 | blame lists tracked rows in stable order without writes or mentions |
 
 ## 0. Display locations
 
@@ -65,3 +65,7 @@ A command wrapper around the existing auditor is small but leaves original-only 
 For each phase run unit and component regressions, the full offline suite via `uv run python scripts/run_tests.py`, Ruff lint and format checks, and compare existing debt. Exercise real pycord registration, menu sync and serialization where callbacks hide behavior. Cover new predicates both ways. Update README and Wiki architecture, CCBoard and legacy starboard specs, dates and relevant backlog references with the commands. Check Wiki trunk first. Commit Wiki locally and stage the pointer. Publish Wiki before sharing the parent only with explicit permission.
 
 Record local verification, commit, landing and operator results separately. No separate deployment between phases is required. No Discord interaction, push or deployment is authorized by this plan. If authorized later, the operator can verify a controlled original, board and display with known votes, capture the returned post ID before and after refresh, and compare blame rows with physical reactions without pinging anyone.
+
+## 2026-12-28 readiness
+
+Ship. All four phases passed local verification. No feature blockers or deferred fixes. Offline tests cover Discord interactions through fixtures. Live operator verification remains unperformed. The branch is unmerged and unpublished. Publish the Wiki before sharing the parent commit once authorized.

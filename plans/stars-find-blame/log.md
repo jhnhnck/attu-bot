@@ -50,3 +50,5 @@ Starting on feature/stars-find-blame in .worktrees/stars-find-blame. Scope and e
 - Mock compensation yes. Real menu registration, both gate outcomes, serialized pycord controls and mention policy, unauthorized navigation and timeout cleanup covered. Component tests exercise the ownership checks mocked in button tests. New extensions, migrations, config fields and admin routes not applicable.
 - Documentation yes. README and local Wiki a750615 cover access, timing and behavior. Backlog changes not applicable. Lint regression check yes. Existing 110 diagnostics and two Wiki formatting differences remain. Changed files pass formatting and diff checks.
 - Review yes. The linked account tie can select a negative reaction even when its positive counterpart appears first. Sharing the scorer's winner selection keeps the display consistent. Coverage includes self votes, removed rows, missing locations and time, mismatched totals, unknown and disabled responses. No open phase defects.
+
+Phase 3 closed locally in `5db31ac` with Wiki `a750615`. Landing, publishing, deployment and live checks remain pending.
