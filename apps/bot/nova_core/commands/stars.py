@@ -316,6 +316,33 @@ async def stars_find(ctx: ApplicationContext, message_link: str):
     await _legacy_find(ctx, guild_config, channel_id, message_id)
 
 
+@stars_group.command(name='blame', description='show tracked votes and where they were cast, ranked by value')
+@discord.commands.option(name='message_link', required=True, description='paste the full discord link to the original, board post or stars display')
+async def stars_blame(ctx: ApplicationContext, message_link: str):
+    from nova_core.ccboard import inventory
+    from nova_core.ccboard.blame import BlameView, vote_pages
+
+    if not config.guild(ctx.guild.id).ccboard.enabled:
+        await ctx.respond('ccboard vote records are unavailable here', ephemeral=True)
+        return
+    await ctx.defer(ephemeral=True)
+    try:
+        target = await inventory.resolve_target(ctx.author, message_link)
+        pages = vote_pages(target, ctx.author)
+    except inventory.UntrackedError:
+        await ctx.respond("ccboard isn't tracking that message", ephemeral=True)
+        return
+    except inventory.SourceError:
+        await ctx.respond('that message is unavailable or changed during the check', ephemeral=True)
+        return
+    except Exception:
+        logger.exception(f'stars: could not read tracked votes for guild {ctx.guild.id}')
+        await ctx.respond("I couldn't read the tracked votes", ephemeral=True)
+        return
+    view = BlameView(target, ctx.interaction) if len(pages) > 1 else None
+    await ctx.interaction.edit_original_response(content=pages[0], view=view, allowed_mentions=discord.AllowedMentions.none())
+
+
 async def _legacy_find(ctx: ApplicationContext, guild_config, channel_id: int, message_id: int) -> None:
     from nova_core.starboard.handlers import backfill_message_reactions
 

@@ -57,7 +57,7 @@ def _command_enabled(ctx: discord.ApplicationContext, guild_id: int, name: str) 
     if name in {'color', 'pong', 'version', 'fix'} or (name == 'stars' and child == 'find'):
         return full and ctx.author.guild_permissions.administrator
     if not full and name == 'stars':
-        return child in {'random', 'lost', 'leaderboard'} and config.guild(guild_id).ccboard.enabled
+        return child in {'random', 'lost', 'leaderboard', 'blame'} and config.guild(guild_id).ccboard.enabled
     if name == 'year':
         guild = config.guild(guild_id)
         allowed = {'check', 'search'} if guild.gregorian else {'check'}

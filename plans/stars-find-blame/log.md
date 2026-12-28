@@ -37,3 +37,16 @@ Starting at 914481b on feature/stars-find-blame in .worktrees/stars-find-blame. 
 - Mock compensation yes. Real pycord menu registration, guild guard outcomes, normal and burst pagination and the manager queue run with offline fixtures. Network calls are mocked. New extensions, migrations, config fields and admin routes not applicable.
 - Documentation yes. README, architecture and board specs updated. Lint baseline 110 findings, down one. Fourteen pre-existing diagnostics remain in touched files. No new findings. Changed files pass formatting. Two unchanged Wiki examples differ. Diff and reference checks yes.
 - Review yes. Counted identical emoji on separate copies as extras and corrected totals-only repair summaries. Reconciliation does not remove Discord reactions. A verified link is returned privately when the original is unavailable. Remain conservative when historic totals lack voter records. No open phase 2 defects. Live operation, publishing and landing have not occurred.
+
+Phase 2 closed locally in `ff90336` with Wiki `0dc2ca3`. Not landed.
+
+## 2026-12-28 - phase 3 opened
+
+Starting on feature/stars-find-blame in .worktrees/stars-find-blame. Scope and exit checks follow phase 3 in plan.md. Baseline 110 lint findings and two Wiki formatting differences.
+
+## 2026-12-28 - phase 3 verification and retrospective
+
+- Tests yes. Offline dev MongoDB run passed 1,554 unit, 251 component and 21 integration tests. After find, all ten votes have exact physical links and stable order. Hiding the display leaves eight visible rows and no totals. No live voter enumeration, vote changes or queue changes.
+- Mock compensation yes. Real menu registration, both gate outcomes, serialized pycord controls and mention policy, unauthorized navigation and timeout cleanup covered. Component tests exercise the ownership checks mocked in button tests. New extensions, migrations, config fields and admin routes not applicable.
+- Documentation yes. README and local Wiki a750615 cover access, timing and behavior. Backlog changes not applicable. Lint regression check yes. Existing 110 diagnostics and two Wiki formatting differences remain. Changed files pass formatting and diff checks.
+- Review yes. The linked account tie can select a negative reaction even when its positive counterpart appears first. Sharing the scorer's winner selection keeps the display consistent. Coverage includes self votes, removed rows, missing locations and time, mismatched totals, unknown and disabled responses. No open phase defects.

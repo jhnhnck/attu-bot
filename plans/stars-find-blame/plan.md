@@ -28,8 +28,8 @@ A command wrapper around the existing auditor is small but leaves original-only 
 |---|---|---|---|
 | 0. Display locations | closed in `92e039b` | none | new displays round-trip with channels and old vote sources recover missing locations |
 | 1. Resolve and inventory | closed in `414f0e2` | 0 | three links yield the same original and source inventory in an offline round trip |
-| 2. Reconcile and find | in progress | 1 | find returns a board link and the manager consumes a safe refresh |
-| 3. Explain votes | not started | 1 and 2 | blame lists tracked rows in stable order without writes or mentions |
+| 2. Reconcile and find | closed in `ff90336` | 1 | find returns a board link and the manager consumes a safe refresh |
+| 3. Explain votes | in progress | 1 and 2 | blame lists tracked rows in stable order without writes or mentions |
 
 ## 0. Display locations
 

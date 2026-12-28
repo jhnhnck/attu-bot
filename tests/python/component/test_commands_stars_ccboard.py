@@ -554,7 +554,8 @@ async def tracked_sources(cc_repos, component_db, public_channels, monkeypatch):
 
 
 async def test_inventory_resolves_all_links_and_projects_real_votes(cc_repos, tracked_sources):
-    from nova_core.ccboard.inventory import inspect_sources, resolve_target, sample_vote
+    from nova_core.ccboard.blame import vote_line
+    from nova_core.ccboard.inventory import inspect_sources, resolve_target
     from nova_core.ccboard.manager import _qualifies
 
     caller, _, physical = tracked_sources
@@ -574,7 +575,7 @@ async def test_inventory_resolves_all_links_and_projects_real_votes(cc_repos, tr
             vote = target.votes[rows[0].user_id]
             assert vote.source_message_id == source
             assert vote.source_channel_id == target.channels[source]
-            assert sample_vote(result, vote) == f'⭐ +1 · <https://discord.com/channels/{test_guild}/{vote.source_channel_id}/{source}> · <@{vote.user_id}> · tracked at <t:1704067200:f>'
+            assert vote_line(vote) == f'⭐ +1 · <https://discord.com/channels/{test_guild}/{vote.source_channel_id}/{source}> · <@{vote.user_id}> · tracked at <t:1704067200:f>'
     assert await cc_repos['entry'].get(msg_id_a) == original
     assert await cc_repos['reaction'].list_for_message(msg_id_a) == before
 
@@ -868,3 +869,55 @@ async def test_find_applies_both_thresholds(cc_repos, tracked_sources, weight, t
     result = await reconcile_link(caller, link, dry_run=False, refresh=True)
     assert result.details['net'] == weight * 10
     assert (await cc_repos['entry'].get(msg_id_a)).is_dirty is queued
+
+
+@pytest.mark.parametrize('hidden', [True, False])
+async def test_blame_after_find_is_private_and_read_only(cc_repos, tracked_sources, mock_ctx_factory, hidden):
+    import discord
+
+    from nova_core.commands.stars import stars_blame, stars_find
+
+    caller, link, physical = tracked_sources
+    ctx = mock_ctx_factory(guild_id=test_guild)
+    ctx.author = caller
+    await stars_find(ctx, link)
+    before = await cc_repos['entry'].get(msg_id_a)
+    votes = await cc_repos['reaction'].list_for_message(msg_id_a)
+    if hidden:
+        physical[msg_id_b].channel.permissions_for.side_effect = lambda who: discord.Permissions(view_channel=who != caller, read_message_history=True)
+    for msg in physical.values():
+        msg.reactions[0].users.reset_mock()
+    ctx = mock_ctx_factory(guild_id=test_guild)
+    ctx.author = caller
+    ctx.interaction.edit_original_response = AsyncMock()
+    await stars_blame(ctx, link)
+    ctx.defer.assert_awaited_once_with(ephemeral=True)
+    sent = ctx.interaction.edit_original_response.await_args.kwargs
+    assert sent['allowed_mentions'].to_dict()['parse'] == []
+    heading, *rows = sent['content'].splitlines()
+    assert ('totals hidden' if hidden else '10 points') in heading
+    assert len(rows) == (8 if hidden else 10)
+    for i, row in enumerate(rows):
+        msg = physical[msg_id_a if i < 5 else board_post_a if i < 8 else msg_id_b]
+        assert row == f'⭐ +1 · <https://discord.com/channels/{test_guild}/{msg.channel.id}/{msg.id}> · <@{reactor_a + i}> · tracked at <t:1704067200:f>'
+    for msg in physical.values():
+        msg.reactions[0].users.assert_not_called()
+    assert before.is_dirty
+    assert await cc_repos['entry'].get(msg_id_a) == before
+    assert await cc_repos['reaction'].list_for_message(msg_id_a) == votes
+
+
+async def test_blame_unknown_and_disabled(cc_repos, tracked_sources, mock_ctx_factory):
+    from nova_core.commands.stars import stars_blame
+
+    caller, link, physical = tracked_sources
+    ctx = mock_ctx_factory(guild_id=test_guild)
+    ctx.author = caller
+    physical[msg_id_c] = physical[msg_id_a]
+    physical[msg_id_c].id = msg_id_c
+    await stars_blame(ctx, f'https://discord.com/channels/{test_guild}/{msg_channel}/{msg_id_c}')
+    assert "isn't tracking" in ctx._responses[-1]['args'][0]
+    assert await cc_repos['entry'].get(msg_id_c) is None
+    cc_repos['cfg'].ccboard.enabled = False
+    await stars_blame(ctx, link)
+    assert 'unavailable here' in ctx._responses[-1]['args'][0]

@@ -61,7 +61,7 @@ def guild_commands(templates: list, cfg: NovaConfig, guild_id: int) -> list:
             continue
         if not full and template.name == 'stars' and cfg.guild(guild_id).ccboard.enabled:
             group = _clone(template, guild_id)
-            group.subcommands = [child for child in group.subcommands if child.name in {'random', 'lost', 'leaderboard'}]
+            group.subcommands = [child for child in group.subcommands if child.name in {'random', 'lost', 'leaderboard', 'blame'}]
             commands.append(group)
         elif template.name == 'remind' and cfg.guild(guild_id).gregorian:
             group = _reminder_menu(template, guild_id)

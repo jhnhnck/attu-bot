@@ -204,8 +204,8 @@ class GuildCCBoard(BaseModel):
     def primary_account(self, user_id: int) -> int:
         return int(self.account_links.get(str(user_id), str(user_id)))
 
-    def counted_votes(self, votes: dict[int, int], credited_id: int) -> dict[int, int]:
-        """choose one signed weight per person without discarding the other accounts' reactions."""
+    def winning_accounts(self, votes: dict[int, int], credited_id: int) -> dict[int, int]:
+        """map each credited voter to the account whose reaction counts."""
         author = self.primary_account(credited_id)
         winners: dict[int, int] = {}
         for account, weight in votes.items():
@@ -216,7 +216,11 @@ class GuildCCBoard(BaseModel):
             # prefer the primary on ties, then the lowest account ID for stable replay
             if current is None or (abs(weight), account == person, -account) > (abs(votes[current]), current == person, -current):
                 winners[person] = account
-        return {person: votes[account] for person, account in winners.items()}
+        return winners
+
+    def counted_votes(self, votes: dict[int, int], credited_id: int) -> dict[int, int]:
+        """choose one signed weight per person without discarding other reactions."""
+        return {person: votes[account] for person, account in self.winning_accounts(votes, credited_id).items()}
 
     def vote_totals(self, votes: dict[int, int], credited_id: int) -> tuple[int, int]:
         points = self.counted_votes(votes, credited_id).values()

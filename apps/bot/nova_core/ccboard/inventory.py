@@ -61,7 +61,7 @@ class UntrackedError(SourceError):
     """the original has no board entry."""
 
 
-def _visible(caller: discord.Member, channel_id: int) -> bool:
+def visible(caller: discord.Member, channel_id: int) -> bool:
     channel = bot.get_channel(channel_id)
     if not intake.allows_channel(caller.guild.id, channel):
         return False
@@ -72,7 +72,7 @@ def _visible(caller: discord.Member, channel_id: int) -> bool:
 
 
 async def _read(caller: discord.Member, channel_id: int, message_id: int) -> discord.Message:
-    if not _visible(caller, channel_id):
+    if not visible(caller, channel_id):
         raise SourceError
     try:
         message = await bot.get_channel(channel_id).fetch_message(message_id)
@@ -123,7 +123,7 @@ async def _locations(entry: BoardEntryDocument, votes: dict[int, ReactionDocumen
     return channels
 
 
-async def _validate(target: Target, caller: discord.Member) -> None:
+async def validate_target(target: Target, caller: discord.Member) -> None:
     try:
         async with asyncio.timeout(5):
             await _check_snapshot(target, caller)
@@ -150,7 +150,7 @@ async def validate_locked(target: Target, caller: discord.Member) -> None:
     if config.guild(caller.guild.id).ccboard != target.settings:
         raise SourceError
     for message in (target.original, target.supplied):
-        if not _visible(caller, message.channel.id) or not intake.allows_message(caller.guild.id, message):
+        if not visible(caller, message.channel.id) or not intake.allows_message(caller.guild.id, message):
             raise SourceError
 
 
@@ -196,7 +196,7 @@ async def _resolve(caller: discord.Member, link: str, *, recover: bool = False) 
         raise SourceError
     channels = await _locations(entry, votes, settings, supplied)
     target = Target(caller.id, entry, votes, channels, supplied, original, settings, new)
-    await _validate(target, caller)
+    await validate_target(target, caller)
     return target
 
 
@@ -234,41 +234,31 @@ async def inspect_sources(target: Target, caller: discord.Member) -> Inventory:
     result = Inventory(target, incomplete=set(target.channels))
     if target.entry.guild_id != caller.guild.id or target.caller_id != caller.id:
         raise SourceError
-    await _validate(target, caller)
+    await validate_target(target, caller)
     try:
         async with asyncio.timeout(_SCAN_SECONDS):
             await _scan(result, caller)
     except TimeoutError:
         pass
-    await _validate(target, caller)
+    await validate_target(target, caller)
     for source in list(result.verified):
         channel = target.channels[source]
-        if channel is None or not _visible(caller, channel):
+        if channel is None or not visible(caller, channel):
             result.verified.discard(source)
             result.rows.pop(source, None)
             result.incomplete.add(source)
     return result
 
 
-def sample_vote(result: Inventory, vote: ReactionDocument) -> str | None:
-    """preview a recorded vote only for a verified source from this inspection."""
-    source = vote.source_message_id
-    if vote.removed or result.target.votes.get(vote.user_id) != vote or source not in result.rows or result.target.channels[source] != vote.source_channel_id:
-        return None
-    link = format_message_link(vote.guild_id, vote.source_channel_id, source)
-    timestamp = f'<t:{vote.reacted_at}:f>' if vote.reacted_at > 0 else 'unknown'
-    return f'{vote.emoji_str} {vote.point_value:+d} · <{link}> · <@{vote.user_id}> · tracked at {timestamp}'
-
-
 async def verified_board_link(caller: discord.Member, link: str) -> str | None:
     """recover a readable permalink when the original cannot be inspected."""
     parsed = parse_jump_url(link.strip())
     guild_id = caller.guild.id
-    if not parsed or parsed[0] != guild_id or not _visible(caller, parsed[1]):
+    if not parsed or parsed[0] != guild_id or not visible(caller, parsed[1]):
         return None
     entries = _get_entry_repo()
     entry = await entries.get(parsed[2]) or await entries.get_by_starboard_message(parsed[2]) or await entries.get_by_display_message(parsed[2])
-    if not entry or not entry.starboard_message_id or not intake.allows_entry(guild_id, entry) or not _visible(caller, entry.channel_id):
+    if not entry or not entry.starboard_message_id or not intake.allows_entry(guild_id, entry) or not visible(caller, entry.channel_id):
         return None
     cfg = config.guild(guild_id).ccboard
     if not cfg.enabled or cfg.is_excluded(entry.message_id):

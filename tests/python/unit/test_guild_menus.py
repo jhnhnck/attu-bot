@@ -138,7 +138,7 @@ async def test_playground_board_menu_excludes_maintenance_and_eggs(setup_menus):
     names = {child['name'] for child in primary_board['options']}
     assert 'find' in names
     assert 'recheck' not in names
-    assert {child['name'] for child in board['options']} == {'random', 'lost', 'leaderboard'}
+    assert {child['name'] for child in board['options']} == {'random', 'lost', 'leaderboard', 'blame'}
     primary.eggs = False
     secondary.ccboard.enabled = False
     await menus.sync()

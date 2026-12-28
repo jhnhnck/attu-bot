@@ -19,7 +19,7 @@ def test_private_thread_visibility(monkeypatch, member, manage, history, visible
     thread.permissions_for.return_value = discord.Permissions(view_channel=True, read_message_history=history, manage_threads=manage)
     monkeypatch.setattr(inventory.bot, 'get_channel', lambda channel: thread)
     monkeypatch.setattr(inventory.intake, 'allows_channel', lambda guild, channel: True)
-    assert inventory._visible(caller, 1) is visible
+    assert inventory.visible(caller, 1) is visible
 
 
 async def test_rejects_invalid_link_before_read(monkeypatch):

@@ -458,6 +458,22 @@
           }
         ],
         "type": 1
+      },
+      {
+        "description": "show tracked votes and where they were cast, ranked by value",
+        "name": "blame",
+        "nsfw": false,
+        "options": [
+          {
+            "autocomplete": false,
+            "choices": [],
+            "description": "paste the full discord link to the original, board post or stars display",
+            "name": "message_link",
+            "required": true,
+            "type": 3
+          }
+        ],
+        "type": 1
       }
     ]
   },

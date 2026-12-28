@@ -410,7 +410,7 @@ def patch_fetch_message(monkeypatch, entry_repo, public_channels):
     client.get_guild.return_value.me.guild.id = guild_id
     monkeypatch.setattr(auditor_mod, '_get_bot', lambda: client)
     monkeypatch.setattr(inventory, 'bot', client)
-    monkeypatch.setattr(inventory, '_visible', lambda *_: True)
+    monkeypatch.setattr(inventory, 'visible', lambda *_: True)
     monkeypatch.setattr(inventory.intake, 'allows_message', lambda *_: True)
     entry_repo.conflicting_sources = AsyncMock(return_value=set())
 
