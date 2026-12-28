@@ -297,6 +297,8 @@ def mock_ctx_factory():
         mock_message.edit = AsyncMock()
         ctx.interaction = MagicMock()
         ctx.interaction.original_response = AsyncMock(return_value=mock_message)
+        ctx.interaction.edit_original_response = AsyncMock()
+        ctx.interaction.delete_original_response = AsyncMock()
 
         # convenience ids (pycord exposes these directly on ctx)
         ctx.guild_id = guild_id

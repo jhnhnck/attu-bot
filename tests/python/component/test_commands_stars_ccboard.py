@@ -795,6 +795,23 @@ async def test_find_coalesces_and_retries_refresh(cc_repos, tracked_sources, mon
         channel.send.assert_not_called()
 
 
+async def test_find_error_stays_private(cc_repos, tracked_sources, mock_ctx_factory):
+    from nova_core.commands.stars import stars_find
+
+    caller, link, physical = tracked_sources
+    ctx = mock_ctx_factory(guild_id=test_guild)
+    ctx.author = caller
+    physical[msg_id_a].channel.fetch_message.side_effect = OSError('private transport detail')
+    await stars_find(ctx, link)
+    ctx.defer.assert_awaited_once_with(ephemeral=True)
+    ctx.respond.assert_not_awaited()
+    ctx.interaction.delete_original_response.assert_not_awaited()
+    sent = ctx.interaction.edit_original_response.await_args.kwargs
+    assert sent['content'] == f"<https://discord.com/channels/{test_guild}/{ccboard_channel}/{board_post_a}>\nI couldn't fetch that message from Discord"
+    assert sent['allowed_mentions'].to_dict()['parse'] == []
+    assert not (await cc_repos['entry'].get(msg_id_a)).is_dirty
+
+
 async def test_find_keeps_verified_link_when_original_missing(cc_repos, tracked_sources):
     from nova_core.ccboard.reconcile import reconcile_link
 
@@ -921,3 +938,34 @@ async def test_blame_unknown_and_disabled(cc_repos, tracked_sources, mock_ctx_fa
     cc_repos['cfg'].ccboard.enabled = False
     await stars_blame(ctx, link)
     assert 'unavailable here' in ctx._responses[-1]['args'][0]
+
+
+async def test_find_recovers_six_live_stars_after_purge(cc_repos, tracked_sources, mock_ctx_factory):
+    """purge removes the entry but leaves removed reaction rows and live Discord stars."""
+    from nova_core.client.messages import _get_repo
+    from nova_core.commands.stars import stars_blame, stars_find
+
+    caller, link, physical = tracked_sources
+    await _get_repo().upsert(_snapshot(msg_id_a))
+    await cc_repos['entry'].delete(msg_id_a)
+    ctx = mock_ctx_factory(guild_id=test_guild)
+    ctx.author = caller
+    await stars_blame(ctx, link)
+    assert "isn't tracking" in ctx._responses[-1]['args'][0]
+    reaction = physical[msg_id_a].reactions[0]
+    reaction.count_details.normal = 6
+    reaction.users.return_value.__aiter__.return_value = [MagicMock(id=reactor_a + index, bot=False) for index in range(6)]
+
+    # active orphan votes still block an unsafe overwrite
+    await stars_find(ctx, link)
+    assert await cc_repos['entry'].get(msg_id_a) is None
+    await cc_repos['reaction'].soft_delete_all_for_message(msg_id_a, now=1704067210)
+    await stars_find(ctx, link)
+    entry = await cc_repos['entry'].get(msg_id_a)
+    assert entry is not None
+    assert entry.net_points == 6
+    assert entry.is_dirty
+    assert 'post creation queued' in ctx._responses[-1]['args'][0]
+    rows = await cc_repos['reaction'].list_for_message(msg_id_a, include_removed=False)
+    assert len(rows) == 6
+    assert all(row.source_message_id == msg_id_a for row in rows)

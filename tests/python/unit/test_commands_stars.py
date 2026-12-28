@@ -698,3 +698,36 @@ async def test_paused_starboard_recheck(mock_ctx_factory, public_channels, make_
     await stars_find(ctx, f'https://discord.com/channels/{test_guild}/{msg_channel}/5001')
     assert ctx._responses[0]['args'][0] == 'starboard rechecks are paused'
     assert ctx._responses[0]['kwargs']['ephemeral']
+
+
+async def test_find_public_followup_after_private_defer(mock_ctx_factory):
+    """exercise real pycord followup routing with only webhook transport replaced."""
+    from nova_core.commands.stars import _publish_find
+
+    ctx = mock_ctx_factory()
+    interaction = ctx.interaction
+    interaction.response.is_done.return_value = True
+    interaction.followup.send = AsyncMock()
+    ctx.respond = discord.Interaction.respond.__get__(interaction)
+    events = MagicMock()
+    events.attach_mock(interaction.edit_original_response, 'finish')
+    events.attach_mock(interaction.followup.send, 'publish')
+    events.attach_mock(interaction.delete_original_response, 'cleanup')
+    await _publish_find(ctx, '10 points')
+    assert [call[0] for call in events.mock_calls] == ['finish', 'publish', 'cleanup']
+    assert interaction.followup.send.await_args.kwargs['ephemeral'] is False
+    assert interaction.followup.send.await_args.kwargs['allowed_mentions'].to_dict()['parse'] == []
+
+
+async def test_find_partial_result_stays_private(mock_ctx_factory, make_guild):
+    from nova_core.ccboard.auditor import PassResult
+    from nova_core.commands.stars import _find_ccboard
+
+    make_guild(guild_id=test_guild)
+    ctx = mock_ctx_factory(guild_id=test_guild)
+    result = PassResult(kind='reconcile_entry', dry_run=False, details={'partial': True, 'net': 1, 'status': 'post refresh queued'})
+    with patch('nova_core.ccboard.reconcile.reconcile_link', return_value=result):
+        await _find_ccboard(ctx, 'link')
+    ctx.defer.assert_awaited_once_with(ephemeral=True)
+    assert 'partial check' in ctx.interaction.edit_original_response.await_args.kwargs['content']
+    ctx.respond.assert_not_awaited()

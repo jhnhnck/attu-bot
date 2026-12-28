@@ -52,13 +52,49 @@ class Inventory:
 class SourceError(Exception):
     """the target is unavailable or changed while being inspected."""
 
+    reason = 'unknown'
+
+    def __init__(self, reason: str | None = None):
+        self.reason = reason or type(self).reason
+        super().__init__(self.reason)
+
+    @property
+    def feedback(self) -> str:
+        return _FEEDBACK.get(self.reason, 'that message is unavailable for a board check')
+
+
+_FEEDBACK = {
+    'missing': "I couldn't find that message on Discord",
+    'untracked': "I couldn't verify a tracked original for that message",
+    'access': "I can't verify access to that message",
+    'fetch': "I couldn't fetch that message from Discord",
+    'intake': "that message doesn't meet this server's message intake rules",
+    'snapshot': "I can't verify the stored message or its reply for board use",
+    'copy': "I can't verify that board copy",
+    'location': "the message location doesn't match the board records",
+    'timeout': 'the board check timed out, try again',
+    'orphan_votes': 'active votes already exist without a board entry',
+    'private': 'the board requires a channel visible to everyone',
+    'changed': 'the board records or settings changed during the check, try again',
+    'ownership': 'multiple board entries claim the same message',
+    'link': "I couldn't verify that message link for this server",
+    'disabled': 'ccboard is disabled here',
+    'excluded': 'that message is excluded from the board',
+    'snapshot_missing': "I couldn't get a public copy of that message for the board",
+    'author': "I couldn't verify the original author for that board entry",
+}
+
 
 class MissingSourceError(SourceError):
     """the message was confirmed missing."""
 
+    reason = 'missing'
+
 
 class UntrackedError(SourceError):
     """the original has no board entry."""
+
+    reason = 'untracked'
 
 
 def visible(caller: discord.Member, channel_id: int) -> bool:
@@ -73,17 +109,17 @@ def visible(caller: discord.Member, channel_id: int) -> bool:
 
 async def _read(caller: discord.Member, channel_id: int, message_id: int) -> discord.Message:
     if not visible(caller, channel_id):
-        raise SourceError
+        raise SourceError('access')
     try:
         message = await bot.get_channel(channel_id).fetch_message(message_id)
     except discord.NotFound as exc:
         if exc.code == 10008:
             raise MissingSourceError from exc
-        raise SourceError from exc
+        raise SourceError('fetch') from exc
     except (discord.HTTPException, OSError) as exc:
-        raise SourceError from exc
+        raise SourceError('fetch') from exc
     if message.id != message_id or message.channel.id != channel_id or not intake.allows_message(caller.guild.id, message):
-        raise SourceError
+        raise SourceError('intake')
     return message
 
 
@@ -96,7 +132,7 @@ async def _snapshot(guild_id: int, original_id: int) -> tuple[BoardEntryDocument
     if entry is None:
         raise UntrackedError
     if not intake.allows_entry(guild_id, entry) or entry.snapshot.message_id != original_id or (entry.snapshot.author.bot and entry.snapshot.refs.starboard_post):
-        raise SourceError
+        raise SourceError('snapshot')
     votes = await _get_reaction_repo().list_for_message(original_id, include_removed=True)
     return entry, {vote.user_id: vote for vote in votes if vote.guild_id == guild_id}
 
@@ -104,7 +140,7 @@ async def _snapshot(guild_id: int, original_id: int) -> tuple[BoardEntryDocument
 async def _locations(entry: BoardEntryDocument, votes: dict[int, ReactionDocument], settings: GuildCCBoard, supplied: discord.Message) -> dict[int, int | None]:
     channels = source_channels(entry, settings.channel_id, votes.values())
     if supplied.id not in channels:
-        raise SourceError
+        raise SourceError('copy')
     for display in set(entry.display_message_ids):
         if channels[display] is not None:
             continue
@@ -119,7 +155,7 @@ async def _locations(entry: BoardEntryDocument, votes: dict[int, ReactionDocumen
             if saved and saved.guild_id == entry.guild_id and saved.message_id == display:
                 channels[display] = saved.channel_id
     if channels[supplied.id] != supplied.channel.id or channels[entry.message_id] != entry.channel_id:
-        raise SourceError
+        raise SourceError('location')
     return channels
 
 
@@ -128,7 +164,7 @@ async def validate_target(target: Target, caller: discord.Member) -> None:
         async with asyncio.timeout(5):
             await _check_snapshot(target, caller)
     except TimeoutError as exc:
-        raise SourceError from exc
+        raise SourceError('timeout') from exc
 
 
 async def _check_snapshot(target: Target, caller: discord.Member) -> None:
@@ -141,17 +177,22 @@ async def validate_locked(target: Target, caller: discord.Member) -> None:
     """recheck ownership and voter state with the original's lock already held."""
     entry = target.entry
     if target.new:
-        if await _get_entry_repo().get(entry.message_id) or await _get_reaction_repo().list_for_message(entry.message_id) or not intake.allows_entry(caller.guild.id, entry):
-            raise SourceError
+        if await _get_entry_repo().get(entry.message_id):
+            raise SourceError('changed')
+        # purge keeps removed rows. only live stored votes conflict with discovery.
+        if await _get_reaction_repo().list_for_message(entry.message_id, include_removed=False):
+            raise SourceError('orphan_votes')
+        if not intake.allows_entry(caller.guild.id, entry):
+            raise SourceError('snapshot')
     elif await _snapshot(caller.guild.id, entry.message_id) != (entry, target.votes):
-        raise SourceError
+        raise SourceError('changed')
     if await _get_entry_repo().conflicting_sources(entry.message_id, list(target.channels)):
-        raise SourceError
+        raise SourceError('ownership')
     if config.guild(caller.guild.id).ccboard != target.settings:
-        raise SourceError
+        raise SourceError('changed')
     for message in (target.original, target.supplied):
         if not visible(caller, message.channel.id) or not intake.allows_message(caller.guild.id, message):
-            raise SourceError
+            raise SourceError('access')
 
 
 async def resolve_target(caller: discord.Member, link: str, *, recover: bool = False) -> Target:
@@ -159,7 +200,7 @@ async def resolve_target(caller: discord.Member, link: str, *, recover: bool = F
         async with asyncio.timeout(10):
             return await _resolve(caller, link, recover=recover)
     except TimeoutError as exc:
-        raise SourceError from exc
+        raise SourceError('timeout') from exc
 
 
 async def _resolve(caller: discord.Member, link: str, *, recover: bool = False) -> Target:
@@ -168,14 +209,14 @@ async def _resolve(caller: discord.Member, link: str, *, recover: bool = False) 
     parsed = parse_jump_url(clean)
     guild_id = caller.guild.id
     if not parsed or format_message_link(*parsed) != clean or parsed[0] != guild_id or not intake.enabled(guild_id) or not bot.user:
-        raise SourceError
+        raise SourceError('link')
     settings = config.guild(guild_id).ccboard.model_copy(deep=True)
     if not settings.enabled:
-        raise SourceError
+        raise SourceError('disabled')
     supplied = await _read(caller, parsed[1], parsed[2])
     channel_id, original_id = _header(supplied) or (parsed[1], parsed[2])
     if settings.is_excluded(original_id):
-        raise SourceError
+        raise SourceError('excluded')
     new = False
     try:
         entry, votes = await _snapshot(guild_id, original_id)
@@ -184,16 +225,18 @@ async def _resolve(caller: discord.Member, link: str, *, recover: bool = False) 
             raise
         from nova_core.ccboard.watcher import prepare_entry
 
+        if not intake.public_source(guild_id, channel_id):
+            raise SourceError('private') from None
         candidate = await prepare_entry(original_id, channel_id, guild_id, settings, int(time.time()))
         if candidate is None:
-            raise SourceError from None
+            raise SourceError('snapshot_missing') from None
         entry, votes, new = candidate, {}, True
         entry.is_dirty = False
     if entry.message_id != original_id or entry.channel_id != channel_id or original_id in [entry.starboard_message_id, *entry.display_message_ids]:
-        raise SourceError
+        raise SourceError('location')
     original = supplied if supplied.id == original_id else await _read(caller, channel_id, original_id)
     if _header(original) or original.author.id != entry.author_id or original.author.id == bot.user.id:
-        raise SourceError
+        raise SourceError('author')
     channels = await _locations(entry, votes, settings, supplied)
     target = Target(caller.id, entry, votes, channels, supplied, original, settings, new)
     await validate_target(target, caller)
@@ -206,7 +249,7 @@ async def _collect(result: Inventory, caller: discord.Member, source: int, chann
     # link verification can predate the vote snapshot, so read current reactions again
     message = await _read(caller, channel, source)
     if source == entry.message_id and (message.author.id != entry.author_id or _header(message)):
-        raise SourceError
+        raise SourceError('author')
     if source != entry.message_id and _header(message) != (entry.channel_id, entry.message_id):
         return
     result.verified.add(source)
@@ -233,7 +276,7 @@ async def inspect_sources(target: Target, caller: discord.Member) -> Inventory:
     """bound the entire scan and each individual read without holding the watcher lock."""
     result = Inventory(target, incomplete=set(target.channels))
     if target.entry.guild_id != caller.guild.id or target.caller_id != caller.id:
-        raise SourceError
+        raise SourceError('access')
     await validate_target(target, caller)
     try:
         async with asyncio.timeout(_SCAN_SECONDS):
@@ -262,7 +305,7 @@ async def verified_board_link(caller: discord.Member, link: str) -> str | None:
         return None
     cfg = config.guild(guild_id).ccboard
     if not cfg.enabled or cfg.is_excluded(entry.message_id):
-        raise SourceError
+        raise SourceError('excluded')
     if parsed[2] == entry.message_id:
         if entry.channel_id != parsed[1]:
             return None

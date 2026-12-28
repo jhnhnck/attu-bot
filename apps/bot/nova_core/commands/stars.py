@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """nova_core.commands.stars | stars commands."""
 
+from contextlib import suppress
 from typing import cast
 
 import discord
@@ -268,10 +269,18 @@ def _find_response(details: dict, error: str | None = None) -> str:
     return prefix + ' · '.join(parts)
 
 
+async def _publish_find(ctx: ApplicationContext, content: str) -> None:
+    # finish the private defer before sending a separate public followup
+    await ctx.interaction.edit_original_response(content=content, allowed_mentions=discord.AllowedMentions.none())
+    await ctx.respond(content, ephemeral=False, allowed_mentions=discord.AllowedMentions.none())
+    with suppress(discord.NotFound):
+        await ctx.interaction.delete_original_response()
+
+
 async def _find_ccboard(ctx: ApplicationContext, link: str) -> None:
     from nova_core.ccboard.reconcile import reconcile_link
 
-    await ctx.defer()
+    await ctx.defer(ephemeral=True)
     try:
         result = await reconcile_link(ctx.author, link, dry_run=False, refresh=True)
     except Exception:
@@ -280,7 +289,11 @@ async def _find_ccboard(ctx: ApplicationContext, link: str) -> None:
         return
     channel_id = config.guild(ctx.guild.id).ccboard.channel_id
     private = bool(result.user_error or result.details.get('partial') or not intake.public_source(ctx.guild.id, channel_id))
-    await ctx.respond(_find_response(result.details, result.user_error), allowed_mentions=discord.AllowedMentions.none(), ephemeral=private)
+    content = _find_response(result.details, result.user_error)
+    if private:
+        await ctx.interaction.edit_original_response(content=content, allowed_mentions=discord.AllowedMentions.none())
+        return
+    await _publish_find(ctx, content)
 
 
 @stars_group.command(name='find', description='find the board post, reconcile votes and queue a refresh (admin only)')
@@ -332,8 +345,9 @@ async def stars_blame(ctx: ApplicationContext, message_link: str):
     except inventory.UntrackedError:
         await ctx.respond("ccboard isn't tracking that message", ephemeral=True)
         return
-    except inventory.SourceError:
-        await ctx.respond('that message is unavailable or changed during the check', ephemeral=True)
+    except inventory.SourceError as exc:
+        logger.info(f'stars: blame stopped at {exc.reason}')
+        await ctx.respond(exc.feedback, ephemeral=True)
         return
     except Exception:
         logger.exception(f'stars: could not read tracked votes for guild {ctx.guild.id}')
@@ -356,7 +370,7 @@ async def _legacy_find(ctx: ApplicationContext, guild_config, channel_id: int, m
         await ctx.respond("the starboard isn't ready yet", ephemeral=True)
         return
 
-    await ctx.defer()
+    await ctx.defer(ephemeral=True)
 
     from nova_core.client.core import bot as _bot
     from nova_core.client.messages import build_message_doc
@@ -391,7 +405,7 @@ async def _legacy_find(ctx: ApplicationContext, guild_config, channel_id: int, m
     await backfill_message_reactions(discord_msg, ctx.guild.id, force=force)
     doc_after = await _get_sb_repo().get(message_id)
 
-    await ctx.respond(_build_recheck_response(doc_before, doc_after, guild_config.starboard, ctx.guild.id, message_id))
+    await _publish_find(ctx, _build_recheck_response(doc_before, doc_after, guild_config.starboard, ctx.guild.id, message_id))
 
 
 async def _leaderboard_embed(ctx: ApplicationContext, rows: list[dict], value_key: str, value_label: str, title: str, *, display_names: dict[str, str] | None = None) -> None:

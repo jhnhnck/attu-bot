@@ -6,12 +6,16 @@ import time
 from dataclasses import replace
 
 import discord
+import structlog
 
 from nova_core import ccboard
 from nova_core.ccboard import inventory
 from nova_core.ccboard.auditor import PassResult, _apply_diff, _compute_diff, _credited_author_id, _diff_details, _LiveReaction, _ReconcileDiff, _summarize_diff
 from nova_core.ccboard.watcher import _get_entry_repo
 from nova_core.client.util import format_message_link
+
+
+logger = structlog.stdlib.get_logger(__name__)
 
 
 def _diff(scan: inventory.Inventory) -> _ReconcileDiff:
@@ -112,9 +116,10 @@ async def reconcile_link(caller: discord.Member, link: str, *, dry_run: bool, re
         async with ccboard.get_lock(target.entry.message_id):
             await inventory.validate_locked(target, caller)
             return await _finish(scan, dry_run=dry_run, refresh=refresh)
-    except inventory.SourceError:
+    except inventory.SourceError as exc:
         details = {}
         if refresh:
+            logger.info(f'stars: find stopped at {type(exc).__name__} ({exc.reason})')
             try:
                 async with asyncio.timeout(5):
                     board = await inventory.verified_board_link(caller, link)
@@ -122,4 +127,4 @@ async def reconcile_link(caller: discord.Member, link: str, *, dry_run: bool, re
                 board = None
             if board:
                 details['link'] = board
-        return PassResult(kind='reconcile_entry', dry_run=dry_run, summary='source unavailable or changed', details=details, user_error='that message is unavailable or changed during the check')
+        return PassResult(kind='reconcile_entry', dry_run=dry_run, summary='source unavailable or changed', details=details, user_error=exc.feedback)

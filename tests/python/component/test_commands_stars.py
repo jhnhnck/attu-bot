@@ -264,6 +264,9 @@ class TestStarsRecheck:
 
             await stars_find(ctx, message_link=message_link)
 
+        ctx.defer.assert_awaited_once_with(ephemeral=True)
+        ctx.interaction.edit_original_response.assert_awaited_once()
+        assert ctx.respond.await_args.kwargs['ephemeral'] is False
         assert any('recheck complete' in (r['args'][0] if r['args'] else '') for r in ctx._responses)
 
         assert await msg_repo.get(message_id) is not None
