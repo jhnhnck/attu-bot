@@ -213,7 +213,7 @@ class ManagerTask(BaseTask):
                 channel = await bot.fetch_channel(cfg.channel_id)
             except Exception as err:
                 logger.warning(f'ccboard manager: channel {cfg.channel_id} unavailable: {err}')
-                return None
+                return 'requeue'
 
         # no post yet: create one and announce sweeps on success
         if entry.starboard_message_id is None:
@@ -259,8 +259,10 @@ class ManagerTask(BaseTask):
                 logger.info(f'ccboard manager: replaced uneditable post {entry.starboard_message_id} with {new_msg.id} for message {entry.message_id}')
             except Exception:
                 logger.exception(f'ccboard manager: failed to send replacement for post {entry.starboard_message_id}')
+                return 'requeue'
         except Exception:
             logger.exception(f'ccboard manager: failed to update post {entry.starboard_message_id}')
+            return 'requeue'
         return None
 
     async def _create_post(

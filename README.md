@@ -28,7 +28,7 @@ For edits, switch to `trunk` inside `docs/` and pull with `--ff-only` before mak
 
 The existing Attu wiki login stays bound to the primary guild. To enable read-only English Wikipedia in a secondary guild, select it in nova-admin and use `config set wiki {"endpoint":"https://en.wikipedia.org/w/"}`. This adds `/wiki lookup` and `/wiki random`. See [wiki access](/jhn/doom-bot/-/wikis/features/playground#wiki-access) for session and reset behavior.
 
-With CCBoard enabled, secondary guilds also get `/stars random`, `/stars lost` and `/stars leaderboard`. The primary guild reserves rechecks, color, pong and version for administrators. Egg gameplay stays in the primary guild. Set `bot.emoji_guild_id` in startup TOML to select the shared host independently.
+With CCBoard enabled, secondary guilds also get `/stars random`, `/stars lost` and `/stars leaderboard`. The primary guild reserves `/stars find`, color, pong and version for administrators. Egg gameplay stays in the primary guild. Set `bot.emoji_guild_id` in startup TOML to select the shared host independently.
 
 Use `profile list`, `profile preview playground` and `profile compare playground` in nova-admin to check the [community wording](/jhn/doom-bot/-/wikis/features/playground#commands-and-personality). The existing guild config endpoint exposes `profiles` for inspection and accepts patches to `profile` and `messages.<key>`. A null message resets that key.
 
@@ -62,7 +62,7 @@ Use `profile list`, `profile preview playground` and `profile compare playground
 - **/stars**: starboard browsing and leaderboards
   - **/stars random**: shows a random message with a CCBoard post (legacy Starboard uses 2 or more stars)
   - **/stars lost**: shows a random tracked message without a CCBoard post (legacy Starboard uses exactly 1 star)
-  - **/stars recheck \<message_link\>** checks the original reactions and reports vote changes (admin only)
+  - **/stars find \<message_link\>** returns the board link, reconciles votes across known copies and queues a refresh (primary admin only)
   - **/stars leaderboard most-stars**: top users by total stars received
   - **/stars leaderboard most-starred**: top users by number of messages on the starboard
   - **/stars leaderboard most-given**: top users by total stars given

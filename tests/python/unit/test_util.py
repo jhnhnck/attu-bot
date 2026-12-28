@@ -153,7 +153,7 @@ def test_community_command_gates(guild_pair):
     assert not is_current_command(ctx)
     secondary.ccboard.enabled = True
     assert is_current_command(ctx)
-    ctx.interaction.data['options'][0]['name'] = 'recheck'
+    ctx.interaction.data['options'][0]['name'] = 'find'
     ctx.author.guild_permissions.administrator = True
     assert not is_current_command(ctx)
     ctx.guild = primary

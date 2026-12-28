@@ -4,9 +4,7 @@
 design notes (see docs/features/ccboard.md for the full correctness invariants):
   * every mutating pass takes ccboard.get_lock(message_id) just like the
     watcher and manager
-  * any bot-initiated reaction removal goes through the watcher's
-    _safe_remove_reaction helper so _pending_bot_removals echo-suppression
-    keeps working
+  * reconciliation never removes reactions from Discord
   * dry_run=True is the default for any pass that mutates discord state
 """
 
@@ -146,27 +144,6 @@ async def duplicate_report(guild: GuildConfig, bot_id: int) -> dict:
     return {'duplicates': duplicates, 'revision': review.revision}
 
 
-async def _fetch_discord_message(guild_id: int, channel_id: int, message_id: int) -> discord.Message | None:
-    """fetch one discord message; return None on any expected failure mode."""
-    from nova_core.client.core import bot
-
-    try:
-        channel = bot.get_channel(channel_id)
-        if channel is None:
-            channel = await bot.fetch_channel(channel_id)
-    except (discord.NotFound, discord.Forbidden, discord.HTTPException) as err:
-        logger.debug(f'ccboard auditor: channel {channel_id} unavailable for guild {guild_id}: {err}')
-        return None
-    if not isinstance(channel, discord.abc.Messageable) or not intake.allows_channel(guild_id, channel):
-        return None
-    try:
-        message = await channel.fetch_message(message_id)
-        return message if intake.allows_message(guild_id, message) else None
-    except (discord.NotFound, discord.Forbidden, discord.HTTPException) as err:
-        logger.debug(f'ccboard auditor: discord fetch failed for {message_id} in guild {guild_id}: {err}')
-        return None
-
-
 @dataclass
 class _LiveReaction:
     """one user/emoji pair seen on discord during reconcile."""
@@ -175,6 +152,8 @@ class _LiveReaction:
     emoji_str: str
     is_super: bool
     is_bot_reactor: bool
+    source_message_id: int | None = None
+    source_channel_id: int | None = None
 
 
 async def collect_live_reactions(
@@ -236,7 +215,7 @@ class _ReconcileDiff:
     to_replace: list[tuple[_LiveReaction, ReactionDocument]] = field(default_factory=list)
     # users in db active state but missing from live - would soft-delete
     to_remove: list[ReactionDocument] = field(default_factory=list)
-    # invalid live rows (bot reactor, self-reaction); would auto-remove from discord
+    # historical report keys count ignored reactions without removing them
     to_strip_from_discord: list[_LiveReaction] = field(default_factory=list)
     # users with multiple live rows; the extras would be auto-removed from discord
     to_strip_extras: list[_LiveReaction] = field(default_factory=list)
@@ -274,7 +253,7 @@ def _classify_existing_match(
     weights_updated_at: int,
 ) -> None:
     """one user is in both live and db: place them in to_replace, to_recount, or matching."""
-    if db_row.emoji_str == live_row.emoji_str and db_row.is_super == live_row.is_super:
+    if db_row.emoji_str == live_row.emoji_str and db_row.is_super == live_row.is_super and live_row.source_message_id in (None, db_row.source_message_id) and live_row.source_channel_id in (None, db_row.source_channel_id):
         if _is_stale(db_row, weights_updated_at):
             diff.to_recount.append(db_row)
         else:
@@ -309,12 +288,9 @@ def _compute_diff(
     primary_per_user = _resolve_one_vote(live_rows)
 
     # extras (multiple live rows for one user, after the first)
-    primary_keys: set[tuple[int, str, bool]] = {(r.user_id, r.emoji_str, r.is_super) for r in primary_per_user.values()}
-    for row in live_rows:
-        if (row.user_id, row.emoji_str, row.is_super) not in primary_keys:
-            diff.to_strip_extras.append(row)
+    diff.to_strip_extras = [row for row in live_rows if primary_per_user[row.user_id] is not row]
 
-    # self/bot rows in the primary set get stripped, not added
+    # self and bot votes are reported but never added
     valid_live: dict[int, _LiveReaction] = {}
     for user_id, row in primary_per_user.items():
         self_vote = cfg.primary_account(user_id) == cfg.primary_account(credited_author_id) if cfg else user_id == credited_author_id
@@ -340,7 +316,7 @@ def _compute_diff(
     return diff
 
 
-def _summarize_diff(diff: _ReconcileDiff, *, partial: bool, dry_run: bool, message_id: int) -> str:
+def _summarize_diff(diff: _ReconcileDiff, *, partial: bool, dry_run: bool, message_id: int, applied: bool) -> str:
     """compact one-line summary for admin commands and logs."""
     parts = [
         f'msg={message_id}',
@@ -353,8 +329,8 @@ def _summarize_diff(diff: _ReconcileDiff, *, partial: bool, dry_run: bool, messa
         f'strip_extras={len(diff.to_strip_extras)}',
     ]
     if partial:
-        parts.append('PARTIAL(removes suppressed)')
-    parts.append('dry_run' if dry_run else 'APPLIED' if diff.has_changes else 'unchanged')
+        parts.append('PARTIAL(unverified votes preserved)')
+    parts.append('dry_run' if dry_run else 'APPLIED' if applied else 'unchanged')
     return ' '.join(parts)
 
 
@@ -382,23 +358,11 @@ async def _apply_diff(
     cfg,
     now: int,
 ) -> None:
-    """mutate db and discord per the diff. caller already holds the per-message lock.
-
-    add/replace upserts the new ReactionDocument with the live emoji's
-    *current* config weight (point_value snapshot). source_message_id and
-    source_channel_id mirror the entry's location since reconcile observes
-    the original message; redirect-source records (board posts, /stars
-    displays) are handled by the watcher path.
-    """
-    from nova_core.ccboard.watcher import _safe_remove_reaction
-
+    """replace each account atomically and keep its physical source."""
     reaction_repo = ccboard._reaction_repo
     if reaction_repo is None:
         raise RuntimeError('ccboard reaction repo not initialized')
-
-    # adds
-    for live in diff.to_add:
-        point_value = cfg.reaction_points(live.emoji_str, is_super=live.is_super)
+    for live in [*diff.to_add, *(row for row, _ in diff.to_replace)]:
         await reaction_repo.upsert_active(
             ReactionDocument(
                 message_id=entry.message_id,
@@ -407,82 +371,27 @@ async def _apply_diff(
                 author_id=entry.author_id,
                 emoji_str=live.emoji_str,
                 is_super=live.is_super,
-                point_value=point_value,
+                point_value=cfg.reaction_points(live.emoji_str, is_super=live.is_super),
                 reacted_at=now,
-                removed=False,
-                removed_at=None,
-                source_message_id=entry.message_id,
-                source_channel_id=entry.channel_id,
+                source_message_id=live.source_message_id or entry.message_id,
+                source_channel_id=live.source_channel_id or entry.channel_id,
             )
         )
-
-    # replaces - soft-delete old, upsert new under the unique (message, user) key
-    for live, db_row in diff.to_replace:
-        await reaction_repo.soft_delete(entry.message_id, db_row.user_id, expected_emoji=db_row.emoji_str, now=now)
-        point_value = cfg.reaction_points(live.emoji_str, is_super=live.is_super)
-        await reaction_repo.upsert_active(
-            ReactionDocument(
-                message_id=entry.message_id,
-                user_id=live.user_id,
-                guild_id=entry.guild_id,
-                author_id=entry.author_id,
-                emoji_str=live.emoji_str,
-                is_super=live.is_super,
-                point_value=point_value,
-                reacted_at=now,
-                removed=False,
-                removed_at=None,
-                source_message_id=entry.message_id,
-                source_channel_id=entry.channel_id,
-            )
-        )
-
-    # soft-deletes (only present when partial=False per _compute_diff)
-    for db_row in diff.to_remove:
-        await reaction_repo.soft_delete(entry.message_id, db_row.user_id, expected_emoji=db_row.emoji_str, now=now)
-
-    # recounts - same emoji/is_super as the existing record, fresh point_value from current cfg,
-    # last_recounted_at stamped to now. structurally a soft-delete + upsert under the same
-    # (message, user) unique key, identical to the replace bucket but without changing emoji.
-    for db_row in diff.to_recount:
-        new_point_value = cfg.reaction_points(db_row.emoji_str, is_super=db_row.is_super)
-        await reaction_repo.soft_delete(entry.message_id, db_row.user_id, expected_emoji=db_row.emoji_str, now=now)
-        await reaction_repo.upsert_active(
-            ReactionDocument(
-                message_id=entry.message_id,
-                user_id=db_row.user_id,
-                guild_id=entry.guild_id,
-                author_id=entry.author_id,
-                emoji_str=db_row.emoji_str,
-                is_super=db_row.is_super,
-                point_value=new_point_value,
-                reacted_at=db_row.reacted_at,
-                removed=False,
-                removed_at=None,
-                source_message_id=db_row.source_message_id,
-                source_channel_id=db_row.source_channel_id,
-                last_recounted_at=now,
-            )
-        )
-
-    # discord-side strips: invalid live rows (bot/self) and one-vote extras
-    for live in diff.to_strip_from_discord:
-        await _safe_remove_reaction(entry.channel_id, entry.message_id, live.user_id, live.emoji_str)
-    for live in diff.to_strip_extras:
-        await _safe_remove_reaction(entry.channel_id, entry.message_id, live.user_id, live.emoji_str)
+    for row in diff.to_remove:
+        await reaction_repo.soft_delete(entry.message_id, row.user_id, expected_emoji=row.emoji_str, now=now)
+    for row in diff.to_recount:
+        value = cfg.reaction_points(row.emoji_str, is_super=row.is_super)
+        await reaction_repo.upsert_active(row.model_copy(update={'point_value': value, 'last_recounted_at': now}))
 
 
 class AuditorTask:
     """run on-demand CCBoard checks for commands and maintenance jobs."""
 
     async def reconcile_entry(self, guild_id: int, message_id: int, *, dry_run: bool = True) -> PassResult:  # noqa: PLR0911 - branchy validation chain returns early on each missing precondition
-        """diff one entry's reactions against live discord; optionally apply.
+        """inspect each known source as the bot and revalidate before any write."""
+        from nova_core.ccboard.reconcile import reconcile_link
+        from nova_core.client.util import format_message_link
 
-        always takes the per-message lock. dry_run=True (the default)
-        computes the diff and returns it without mutating anything. partial
-        discord pagination degrades to add+replace-only so phantom-vote
-        wipeouts are impossible from incomplete data.
-        """
         if ccboard._entry_repo is None or ccboard._reaction_repo is None:
             return PassResult(kind='reconcile_entry', dry_run=dry_run, summary='Failed: ccboard repos not initialized', user_error='ccboard is still starting up')
 
@@ -500,50 +409,10 @@ class AuditorTask:
         if entry is None or entry.guild_id != guild_id:
             return PassResult(kind='reconcile_entry', dry_run=dry_run, summary=f'Failed: no ccboard entry for message {message_id}', user_error="ccboard isn't tracking that message")
 
-        lock = ccboard.get_lock(message_id)
-        async with lock:
-            discord_msg = await _fetch_discord_message(entry.guild_id, entry.channel_id, entry.message_id)
-            if discord_msg is None:
-                return PassResult(
-                    kind='reconcile_entry',
-                    dry_run=dry_run,
-                    summary=f'Failed: discord message {message_id} unavailable',
-                    user_error="I couldn't read the original message",
-                )
-
-            configured = set(cfg.emojis)
-            live_rows, partial = await collect_live_reactions(discord_msg, configured_emojis=configured)
-            db_active_list = await ccboard._reaction_repo.list_for_message(entry.message_id, include_removed=False)
-            db_active: dict[int, ReactionDocument] = {row.user_id: row for row in db_active_list}
-
-            credited = _credited_author_id(entry)
-            diff = _compute_diff(
-                live_rows=live_rows,
-                db_active=db_active,
-                credited_author_id=credited,
-                partial=partial,
-                weights_updated_at=cfg.weights_updated_at,
-                cfg=cfg,
-            )
-            details = _diff_details(diff, partial=partial)
-
-            if dry_run or not diff.has_changes:
-                summary = _summarize_diff(diff, partial=partial, dry_run=dry_run, message_id=message_id)
-                logger.info(f'ccboard auditor: reconcile_entry guild={guild_id} {summary}')
-                return PassResult(kind='reconcile_entry', dry_run=dry_run, mutated=False, summary=summary, details=details)
-
-            now = int(time.time())
-            await _apply_diff(diff=diff, entry=entry, cfg=cfg, now=now)
-            if cfg.account_links:
-                net, positive = await ccboard._reaction_repo.linked_points(entry, cfg)
-                await ccboard._entry_repo.set_points(entry.message_id, net_points=net, positive_points=positive, linked_score=True)
-            else:
-                net, positive = await ccboard._reaction_repo.aggregate_points(entry.message_id)
-                await ccboard._entry_repo.set_points(entry.message_id, net_points=net, positive_points=positive)
-            await ccboard._entry_repo.mark_dirty(entry.message_id, last_reaction_at=now)
-            summary = _summarize_diff(diff, partial=partial, dry_run=False, message_id=message_id)
-            logger.info(f'ccboard auditor: reconcile_entry applied guild={guild_id} {summary}')
-            return PassResult(kind='reconcile_entry', dry_run=False, mutated=True, summary=summary, details=details)
+        guild = _get_bot().get_guild(guild_id)
+        if not guild or not guild.me:
+            return PassResult(kind='reconcile_entry', dry_run=dry_run, summary='guild unavailable', user_error='board unavailable')
+        return await reconcile_link(guild.me, format_message_link(guild_id, entry.channel_id, message_id), dry_run=dry_run)
 
     async def reconcile_guild(self, guild_id: int, *, dry_run: bool = True) -> PassResult:
         """reconcile every entry in a guild.
@@ -572,7 +441,7 @@ class AuditorTask:
 
         _BUDGET_SECONDS = 90.0
         start = time.monotonic()
-        processed = mutated_count = skipped = 0
+        processed = mutated_count = skipped = incomplete = 0
 
         for entry in entries:
             if time.monotonic() - start >= _BUDGET_SECONDS:
@@ -581,20 +450,22 @@ class AuditorTask:
                 break
             result = await self.reconcile_entry(guild_id, entry.message_id, dry_run=dry_run)
             processed += 1
+            if result.user_error or result.details.get('partial'):
+                incomplete += 1
             if result.mutated:
                 mutated_count += 1
 
         elapsed = time.monotonic() - start
         mode = 'dry_run' if dry_run else 'applied'
         extra = ' (budget exhausted - re-run to continue)' if skipped else ''
-        summary = f'guild={guild_id} processed={processed}/{len(entries)} mutated={mutated_count} skipped={skipped} elapsed={elapsed:.1f}s [{mode}]{extra}'
+        summary = f'guild={guild_id} processed={processed}/{len(entries)} mutated={mutated_count} skipped={skipped} incomplete={incomplete} elapsed={elapsed:.1f}s [{mode}]{extra}'
         logger.info(f'ccboard auditor: reconcile_guild {summary}')
         return PassResult(
             kind='reconcile_guild',
             dry_run=dry_run,
             mutated=mutated_count > 0,
             summary=summary,
-            details={'processed': processed, 'total': len(entries), 'mutated': mutated_count, 'skipped': skipped, 'elapsed_s': round(elapsed, 1)},
+            details={'processed': processed, 'total': len(entries), 'mutated': mutated_count, 'skipped': skipped, 'incomplete': incomplete, 'elapsed_s': round(elapsed, 1)},
         )
 
     async def recount_entry(self, guild_id: int, message_id: int, *, dry_run: bool = True) -> PassResult:

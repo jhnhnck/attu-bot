@@ -444,14 +444,14 @@
         "type": 1
       },
       {
-        "description": "check a message against its current reactions and update its votes",
-        "name": "recheck",
+        "description": "find the board post, reconcile votes and queue a refresh (admin only)",
+        "name": "find",
         "nsfw": false,
         "options": [
           {
             "autocomplete": false,
             "choices": [],
-            "description": "the message to recheck (full discord link)",
+            "description": "paste the full discord link to the original, board post or stars display",
             "name": "message_link",
             "required": true,
             "type": 3

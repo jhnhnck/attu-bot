@@ -402,14 +402,24 @@ def _user(user_id: int, *, bot: bool = False) -> MagicMock:
 
 
 @pytest.fixture
-def patch_fetch_message(monkeypatch):
-    """install a configurable replacement for auditor._fetch_discord_message"""
+def patch_fetch_message(monkeypatch, entry_repo, public_channels):
+    """isolate source access here. component tests exercise ownership and guild checks."""
+    from nova_core.ccboard import inventory
 
-    def _install(return_value):
-        async def _fake(*_a, **_kw):
-            return return_value
+    client = MagicMock(user=MagicMock(id=bot_user_id))
+    client.get_guild.return_value.me.guild.id = guild_id
+    monkeypatch.setattr(auditor_mod, '_get_bot', lambda: client)
+    monkeypatch.setattr(inventory, 'bot', client)
+    monkeypatch.setattr(inventory, '_visible', lambda *_: True)
+    monkeypatch.setattr(inventory.intake, 'allows_message', lambda *_: True)
+    entry_repo.conflicting_sources = AsyncMock(return_value=set())
 
-        monkeypatch.setattr(auditor_mod, '_fetch_discord_message', _fake)
+    def _install(message):
+        if message is not None:
+            message.author.id = author_id
+            message.channel.id = channel_id
+            message.content = 'original'
+        monkeypatch.setattr(inventory, '_read', AsyncMock(return_value=message, side_effect=inventory.SourceError if message is None else None))
 
     return _install
 
@@ -472,8 +482,9 @@ class TestReconcileEntry:
         reaction_repo.soft_delete.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_confirmed_check_preserves_mode_when_diff_empty(self, task, make_guild_ccboard, fake_discord_msg, patch_fetch_message, reaction_repo):
-        """live and db match: dry_run False with no diff still returns mutated=False"""
+    async def test_confirmed_check_preserves_mode_when_diff_empty(self, entry_doc, task, make_guild_ccboard, fake_discord_msg, patch_fetch_message, reaction_repo):
+        """matching votes and totals leave routine checks clean."""
+        entry_doc.net_points = entry_doc.positive_points = 1
         patch_fetch_message(fake_discord_msg([(emoji_star, [_user(reactor_a)], False)]))
         reaction_repo.list_for_message = AsyncMock(return_value=[_db_reaction(reactor_a, emoji_star)])
 
@@ -496,19 +507,17 @@ class TestReconcileEntry:
         assert result.mutated is True
         assert 'APPLIED' in result.summary
         reaction_repo.upsert_active.assert_awaited_once()
-        reaction_repo.aggregate_points.assert_awaited_once_with(message_id)
-        entry_repo.set_points.assert_awaited_once_with(message_id, net_points=1, positive_points=1)
-        entry_repo.mark_dirty.assert_awaited_once()
+        entry_repo.set_points.assert_awaited_once_with(message_id, net_points=1, positive_points=1, linked_score=False, queue_edit=False)
 
     @pytest.mark.asyncio
-    async def test_apply_path_strips_bot_reactor_via_safe_remove(self, task, make_guild_ccboard, fake_discord_msg, patch_fetch_message, reaction_repo, stub_safe_remove):
-        """bot reactor on live discord triggers _safe_remove_reaction during apply"""
+    async def test_apply_path_ignores_bot_without_discord_removal(self, task, make_guild_ccboard, fake_discord_msg, patch_fetch_message, reaction_repo, stub_safe_remove):
+        """reconciliation never strips live reactions"""
         patch_fetch_message(fake_discord_msg([(emoji_star, [_user(bot_user_id, bot=True)], False)]))
         reaction_repo.list_for_message = AsyncMock(return_value=[])
         reaction_repo.aggregate_points = AsyncMock(return_value=(0, 0))
 
         await task.reconcile_entry(guild_id, message_id, dry_run=False)
-        stub_safe_remove.assert_awaited()
+        stub_safe_remove.assert_not_awaited()
         # nothing valid was added, so no upsert
         reaction_repo.upsert_active.assert_not_called()
 
@@ -543,8 +552,7 @@ class TestReconcileEntry:
         assert result.mutated is True
         assert 'APPLIED' in result.summary
         assert 'recount=1' in result.summary
-        # soft-delete called against the existing emoji
-        reaction_repo.soft_delete.assert_awaited_once()
+        reaction_repo.soft_delete.assert_not_awaited()
         # upsert called once with the new point_value
         upserted: ReactionDocument = reaction_repo.upsert_active.await_args.args[0]
         assert upserted.user_id == reactor_a
@@ -552,7 +560,7 @@ class TestReconcileEntry:
         assert upserted.point_value == 5  # cfg.emojis[emoji_star] (5) + super_bonus * 0
         assert upserted.last_recounted_at is not None
         assert upserted.reacted_at == 100  # original reaction time preserved
-        entry_repo.set_points.assert_awaited_once_with(message_id, net_points=5, positive_points=5)
+        entry_repo.set_points.assert_awaited_once_with(message_id, net_points=5, positive_points=5, linked_score=False, queue_edit=True)
 
 
 class TestRecountEntryWrapper:
@@ -974,7 +982,7 @@ class TestCleanupOrphans:
 async def test_recount_rejects_another_guild(make_guild_ccboard, entry_doc, monkeypatch):
     entry_doc.guild_id = guild_id + 1
     fetch = AsyncMock()
-    monkeypatch.setattr(auditor_mod, '_fetch_discord_message', fetch)
+    monkeypatch.setattr('nova_core.ccboard.inventory._read', fetch)
     result = await auditor_task.reconcile_entry(guild_id, message_id, dry_run=False)
     assert 'no ccboard entry' in result.summary
     fetch.assert_not_awaited()
@@ -1218,3 +1226,35 @@ def test_source_inventory_preserves_unknown_and_conflicting_locations(entry_doc)
     expected = {message_id: channel_id, 101: 201, 102: None, 103: None, 104: 204}
     assert source_channels(entry_doc, ccboard_channel_id, rows) == expected
     assert source_channels(entry_doc, ccboard_channel_id, reversed(rows)) == expected
+
+
+def test_reconcile_preserves_tracked_source_and_protects_unreadable_votes(entry_doc, cfg):
+    from nova_core.ccboard.inventory import Inventory
+    from nova_core.ccboard.reconcile import _diff
+
+    old = _db_reaction(reactor_a, emoji_star)
+    other = _db_reaction(reactor_b, emoji_fire)
+    target = MagicMock(entry=entry_doc, settings=cfg, votes={reactor_a: old, reactor_b: other}, channels={message_id: channel_id, 10: ccboard_channel_id})
+    scan = Inventory(target, rows={10: [_live(reactor_a, emoji_fire), _live(reactor_b, emoji_star)], message_id: [_live(reactor_a, emoji_star)]})
+    diff = _diff(scan)
+    assert diff.matching_count == 1
+    assert diff.to_replace[0][0].source_message_id == 10
+    assert diff.to_replace[0][0].source_channel_id == ccboard_channel_id
+    scan.incomplete.add(message_id)
+    assert not _diff(scan).has_changes
+
+
+def test_reconcile_selects_deterministic_source_and_super(entry_doc, cfg):
+    from nova_core.ccboard.inventory import Inventory
+    from nova_core.ccboard.reconcile import _diff
+
+    target = MagicMock(entry=entry_doc, settings=cfg, votes={}, channels={message_id: channel_id, 10: ccboard_channel_id})
+    scan = Inventory(target, rows={message_id: [_live(reactor_a, emoji_fire)], 10: [_live(reactor_a, emoji_star), _live(reactor_a, emoji_star, is_super=True)]})
+    for _ in range(2):
+        diff = _diff(scan)
+        assert diff.to_add[0].source_message_id == 10
+        assert diff.to_add[0].is_super
+        assert len(diff.to_strip_extras) == 2
+        scan.rows = dict(reversed(scan.rows.items()))
+    scan.rows = {source: [_live(reactor_a, emoji_star)] for source in target.channels}
+    assert len(_diff(scan).to_strip_extras) == 1

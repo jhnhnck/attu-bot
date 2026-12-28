@@ -26,3 +26,14 @@ Started at `b48b835` on feature/stars-find-blame in .worktrees/stars-find-blame.
 - Phase gate yes. The resolver requires a readable tracked original and a verified bot header for copies. Phase 2 must distinguish an untracked original from a rejected target, preserve a verified board link on incomplete reads, and validate again within the write lock. Phase 3 must avoid the live scan for blame. The sample renderer only proves the row layout here. No changes to current recheck behavior.
 
 Phase 1 closed locally in `414f0e2`. Phase 2 remains unopened. No landing, push, deployment or live Discord interaction.
+
+## 2026-12-28 - phase 2 opened
+
+Starting at 914481b on feature/stars-find-blame in .worktrees/stars-find-blame. Scope and verification follow phase 2 in plan.md. Baseline 111 lint findings and two Wiki formatting differences. Wiki trunk 0e962b1 checked.
+
+## 2026-12-28 - phase 2 verification
+
+- Tests yes. Offline suite with dev MongoDB passed 1,551 unit, 248 component and 21 integration tests. Includes the five plus three plus two fixture, removal on a complete source, incomplete source preservation, dry runs, stale score repair after interrupted writes, both threshold directions, discovery and manager settlement, coalescing and retry.
+- Mock compensation yes. Real pycord menu registration, guild guard outcomes, normal and burst pagination and the manager queue run with offline fixtures. Network calls are mocked. New extensions, migrations, config fields and admin routes not applicable.
+- Documentation yes. README, architecture and board specs updated. Lint baseline 110 findings, down one. Fourteen pre-existing diagnostics remain in touched files. No new findings. Changed files pass formatting. Two unchanged Wiki examples differ. Diff and reference checks yes.
+- Review yes. Counted identical emoji on separate copies as extras and corrected totals-only repair summaries. Reconciliation does not remove Discord reactions. A verified link is returned privately when the original is unavailable. Remain conservative when historic totals lack voter records. No open phase 2 defects. Live operation, publishing and landing have not occurred.

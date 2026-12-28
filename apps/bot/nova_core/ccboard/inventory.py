@@ -2,6 +2,7 @@
 """nova_core.ccboard.inventory | resolve tracked links and inspect physical vote sources without writes."""
 
 import asyncio
+import time
 from dataclasses import dataclass, field
 
 import discord
@@ -32,6 +33,7 @@ class Target:
     supplied: discord.Message
     original: discord.Message
     settings: GuildCCBoard
+    new: bool = False
 
 
 @dataclass
@@ -39,6 +41,8 @@ class Inventory:
     target: Target
     rows: dict[int, list[_LiveReaction]] = field(default_factory=dict)
     incomplete: set[int] = field(default_factory=set)
+    missing: set[int] = field(default_factory=set)
+    verified: set[int] = field(default_factory=set)
 
     @property
     def partial(self) -> bool:
@@ -47,6 +51,14 @@ class Inventory:
 
 class SourceError(Exception):
     """the target is unavailable or changed while being inspected."""
+
+
+class MissingSourceError(SourceError):
+    """the message was confirmed missing."""
+
+
+class UntrackedError(SourceError):
+    """the original has no board entry."""
 
 
 def _visible(caller: discord.Member, channel_id: int) -> bool:
@@ -64,6 +76,10 @@ async def _read(caller: discord.Member, channel_id: int, message_id: int) -> dis
         raise SourceError
     try:
         message = await bot.get_channel(channel_id).fetch_message(message_id)
+    except discord.NotFound as exc:
+        if exc.code == 10008:
+            raise MissingSourceError from exc
+        raise SourceError from exc
     except (discord.HTTPException, OSError) as exc:
         raise SourceError from exc
     if message.id != message_id or message.channel.id != channel_id or not intake.allows_message(caller.guild.id, message):
@@ -77,7 +93,9 @@ def _header(message: discord.Message) -> tuple[int, int] | None:
 
 async def _snapshot(guild_id: int, original_id: int) -> tuple[BoardEntryDocument, dict[int, ReactionDocument]]:
     entry = await _get_entry_repo().get(original_id)
-    if not entry or not intake.allows_entry(guild_id, entry) or entry.snapshot.message_id != original_id or (entry.snapshot.author.bot and entry.snapshot.refs.starboard_post):
+    if entry is None:
+        raise UntrackedError
+    if not intake.allows_entry(guild_id, entry) or entry.snapshot.message_id != original_id or (entry.snapshot.author.bot and entry.snapshot.refs.starboard_post):
         raise SourceError
     votes = await _get_reaction_repo().list_for_message(original_id, include_removed=True)
     return entry, {vote.user_id: vote for vote in votes if vote.guild_id == guild_id}
@@ -116,26 +134,35 @@ async def _validate(target: Target, caller: discord.Member) -> None:
 async def _check_snapshot(target: Target, caller: discord.Member) -> None:
     entry = target.entry
     async with ccboard.get_lock(entry.message_id):
-        if await _snapshot(caller.guild.id, entry.message_id) != (entry, target.votes):
-            raise SourceError
-        if await _get_entry_repo().conflicting_sources(entry.message_id, list(target.channels)):
-            raise SourceError
-        if config.guild(caller.guild.id).ccboard != target.settings:
-            raise SourceError
-        for message in (target.original, target.supplied):
-            if not _visible(caller, message.channel.id) or not intake.allows_message(caller.guild.id, message):
-                raise SourceError
+        await validate_locked(target, caller)
 
 
-async def resolve_target(caller: discord.Member, link: str) -> Target:
+async def validate_locked(target: Target, caller: discord.Member) -> None:
+    """recheck ownership and voter state with the original's lock already held."""
+    entry = target.entry
+    if target.new:
+        if await _get_entry_repo().get(entry.message_id) or await _get_reaction_repo().list_for_message(entry.message_id) or not intake.allows_entry(caller.guild.id, entry):
+            raise SourceError
+    elif await _snapshot(caller.guild.id, entry.message_id) != (entry, target.votes):
+        raise SourceError
+    if await _get_entry_repo().conflicting_sources(entry.message_id, list(target.channels)):
+        raise SourceError
+    if config.guild(caller.guild.id).ccboard != target.settings:
+        raise SourceError
+    for message in (target.original, target.supplied):
+        if not _visible(caller, message.channel.id) or not intake.allows_message(caller.guild.id, message):
+            raise SourceError
+
+
+async def resolve_target(caller: discord.Member, link: str, *, recover: bool = False) -> Target:
     try:
         async with asyncio.timeout(10):
-            return await _resolve(caller, link)
+            return await _resolve(caller, link, recover=recover)
     except TimeoutError as exc:
         raise SourceError from exc
 
 
-async def _resolve(caller: discord.Member, link: str) -> Target:
+async def _resolve(caller: discord.Member, link: str, *, recover: bool = False) -> Target:
     """verify a tracked target without enumerating reactions or creating an entry."""
     clean = link.strip().partition('?')[0]
     parsed = parse_jump_url(clean)
@@ -147,14 +174,28 @@ async def _resolve(caller: discord.Member, link: str) -> Target:
         raise SourceError
     supplied = await _read(caller, parsed[1], parsed[2])
     channel_id, original_id = _header(supplied) or (parsed[1], parsed[2])
-    entry, votes = await _snapshot(guild_id, original_id)
-    if entry.channel_id != channel_id or original_id in [entry.starboard_message_id, *entry.display_message_ids]:
+    if settings.is_excluded(original_id):
+        raise SourceError
+    new = False
+    try:
+        entry, votes = await _snapshot(guild_id, original_id)
+    except UntrackedError:
+        if not recover or supplied.id != original_id or supplied.author.id == bot.user.id or _header(supplied):
+            raise
+        from nova_core.ccboard.watcher import prepare_entry
+
+        candidate = await prepare_entry(original_id, channel_id, guild_id, settings, int(time.time()))
+        if candidate is None:
+            raise SourceError from None
+        entry, votes, new = candidate, {}, True
+        entry.is_dirty = False
+    if entry.message_id != original_id or entry.channel_id != channel_id or original_id in [entry.starboard_message_id, *entry.display_message_ids]:
         raise SourceError
     original = supplied if supplied.id == original_id else await _read(caller, channel_id, original_id)
     if _header(original) or original.author.id != entry.author_id or original.author.id == bot.user.id:
         raise SourceError
     channels = await _locations(entry, votes, settings, supplied)
-    target = Target(caller.id, entry, votes, channels, supplied, original, settings)
+    target = Target(caller.id, entry, votes, channels, supplied, original, settings, new)
     await _validate(target, caller)
     return target
 
@@ -168,6 +209,7 @@ async def _collect(result: Inventory, caller: discord.Member, source: int, chann
         raise SourceError
     if source != entry.message_id and _header(message) != (entry.channel_id, entry.message_id):
         return
+    result.verified.add(source)
     rows, partial = await collect_live_reactions(message, configured_emojis=set(target.settings.emojis))
     result.rows[source] = rows
     if not partial:
@@ -181,6 +223,8 @@ async def _scan(result: Inventory, caller: discord.Member) -> None:
         try:
             async with asyncio.timeout(_SOURCE_SECONDS):
                 await _collect(result, caller, source, channel)
+        except MissingSourceError:
+            result.missing.add(source)
         except (TimeoutError, SourceError):
             continue
 
@@ -197,10 +241,11 @@ async def inspect_sources(target: Target, caller: discord.Member) -> Inventory:
     except TimeoutError:
         pass
     await _validate(target, caller)
-    for source in list(result.rows):
+    for source in list(result.verified):
         channel = target.channels[source]
         if channel is None or not _visible(caller, channel):
-            del result.rows[source]
+            result.verified.discard(source)
+            result.rows.pop(source, None)
             result.incomplete.add(source)
     return result
 
@@ -213,3 +258,29 @@ def sample_vote(result: Inventory, vote: ReactionDocument) -> str | None:
     link = format_message_link(vote.guild_id, vote.source_channel_id, source)
     timestamp = f'<t:{vote.reacted_at}:f>' if vote.reacted_at > 0 else 'unknown'
     return f'{vote.emoji_str} {vote.point_value:+d} · <{link}> · <@{vote.user_id}> · tracked at {timestamp}'
+
+
+async def verified_board_link(caller: discord.Member, link: str) -> str | None:
+    """recover a readable permalink when the original cannot be inspected."""
+    parsed = parse_jump_url(link.strip())
+    guild_id = caller.guild.id
+    if not parsed or parsed[0] != guild_id or not _visible(caller, parsed[1]):
+        return None
+    entries = _get_entry_repo()
+    entry = await entries.get(parsed[2]) or await entries.get_by_starboard_message(parsed[2]) or await entries.get_by_display_message(parsed[2])
+    if not entry or not entry.starboard_message_id or not intake.allows_entry(guild_id, entry) or not _visible(caller, entry.channel_id):
+        return None
+    cfg = config.guild(guild_id).ccboard
+    if not cfg.enabled or cfg.is_excluded(entry.message_id):
+        raise SourceError
+    if parsed[2] == entry.message_id:
+        if entry.channel_id != parsed[1]:
+            return None
+    else:
+        supplied = await _read(caller, parsed[1], parsed[2])
+        if _header(supplied) != (entry.channel_id, entry.message_id):
+            return None
+    board = await _read(caller, cfg.channel_id, entry.starboard_message_id)
+    if _header(board) != (entry.channel_id, entry.message_id) or await entries.conflicting_sources(entry.message_id, [parsed[2], entry.message_id, board.id]):
+        return None
+    return format_message_link(guild_id, cfg.channel_id, board.id)

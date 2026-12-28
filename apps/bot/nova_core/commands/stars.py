@@ -175,7 +175,7 @@ async def _resolve_recheck_target(
     message_id: int,
     discord_msg: discord.Message,
 ) -> 'tuple[int, int, discord.Message, bool] | None':
-    """resolve the real target of a /stars recheck command.
+    """resolve the real target of a /stars find command.
 
     if the message is a bot post in the starboard channel, redirects to the original.
     returns (channel_id, message_id, discord_msg, force) or None if an error was already sent to ctx.
@@ -211,7 +211,7 @@ async def _resolve_recheck_target(
 
 
 def _build_recheck_response(doc_before, doc_after, sb, guild_id: int, message_id: int) -> str:
-    """build the response string for a /stars recheck command.
+    """build the response string for a /stars find command.
 
     determines status, formats emoji breakdown, and returns the full response string.
     """
@@ -243,37 +243,50 @@ def _build_recheck_response(doc_before, doc_after, sb, guild_id: int, message_id
 
     if doc_after.starboard_message_id and sb.channel_id:
         sb_link = f'https://discord.com/channels/{guild_id}/{sb.channel_id}/{doc_after.starboard_message_id}'
-        return f'recheck complete - {status} - {count_str} | {sb_link}'
+        return f'<{sb_link}>\nrecheck complete - {status} - {count_str}'
     if doc_after.weighted_total < 2:
         return f'recheck complete - {status} - {count_str} (below threshold, no post)'
     return f'recheck complete - {status} - {count_str}'
 
 
-def _cc_recheck_response(details: dict) -> str:
-    """summarize the vote check without exposing the admin report."""
-    changes = []
+def _find_response(details: dict, error: str | None = None) -> str:
+    prefix = f'<{details["link"]}>\n' if details.get('link') else ''
+    if error:
+        return prefix + error
+    score = details['net']
+    parts = [f'{score} point' if abs(score) == 1 else f'{score} points']
     for key, verb in (('add', 'added'), ('replace', 'updated'), ('remove', 'removed'), ('recount', 'rescored')):
         if count := details.get(key):
-            changes.append(f'{verb} {count} vote{"s" if count != 1 else ""}')
-    ignored = details.get('strip_invalid', 0) + details.get('strip_extras', 0)
-    if ignored:
-        changes.append(f'ignored {ignored} invalid or extra reaction{"s" if ignored != 1 else ""}')
+            parts.append(f'{verb} {count} vote{"s" if count != 1 else ""}')
+    if details.get('strip_extras'):
+        parts.append('multiple reactions found for one voter, counted one per account')
+    if details.get('strip_invalid'):
+        parts.append('ignored ineligible reactions')
     if details.get('partial'):
-        changes.append("I couldn't check every reaction, so I kept any missing votes")
-        return 'partial recheck - ' + '. '.join(changes)
-    if changes:
-        return 'recheck complete - ' + ', '.join(changes)
-    count = details['match']
-    if not count:
-        return 'no votes found. no changes needed'
-    label = '1 vote matches' if count == 1 else f'all {count} votes match'
-    return f'{label}. no changes needed'
+        parts.append('partial check, kept unverified votes')
+    parts.append(details['status'])
+    return prefix + ' · '.join(parts)
 
 
-@stars_group.command(name='recheck', description='check a message against its current reactions and update its votes')
-@discord.commands.option(name='message_link', required=True, description='the message to recheck (full discord link)')
-async def stars_recheck(ctx: ApplicationContext, message_link: str):  # noqa: PLR0911 - branchy validation chain with one early-return per precondition failure
-    from nova_core.starboard.handlers import backfill_message_reactions, parse_jump_url
+async def _find_ccboard(ctx: ApplicationContext, link: str) -> None:
+    from nova_core.ccboard.reconcile import reconcile_link
+
+    await ctx.defer()
+    try:
+        result = await reconcile_link(ctx.author, link, dry_run=False, refresh=True)
+    except Exception:
+        logger.exception(f'stars: find failed for guild {ctx.guild.id}')
+        await ctx.respond("I couldn't finish checking that message", ephemeral=True)
+        return
+    channel_id = config.guild(ctx.guild.id).ccboard.channel_id
+    private = bool(result.user_error or result.details.get('partial') or not intake.public_source(ctx.guild.id, channel_id))
+    await ctx.respond(_find_response(result.details, result.user_error), allowed_mentions=discord.AllowedMentions.none(), ephemeral=private)
+
+
+@stars_group.command(name='find', description='find the board post, reconcile votes and queue a refresh (admin only)')
+@discord.commands.option(name='message_link', required=True, description='paste the full discord link to the original, board post or stars display')
+async def stars_find(ctx: ApplicationContext, message_link: str):
+    from nova_core.starboard.handlers import parse_jump_url
 
     parsed = parse_jump_url(message_link.strip())
     if parsed is None:
@@ -297,15 +310,14 @@ async def stars_recheck(ctx: ApplicationContext, message_link: str):  # noqa: PL
         return
 
     if guild_config.ccboard.enabled:
-        from nova_core.ccboard.auditor import auditor_task
-
-        await ctx.defer()
-        result = await auditor_task.reconcile_entry(ctx.guild.id, message_id, dry_run=False)
-        if result.user_error:
-            await ctx.respond(result.user_error, ephemeral=True)
-            return
-        await ctx.respond(_cc_recheck_response(result.details))
+        await _find_ccboard(ctx, message_link)
         return
+
+    await _legacy_find(ctx, guild_config, channel_id, message_id)
+
+
+async def _legacy_find(ctx: ApplicationContext, guild_config, channel_id: int, message_id: int) -> None:
+    from nova_core.starboard.handlers import backfill_message_reactions
 
     if not guild_config.starboard.enabled:
         await ctx.respond('starboard rechecks are paused', ephemeral=True)
@@ -341,7 +353,7 @@ async def stars_recheck(ctx: ApplicationContext, message_link: str):  # noqa: PL
         msg_doc = await build_message_doc(discord_msg)
         await _get_msg_repo().upsert(msg_doc)
     except Exception as err:
-        logger.warning(f'recheck: failed to store message {message_id}: {err}')
+        logger.warning(f'recheck: failed to store message {message_id}: {err}', exc_info=True)
 
     resolved = await _resolve_recheck_target(ctx, guild_config, channel_id, message_id, discord_msg)
     if resolved is None:

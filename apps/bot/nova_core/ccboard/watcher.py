@@ -287,29 +287,10 @@ async def _backfill_existing_reactions(
         logger.info(f'ccboard: backfilled {backfilled} existing reaction(s) on message {real_message_id}')
 
 
-async def _ensure_entry(
-    *,
-    real_message_id: int,
-    real_channel_id: int,
-    guild_id: int,
-    cfg,
-    skip_user: int,
-    skip_emoji: str,
-    now: int,
-) -> BoardEntryDocument | None:
-    """return the existing entry or create one by snapshotting the message.
-
-    on first creation, walks discord's reactions and imports them via _backfill_existing_reactions.
-    returns None if the snapshot cannot be resolved (deleted message with no db record).
-    """
+async def prepare_entry(real_message_id: int, real_channel_id: int, guild_id: int, cfg: GuildCCBoard, now: int) -> BoardEntryDocument | None:
+    """prepare the same snapshot for discovery and find without importing votes twice."""
     if cfg.is_excluded(real_message_id) or not intake.public_source(guild_id, real_channel_id):
         return None
-
-    entry_repo = _get_entry_repo()
-    existing = await entry_repo.get(real_message_id)
-    if existing is not None:
-        return existing if intake.allows_entry(guild_id, existing) else None
-
     snapshot = await _resolve_snapshot(real_message_id, real_channel_id, guild_id)
     if snapshot is None:
         logger.debug(f'ccboard: cannot snapshot {real_message_id}; skipping')
@@ -345,6 +326,37 @@ async def _ensure_entry(
     )
     if not intake.allows_entry(guild_id, entry) or not await retention.allow_entry(entry):
         return None
+    return entry
+
+
+async def _ensure_entry(
+    *,
+    real_message_id: int,
+    real_channel_id: int,
+    guild_id: int,
+    cfg,
+    skip_user: int,
+    skip_emoji: str,
+    now: int,
+) -> BoardEntryDocument | None:
+    """return the existing entry or create one by snapshotting the message.
+
+    on first creation, walks discord's reactions and imports them via _backfill_existing_reactions.
+    returns None if the snapshot cannot be resolved (deleted message with no db record).
+    """
+    if cfg.is_excluded(real_message_id) or not intake.public_source(guild_id, real_channel_id):
+        return None
+
+    entry_repo = _get_entry_repo()
+    existing = await entry_repo.get(real_message_id)
+    if existing is not None:
+        return existing if intake.allows_entry(guild_id, existing) else None
+
+    entry = await prepare_entry(real_message_id, real_channel_id, guild_id, cfg, now)
+    if entry is None:
+        return None
+    snapshot = entry.snapshot
+    effective_author_id = entry.effective_author_id
     await entry_repo.upsert(entry)
 
     await _backfill_existing_reactions(

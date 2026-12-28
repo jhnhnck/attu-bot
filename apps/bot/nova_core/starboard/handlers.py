@@ -475,7 +475,7 @@ async def backfill_message_reactions(message: discord.Message, guild_id: int, *,
 
     intended to be called during channel backfill for messages we hadn't seen before.
     no-ops on the starboard channel itself (unless force=True) or unconfigured emojis.
-    force=True bypasses the starboard channel guard so /stars recheck can process
+    force=True bypasses the starboard channel guard so /stars find can process
     non-bot messages posted directly in the starboard channel.
     always merges into existing data - never removes stars not found in discord.
     """

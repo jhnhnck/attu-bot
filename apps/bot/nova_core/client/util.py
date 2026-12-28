@@ -54,7 +54,7 @@ def _command_enabled(ctx: discord.ApplicationContext, guild_id: int, name: str) 
         return bool(settings and (child in {'lookup', 'random'} or (child == 'block' and settings.credentials and ctx.author.guild_permissions.administrator)))
     if name in {'egg', 'eggs'}:
         return config.eggs_enabled(guild_id)
-    if name in {'color', 'pong', 'version', 'fix'} or (name == 'stars' and child == 'recheck'):
+    if name in {'color', 'pong', 'version', 'fix'} or (name == 'stars' and child == 'find'):
         return full and ctx.author.guild_permissions.administrator
     if not full and name == 'stars':
         return child in {'random', 'lost', 'leaderboard'} and config.guild(guild_id).ccboard.enabled

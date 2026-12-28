@@ -4,9 +4,8 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import discord
-import pytest
 
-from nova_core.commands.stars import _build_recheck_response, _cc_recheck_response, _cc_top_messages_embed, _leaderboard_embed, _resolve_recheck_target, _show_random_message
+from nova_core.commands.stars import _build_recheck_response, _cc_top_messages_embed, _find_response, _leaderboard_embed, _resolve_recheck_target, _show_random_message
 from nova_core.database.models import MessageAuthor, MessageContent, MessageDocument, StarredMessageDocument
 from tests.conftest import test_guild
 
@@ -650,44 +649,16 @@ class TestLeaderboardCCBoardRouting:
         mock_entry_repo.leaderboard_top_messages.assert_called_once()
 
 
-# --- ccboard routing for stars_recheck ---
+# --- ccboard routing for stars_find ---
 
 
-@pytest.mark.parametrize(
-    ('details', 'expected'),
-    [
-        ({'match': 1}, '1 vote matches. no changes needed'),
-        ({'add': 2, 'replace': 1, 'remove': 1, 'recount': 3}, 'recheck complete - added 2 votes, updated 1 vote, removed 1 vote, rescored 3 votes'),
-        ({'strip_invalid': 1, 'strip_extras': 1}, 'recheck complete - ignored 2 invalid or extra reactions'),
-        ({'partial': True, 'match': 1}, "partial recheck - I couldn't check every reaction, so I kept any missing votes"),
-    ],
-)
-def test_cc_recheck_response(details, expected):
-    assert _cc_recheck_response(details) == expected
+def test_find_response():
+    details = {'link': 'url', 'net': -1, 'add': 2, 'partial': True, 'status': 'post refresh queued'}
+    assert _find_response(details) == '<url>\n-1 point · added 2 votes · partial check, kept unverified votes · post refresh queued'
+    assert _find_response(details, 'unavailable') == '<url>\nunavailable'
 
 
-class TestRecheckCCBoardRouting:
-    async def test_recheck_routes_to_auditor_when_ccboard_enabled(self, mock_ctx_factory, public_channels, make_guild):
-        """when ccboard.enabled=True, reconcile_entry is called and its summary responded."""
-        from nova_core.ccboard.auditor import auditor_task
-        from nova_core.config import GuildCCBoard
-
-        gc = make_guild(guild_id=test_guild)
-        gc.ccboard = GuildCCBoard(enabled=True, channel_id=sb_channel, emojis={'⭐': 1}, threshold=2, points_label='stars')
-
-        ctx = mock_ctx_factory(guild_id=test_guild)
-        mock_result = MagicMock(user_error=None, details={'match': 3}, summary='msg=5001 match=3 unchanged')
-
-        link = f'https://discord.com/channels/{test_guild}/{msg_channel}/5001'
-
-        with patch.object(auditor_task, 'reconcile_entry', new_callable=AsyncMock, return_value=mock_result) as mock_reconcile:
-            from nova_core.commands.stars import stars_recheck
-
-            await stars_recheck(ctx, link)
-
-        mock_reconcile.assert_called_once_with(test_guild, 5001, dry_run=False)
-        assert ctx._responses[0]['args'][0] == 'all 3 votes match. no changes needed'
-
+class TestFindCCBoardRouting:
     async def test_recheck_routes_to_legacy_when_ccboard_disabled(self, mock_ctx_factory, public_channels, make_guild):
         """when ccboard.enabled=False, legacy _get_sb_repo path is taken."""
         make_guild(guild_id=test_guild)
@@ -695,15 +666,13 @@ class TestRecheckCCBoardRouting:
         ctx = mock_ctx_factory(guild_id=test_guild)
         link = f'https://discord.com/channels/{test_guild}/{msg_channel}/5001'
 
-        from nova_core.ccboard.auditor import auditor_task
-
         with (
             patch('nova_core.commands.stars._get_sb_repo', side_effect=RuntimeError('not init')) as mock_sb,
-            patch.object(auditor_task, 'reconcile_entry', new_callable=AsyncMock) as mock_reconcile,
+            patch('nova_core.ccboard.reconcile.reconcile_link', new_callable=AsyncMock) as mock_reconcile,
         ):
-            from nova_core.commands.stars import stars_recheck
+            from nova_core.commands.stars import stars_find
 
-            await stars_recheck(ctx, link)
+            await stars_find(ctx, link)
 
         mock_reconcile.assert_not_called()
         mock_sb.assert_called_once()
@@ -713,19 +682,19 @@ class TestRecheckCCBoardRouting:
         """invalid link responds ephemeral saying it does not look like a discord message link."""
         ctx = mock_ctx_factory(guild_id=test_guild)
 
-        from nova_core.commands.stars import stars_recheck
+        from nova_core.commands.stars import stars_find
 
-        await stars_recheck(ctx, 'not-a-link')
+        await stars_find(ctx, 'not-a-link')
 
         assert 'does not look like a discord message link' in ctx._responses[0]['args'][0]
         assert ctx._responses[0]['kwargs'].get('ephemeral') is True
 
 
 async def test_paused_starboard_recheck(mock_ctx_factory, public_channels, make_guild):
-    from nova_core.commands.stars import stars_recheck
+    from nova_core.commands.stars import stars_find
 
     make_guild().starboard.enabled = False
     ctx = mock_ctx_factory(guild_id=test_guild)
-    await stars_recheck(ctx, f'https://discord.com/channels/{test_guild}/{msg_channel}/5001')
+    await stars_find(ctx, f'https://discord.com/channels/{test_guild}/{msg_channel}/5001')
     assert ctx._responses[0]['args'][0] == 'starboard rechecks are paused'
     assert ctx._responses[0]['kwargs']['ephemeral']

@@ -260,9 +260,9 @@ class TestStarsRecheck:
         ):
             mock_bot.get_channel.return_value = fake_channel
 
-            from nova_core.commands.stars import stars_recheck
+            from nova_core.commands.stars import stars_find
 
-            await stars_recheck(ctx, message_link=message_link)
+            await stars_find(ctx, message_link=message_link)
 
         assert any('recheck complete' in (r['args'][0] if r['args'] else '') for r in ctx._responses)
 
@@ -275,9 +275,9 @@ class TestStarsRecheck:
         """recheck responds ephemeral when given a non-discord message link"""
         ctx = mock_ctx_factory(guild_id=test_guild)
 
-        from nova_core.commands.stars import stars_recheck
+        from nova_core.commands.stars import stars_find
 
-        await stars_recheck(ctx, message_link='not-a-link')
+        await stars_find(ctx, message_link='not-a-link')
 
         assert ctx._responses[0]['kwargs'].get('ephemeral') is True
         assert 'does not look like a discord message link' in ctx._responses[0]['args'][0]
@@ -288,9 +288,9 @@ class TestStarsRecheck:
         other_guild = 9999999999
         message_link = f'https://discord.com/channels/{other_guild}/{msg_channel}/8002'
 
-        from nova_core.commands.stars import stars_recheck
+        from nova_core.commands.stars import stars_find
 
-        await stars_recheck(ctx, message_link=message_link)
+        await stars_find(ctx, message_link=message_link)
 
         assert ctx._responses[0]['kwargs'].get('ephemeral') is True
         assert 'different server' in ctx._responses[0]['args'][0]

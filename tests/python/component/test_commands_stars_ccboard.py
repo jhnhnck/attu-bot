@@ -338,38 +338,20 @@ class TestCCBoardLeaderboards:
         assert ctx._responses[0]['kwargs'].get('ephemeral') is True
 
 
-class TestCCBoardStarsRecheck:
-    async def test_recheck_no_entry_returns_failed(self, cc_repos, mock_ctx_factory):
-        """missing entries receive a private explanation."""
+class TestCCBoardStarsFind:
+    async def test_find_queues_refresh_without_resetting_settlement(self, cc_repos, mock_ctx_factory, tracked_sources):
+        from nova_core.commands.stars import stars_find
+
+        caller, link, _ = tracked_sources
         ctx = mock_ctx_factory(guild_id=test_guild)
-
-        from nova_core.commands.stars import stars_recheck
-
-        link = f'https://discord.com/channels/{test_guild}/{msg_channel}/{msg_id_a}'
-        await stars_recheck(ctx, link)
-
-        assert len(ctx._responses) == 1
-        assert ctx._responses[0]['args'][0] == "ccboard isn't tracking that message"
-        assert ctx._responses[0]['kwargs']['ephemeral'] is True
-
-    async def test_recheck_with_entry_applies_reconcile(self, cc_repos, mock_ctx_factory):
-        """seeded entry -> auditor runs reconcile and responds with the diff summary."""
-        from unittest.mock import MagicMock, patch
-
-        await cc_repos['entry'].upsert(_entry(msg_id_a))
-        ctx = mock_ctx_factory(guild_id=test_guild)
-
-        fake_msg = MagicMock()
-        fake_msg.reactions = []
-
-        with patch('nova_core.ccboard.auditor._fetch_discord_message', new_callable=AsyncMock, return_value=fake_msg):
-            from nova_core.commands.stars import stars_recheck
-
-            link = f'https://discord.com/channels/{test_guild}/{msg_channel}/{msg_id_a}'
-            await stars_recheck(ctx, link)
-
-        assert len(ctx._responses) == 1
-        assert ctx._responses[0]['args'][0] == 'no votes found. no changes needed'
+        ctx.author = caller
+        for _ in range(2):
+            await stars_find(ctx, link)
+            entry = await cc_repos['entry'].get(msg_id_a)
+            assert entry.is_dirty
+            assert entry.last_reaction_at == 0
+            assert entry.net_points == 10
+            assert ctx._responses[-1]['args'][0] == f'<https://discord.com/channels/{test_guild}/{ccboard_channel}/{board_post_a}>\n10 points · post refresh queued'
 
     async def test_recheck_disabled_uses_legacy_path(self, cc_repos, mock_ctx_factory):
         """when ccboard disabled, legacy _get_sb_repo path taken instead of auditor."""
@@ -381,9 +363,9 @@ class TestCCBoardStarsRecheck:
         link = f'https://discord.com/channels/{test_guild}/{msg_channel}/{msg_id_a}'
 
         with patch('nova_core.commands.stars._get_sb_repo', side_effect=RuntimeError('not init')) as mock_sb:
-            from nova_core.commands.stars import stars_recheck
+            from nova_core.commands.stars import stars_find
 
-            await stars_recheck(ctx, link)
+            await stars_find(ctx, link)
 
         mock_sb.assert_called_once()
         assert "isn't ready yet" in ctx._responses[0]['args'][0]
@@ -721,3 +703,168 @@ async def test_inventory_rechecks_ownership_after_read(cc_repos, tracked_sources
     physical[board_post_a].channel.fetch_message.side_effect = relink
     with pytest.raises(SourceError):
         await inspect_sources(target, caller)
+
+
+@pytest.mark.parametrize('unavailable', [False, True])
+async def test_find_only_removes_confirmed_missing_board_vote(cc_repos, tracked_sources, unavailable):
+    from nova_core.ccboard.reconcile import reconcile_link
+
+    caller, link, physical = tracked_sources
+    board = physical[board_post_a]
+    board.reactions[0].users.return_value.__aiter__.return_value = [MagicMock(id=reactor_a + index, bot=False) for index in (5, 6)]
+    if unavailable:
+        board.channel.fetch_message.side_effect = TimeoutError
+    result = await reconcile_link(caller, link, dry_run=False, refresh=True)
+    assert result.details['partial'] is unavailable
+    assert result.details['net'] == (10 if unavailable else 9)
+    assert result.details['remove'] == (0 if unavailable else 1)
+    assert ('link' in result.details) is not unavailable
+    votes = await cc_repos['reaction'].list_for_message(msg_id_a, include_removed=False)
+    assert len(votes) == result.details['net']
+    assert all(row.reacted_at == 1704067200 for row in votes)
+
+
+async def test_recover_untracked_original_once(cc_repos, tracked_sources):
+    from nova_core.ccboard.reconcile import reconcile_link
+    from nova_core.client.messages import _get_repo
+
+    caller, _, physical = tracked_sources
+    original = physical[msg_id_a]
+    original.id = msg_id_c
+    physical[msg_id_c] = original
+    link = f'https://discord.com/channels/{test_guild}/{msg_channel}/{msg_id_c}'
+    await _get_repo().upsert(_snapshot(msg_id_c))
+    reactions = original.reactions
+    original.reactions = []
+    empty = await reconcile_link(caller, link, dry_run=False, refresh=True)
+    assert empty.user_error
+    assert await cc_repos['entry'].get(msg_id_c) is None
+    original.reactions = reactions
+    result = await reconcile_link(caller, link, dry_run=False, refresh=True)
+    assert result.details['status'] == 'post creation queued'
+    assert result.details['add'] == 5
+    assert (await cc_repos['entry'].get(msg_id_c)).is_dirty
+    repeat = await reconcile_link(caller, link, dry_run=False, refresh=True)
+    assert repeat.details['match'] == 5
+    assert repeat.details['add'] == 0
+
+
+async def test_guild_reconcile_matches_all_sources_without_forcing_refresh(cc_repos, tracked_sources, monkeypatch):
+    from nova_core.ccboard import auditor
+
+    caller, _, _ = tracked_sources
+    monkeypatch.setattr(auditor, '_get_bot', lambda: MagicMock(get_guild=lambda _: MagicMock(me=caller)))
+    await cc_repos['entry'].set_points(msg_id_a, net_points=10, positive_points=10)
+    result = await auditor.auditor_task.reconcile_entry(test_guild, msg_id_a, dry_run=True)
+    assert result.details['match'] == 10
+    assert not result.mutated
+    result = await auditor.auditor_task.reconcile_guild(test_guild, dry_run=False)
+    assert result.details['mutated'] == 0
+    assert not (await cc_repos['entry'].get(msg_id_a)).is_dirty
+
+
+async def test_find_coalesces_and_retries_refresh(cc_repos, tracked_sources, monkeypatch):
+    from freezegun import freeze_time
+
+    from nova_core.ccboard import manager
+    from nova_core.ccboard.reconcile import reconcile_link
+    from nova_core.client.core import bot
+
+    caller, link, physical = tracked_sources
+    entries = cc_repos['entry']
+    await entries.mark_dirty(msg_id_a, last_reaction_at=1704067200)
+    for _ in range(2):
+        await reconcile_link(caller, link, dry_run=False, refresh=True)
+    channel = physical[board_post_a].channel
+    monkeypatch.setattr(bot, 'get_channel', lambda cid: physical[msg_id_a].channel if cid == msg_channel else channel)
+    edit = AsyncMock(side_effect=[TimeoutError, None])
+    monkeypatch.setattr(manager, 'edit_post', edit)
+    task = manager.ManagerTask()
+    cfg = cc_repos['cfg'].ccboard
+    with freeze_time('2024-01-01 00:00:59'):
+        await task._drain(test_guild, cfg, posted=True)
+        edit.assert_not_awaited()
+    with freeze_time('2024-01-01 00:01:00'):
+        await task._drain(test_guild, cfg, posted=True)
+        assert (await entries.get(msg_id_a)).is_dirty
+        await task._drain(test_guild, cfg, posted=True)
+        await task._drain(test_guild, cfg, posted=True)
+        assert edit.await_count == 2
+        assert not (await entries.get(msg_id_a)).is_dirty
+        channel.send.assert_not_called()
+
+
+async def test_find_keeps_verified_link_when_original_missing(cc_repos, tracked_sources):
+    from nova_core.ccboard.reconcile import reconcile_link
+
+    caller, link, physical = tracked_sources
+    physical[msg_id_a].channel.fetch_message.side_effect = TimeoutError
+    result = await reconcile_link(caller, link, dry_run=False, refresh=True)
+    assert result.user_error
+    assert result.details['link'].endswith(f'/{ccboard_channel}/{board_post_a}')
+    assert not (await cc_repos['entry'].get(msg_id_a)).is_dirty
+
+
+async def test_find_handles_deleted_board_and_partial_display(cc_repos, tracked_sources):
+    import discord
+
+    from nova_core.ccboard.reconcile import reconcile_link
+
+    caller, link, physical = tracked_sources
+    physical[board_post_a].channel.fetch_message.side_effect = discord.NotFound(MagicMock(status=404), {'code': 10008, 'message': 'Unknown Message'})
+    result = await reconcile_link(caller, link, dry_run=False, refresh=True)
+    assert 'link' not in result.details
+    assert result.details['status'] == 'board post missing, recovery queued'
+    assert result.details['net'] == 10
+    assert (await cc_repos['entry'].get(msg_id_a)).is_dirty
+
+
+async def test_find_guards_legacy_totals_and_partial_sources(cc_repos, tracked_sources, component_db):
+    from nova_core.ccboard.reconcile import reconcile_link
+
+    caller, link, physical = tracked_sources
+    physical[msg_id_b].channel.fetch_message.side_effect = TimeoutError
+    partial = await reconcile_link(caller, link, dry_run=False, refresh=True)
+    assert partial.details['link'].endswith(str(board_post_a))
+    assert partial.details['partial']
+    assert partial.details['net'] == 10
+    await component_db[cc_repos['reaction'].COLLECTION].delete_many({'message_id': msg_id_a})
+    unknown = await reconcile_link(caller, link, dry_run=False, refresh=True)
+    assert unknown.user_error
+    assert not unknown.mutated
+    assert (await cc_repos['entry'].get(msg_id_a)).net_points == 10
+
+
+async def test_rerun_repairs_interrupted_totals_without_duplicate_votes(cc_repos, tracked_sources, monkeypatch):
+    from nova_core.ccboard.reconcile import reconcile_link
+
+    caller, link, physical = tracked_sources
+    board = physical[board_post_a]
+    board.reactions = []
+    entries = cc_repos['entry']
+    with monkeypatch.context() as fault:
+        fault.setattr(entries, 'set_points', AsyncMock(side_effect=TimeoutError))
+        with pytest.raises(TimeoutError):
+            await reconcile_link(caller, link, dry_run=False)
+    result = await reconcile_link(caller, link, dry_run=False)
+    assert result.mutated
+    assert 'APPLIED' in result.summary
+    assert result.details['match'] == 7
+    assert result.details['remove'] == 0
+    assert (await entries.get(msg_id_a)).net_points == 7
+
+
+@pytest.mark.parametrize(('weight', 'threshold', 'negative', 'queued'), [(1, 11, None, False), (-1, 3, -10, True), (-1, 3, -11, False)])
+async def test_find_applies_both_thresholds(cc_repos, tracked_sources, weight, threshold, negative, queued):
+    from nova_core.ccboard.reconcile import reconcile_link
+
+    caller, link, _ = tracked_sources
+    cfg = cc_repos['cfg'].ccboard
+    cfg.emojis = {'⭐': weight}
+    cfg.weights_updated_at = 1704067201
+    cfg.threshold = threshold
+    cfg.negative_threshold = negative
+    await cc_repos['entry'].set_starboard_message(msg_id_a, None)
+    result = await reconcile_link(caller, link, dry_run=False, refresh=True)
+    assert result.details['net'] == weight * 10
+    assert (await cc_repos['entry'].get(msg_id_a)).is_dirty is queued
