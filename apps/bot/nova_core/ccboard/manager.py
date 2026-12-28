@@ -96,7 +96,7 @@ class ManagerTask(BaseTask):
     the watcher writes is_dirty=True on every reaction event; this task picks up entries
     whose last_reaction_at is at least 60s old, creates or edits the discord post,
     and clears is_dirty. processing one entry per acquired lock keeps the
-    watcher's reaction handler and migration commands serialized on the same key.
+    watcher's reaction handler and maintenance commands serialized on the same key.
     """
 
     name: str = 'CCBoardManager'

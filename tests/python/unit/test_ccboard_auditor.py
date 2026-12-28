@@ -10,7 +10,7 @@ import pytest
 from attu_models import MessageAuthor, MessageContent, MessageDocument, MessageRefs
 from nova_core import ccboard
 from nova_core.ccboard import auditor as auditor_mod
-from nova_core.ccboard import maintenance, migration
+from nova_core.ccboard import guards, maintenance
 from nova_core.ccboard import watcher as watcher_mod
 from nova_core.ccboard.auditor import (
     AuditorTask,
@@ -736,7 +736,9 @@ class _FakeChannel(discord.TextChannel):
 
 @pytest.fixture
 def recover(make_guild_ccboard, monkeypatch):
-    """component tests exercise the durable repository and real history pagination."""
+    """component tests cover channels with no prior entries and real history pagination."""
+    guild = MagicMock(id=guild_id, channels=[], active_threads=AsyncMock(return_value=[]))
+    monkeypatch.setattr(maintenance.bot, 'get_guild', lambda _: guild)
     repo = AsyncMock()
     repo.load.return_value = None
     repo.save.return_value = True
@@ -749,15 +751,20 @@ def recover(make_guild_ccboard, monkeypatch):
 
 
 class TestDiscoverGuild:
+    async def test_unavailable_guild(self, recover, monkeypatch):
+        monkeypatch.setattr(maintenance.bot, 'get_guild', lambda _: None)
+        with pytest.raises(guards.MaintenanceBlockedError, match='guild unavailable'):
+            await recover()
+
     async def test_repos_not_initialized(self, recover, monkeypatch):
         monkeypatch.setattr(ccboard, '_entry_repo', None)
         monkeypatch.setattr(ccboard, '_reaction_repo', None)
-        with pytest.raises(migration.ConversionBlockedError, match='repos not initialized'):
+        with pytest.raises(guards.MaintenanceBlockedError, match='repos not initialized'):
             await recover()
 
     async def test_disabled_config(self, recover, make_guild_ccboard):
         make_guild_ccboard.ccboard.enabled = False
-        with pytest.raises(migration.ConversionBlockedError, match='disabled'):
+        with pytest.raises(guards.MaintenanceBlockedError, match='disabled'):
             await recover()
 
     async def test_no_channels(self, recover, entry_repo):
@@ -1109,7 +1116,7 @@ def duplicate_case(make_guild_ccboard, entry_repo, reaction_repo, entry_doc, mon
     from nova_core.ccboard import duplicates
 
     guild = make_guild_ccboard
-    guild.ccboard.enabled = guild.starboard.enabled = False
+    guild.ccboard.enabled = False
     entry_doc.starboard_message_id = 222
     duplicate = entry_doc.model_copy(deep=True)
     duplicate.message_id = duplicate.snapshot.message_id = 222
@@ -1176,17 +1183,17 @@ async def test_duplicate_removal_requires_pause_and_fresh_review(duplicate_case,
     guild, rows, channel, message = duplicate_case
     revision = (await auditor_mod.duplicate_report(guild, bot_user_id))['revision']
     guild.ccboard.enabled = True
-    with pytest.raises(migration.ConversionBlockedError, match='disable both'):
+    with pytest.raises(guards.MaintenanceBlockedError, match='disable ccboard'):
         await duplicates.remove_duplicates(guild, revision)
     guild.ccboard.enabled = False
     maintenance.status.return_value = {'state': 'running'}
-    with pytest.raises(migration.ConversionBlockedError, match='still running'):
+    with pytest.raises(guards.MaintenanceBlockedError, match='still running'):
         await duplicates.remove_duplicates(guild, revision)
     maintenance.status.return_value = {'state': 'complete'}
     rows[222]['starboard_message_id'] = 444
-    with pytest.raises(migration.ConversionBlockedError, match='report changed'):
+    with pytest.raises(guards.MaintenanceBlockedError, match='report changed'):
         await duplicates.remove_duplicates(guild, revision)
-    assert guild.id not in migration._converting
+    assert guild.id not in guards.running
     entry_repo.delete_duplicate.assert_not_awaited()
     channel.fetch_message.assert_not_awaited()
     message.delete.assert_not_awaited()
@@ -1258,3 +1265,31 @@ def test_reconcile_selects_deterministic_source_and_super(entry_doc, cfg):
         scan.rows = dict(reversed(scan.rows.items()))
     scan.rows = {source: [_live(reactor_a, emoji_star)] for source in target.channels}
     assert len(_diff(scan).to_strip_extras) == 1
+
+
+async def test_board_scan_rotates_and_resumes_from_oldest_message(make_guild_ccboard, public_channels, monkeypatch):
+    """the component history test covers the actual reconcile callback behind this cursor test."""
+    from nova_core.tasks import message_backfill as tasks
+
+    assert tasks.board_scan_task in ccboard.manifest.tasks
+    guild = public_channels(1).guild
+    guild.id = make_guild_ccboard.id
+    channels = {i: public_channels(i) for i in (1, 2)}
+    scan = tasks.BoardScanTask()
+    monkeypatch.setattr(tasks, 'bot', MagicMock(get_channel=channels.get))
+    monkeypatch.setattr(tasks.message_backfill_task, '_collect_channels', AsyncMock(return_value=list(channels.values())))
+    check = AsyncMock()
+    monkeypatch.setattr(tasks, 'reconcile_board_message', check)
+    from datetime import UTC, datetime
+
+    before = discord.utils.time_snowflake(datetime.now(UTC)) - 10000
+    channels[1].history.return_value.__aiter__.return_value = [MagicMock(id=before - i) for i in range(100)]
+    channels[2].history.return_value.__aiter__.return_value = []
+    await scan.scan_page(guild)
+    assert check.await_count == 100
+    await scan.scan_page(guild)
+    channels[2].history.assert_called_once()
+    channels[1].history.return_value.__aiter__.return_value = []
+    await scan.scan_page(guild)
+    assert channels[1].history.call_args.kwargs['before'].id == before - 99
+    assert not scan.pending[guild.id]

@@ -44,7 +44,7 @@ async def test_slow_edit_renews_without_advancing(monkeypatch, lost):
 
     monkeypatch.setattr(maintenance, '_LEASE_SECONDS', 0.03)
     monkeypatch.setattr(maintenance, '_wait_for_capacity', AsyncMock())
-    monkeypatch.setattr(maintenance.migration, '_check_board_settings', Mock())
+    monkeypatch.setattr(maintenance.guards, 'check_board_settings', Mock())
     monkeypatch.setattr(maintenance, '_edit_one', edit)
     monkeypatch.setattr(maintenance, '_save', save)
     result = maintenance._linked_edit(guild, progress, 2, 3)
@@ -54,3 +54,11 @@ async def test_slow_edit_renews_without_advancing(monkeypatch, lost):
     else:
         assert await result == 'edited'
     assert stopped.is_set()
+
+
+def test_retired_checkpoint_can_be_read_but_cannot_resume():
+    previous = maintenance.Progress(operation='convert', state='interrupted', fingerprint='old', total=1, stats={})
+    assert previous.report()['operation'] == 'convert'
+    with pytest.raises(maintenance.MaintenanceBlockedError, match='fresh maintenance'):
+        maintenance._check_previous(previous, 'recover', resume=True)
+    maintenance._check_previous(previous, 'recover', resume=False)

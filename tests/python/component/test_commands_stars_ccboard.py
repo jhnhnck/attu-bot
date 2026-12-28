@@ -5,7 +5,7 @@ end-to-end tests using real EntryRepository + ReactionRepository. discord gatewa
 objects (bot, interaction) are faked; DB queries run against a live FerretDB.
 """
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import pytest_asyncio
@@ -209,21 +209,6 @@ class TestCCBoardStarsRandom:
         assert 'no messages found' in ctx._responses[0]['args'][0]
         assert ctx._responses[0]['kwargs'].get('ephemeral') is True
 
-    async def test_legacy_path_taken_when_ccboard_disabled(self, cc_repos, mock_ctx_factory):
-        """when ccboard.enabled=False the legacy sb_repo path is used."""
-        cc_repos['cfg'].ccboard.enabled = False
-
-        ctx = mock_ctx_factory(guild_id=test_guild)
-        mock_sb_repo = AsyncMock()
-        mock_sb_repo.get_random = AsyncMock(return_value=None)
-
-        with patch('nova_core.commands.stars._get_sb_repo', return_value=mock_sb_repo):
-            from nova_core.commands.stars import stars_random
-
-            await stars_random(ctx)
-
-        mock_sb_repo.get_random.assert_called_once()
-
 
 class TestCCBoardLeaderboards:
     async def test_most_stars_ranks_by_net_points(self, cc_repos, mock_ctx_factory):
@@ -353,23 +338,6 @@ class TestCCBoardStarsFind:
             assert entry.net_points == 10
             assert ctx._responses[-1]['args'][0] == f'<https://discord.com/channels/{test_guild}/{ccboard_channel}/{board_post_a}>\n10 points · post refresh queued'
 
-    async def test_recheck_disabled_uses_legacy_path(self, cc_repos, mock_ctx_factory):
-        """when ccboard disabled, legacy _get_sb_repo path taken instead of auditor."""
-        from unittest.mock import patch
-
-        cc_repos['cfg'].ccboard.enabled = False
-        ctx = mock_ctx_factory(guild_id=test_guild)
-
-        link = f'https://discord.com/channels/{test_guild}/{msg_channel}/{msg_id_a}'
-
-        with patch('nova_core.commands.stars._get_sb_repo', side_effect=RuntimeError('not init')) as mock_sb:
-            from nova_core.commands.stars import stars_find
-
-            await stars_find(ctx, link)
-
-        mock_sb.assert_called_once()
-        assert "isn't ready yet" in ctx._responses[0]['args'][0]
-
 
 @pytest.mark.parametrize('command', ['stars_most_stars', 'stars_most_starred', 'stars_most_given'])
 async def test_ccboard_display_names_on_leaderboards(cc_repos, mock_ctx_factory, command):
@@ -483,11 +451,8 @@ async def test_display_inventory_round_trip(cc_repos, mock_ctx_factory):
     assert {v.user_id: v for v in await reactions.list_for_message(msg_id_a)} == {v.user_id: v for v in votes}
 
 
-async def test_legacy_display_recovery_cap_and_conversion(cc_repos, component_db):
-    """skip conversion's external intake checks to isolate its real repository round trip."""
-    from nova_core.ccboard import migration
+async def test_legacy_display_recovery_cap(cc_repos, component_db):
     from nova_core.ccboard.sources import source_channels
-    from nova_core.starboard.documents import StarredMessageDocument
 
     entries = cc_repos['entry']
     old = _entry(msg_id_a).model_dump(exclude={'display_locations'})
@@ -499,9 +464,6 @@ async def test_legacy_display_recovery_cap_and_conversion(cc_repos, component_db
     assert source_channels(mixed, ccboard_channel, [vote]) == {msg_id_a: msg_channel, board_post_a: ccboard_channel, 101: 201, 102: None, 103: 203}
     for display in range(104, 124):
         await entries.append_display_message_id(msg_id_a, display, channel_id=display + 100)
-    starred = StarredMessageDocument(message_id=msg_id_a, channel_id=msg_channel, guild_id=test_guild, author_id=author_a)
-    with patch.object(migration, 'check_sources', new_callable=AsyncMock), patch.object(migration, '_get_starboard_repo'):
-        await migration._build_and_upsert_entry(starred, mixed.snapshot, None, effective_author_id=None, now=1704067200)
     updated = await entries.get(msg_id_a)
     assert updated.display_message_ids == list(range(104, 124))
     assert [(item.message_id, item.channel_id) for item in updated.display_locations] == [(i, i + 100) for i in range(104, 124)]
@@ -575,7 +537,8 @@ async def test_inventory_resolves_all_links_and_projects_real_votes(cc_repos, tr
             vote = target.votes[rows[0].user_id]
             assert vote.source_message_id == source
             assert vote.source_channel_id == target.channels[source]
-            assert vote_line(vote) == f'⭐ +1 · <https://discord.com/channels/{test_guild}/{vote.source_channel_id}/{source}> · <@{vote.user_id}> · tracked at <t:1704067200:f>'
+            label = {msg_id_a: 'original', board_post_a: 'board post', msg_id_b: 'display'}[source]
+            assert vote_line(vote, board_post_a) == f'⭐ +1 · [{label}](<https://discord.com/channels/{test_guild}/{vote.source_channel_id}/{source}>) · <@{vote.user_id}> · tracked at <t:1704067200:f>'
     assert await cc_repos['entry'].get(msg_id_a) == original
     assert await cc_repos['reaction'].list_for_message(msg_id_a) == before
 
@@ -889,7 +852,7 @@ async def test_find_applies_both_thresholds(cc_repos, tracked_sources, weight, t
 
 
 @pytest.mark.parametrize('hidden', [True, False])
-async def test_blame_after_find_is_private_and_read_only(cc_repos, tracked_sources, mock_ctx_factory, hidden):
+async def test_blame_after_find_is_public_and_read_only(cc_repos, tracked_sources, mock_ctx_factory, hidden):
     import discord
 
     from nova_core.commands.stars import stars_blame, stars_find
@@ -911,12 +874,16 @@ async def test_blame_after_find_is_private_and_read_only(cc_repos, tracked_sourc
     ctx.defer.assert_awaited_once_with(ephemeral=True)
     sent = ctx.interaction.edit_original_response.await_args.kwargs
     assert sent['allowed_mentions'].to_dict()['parse'] == []
-    heading, *rows = sent['content'].splitlines()
-    assert ('totals hidden' if hidden else '10 points') in heading
-    assert len(rows) == (8 if hidden else 10)
+    assert ctx.respond.await_args.kwargs['ephemeral'] is False
+    assert ctx.respond.await_args.kwargs['allowed_mentions'].to_dict()['parse'] == []
+    ctx.interaction.delete_original_response.assert_awaited_once()
+    heading, *rows = ctx.respond.await_args.args[0].splitlines()
+    assert '10 points' in heading
+    assert len(rows) == 10
     for i, row in enumerate(rows):
         msg = physical[msg_id_a if i < 5 else board_post_a if i < 8 else msg_id_b]
-        assert row == f'⭐ +1 · <https://discord.com/channels/{test_guild}/{msg.channel.id}/{msg.id}> · <@{reactor_a + i}> · tracked at <t:1704067200:f>'
+        label = {msg_id_a: 'original', board_post_a: 'board post', msg_id_b: 'display'}[msg.id]
+        assert row == f'⭐ +1 · [{label}](<https://discord.com/channels/{test_guild}/{msg.channel.id}/{msg.id}>) · <@{reactor_a + i}> · tracked at <t:1704067200:f>'
     for msg in physical.values():
         msg.reactions[0].users.assert_not_called()
     assert before.is_dirty
@@ -969,3 +936,70 @@ async def test_find_recovers_six_live_stars_after_purge(cc_repos, tracked_source
     rows = await cc_repos['reaction'].list_for_message(msg_id_a, include_removed=False)
     assert len(rows) == 6
     assert all(row.source_message_id == msg_id_a for row in rows)
+
+
+class TestFindInput:
+    async def test_find_rejects_invalid_link(self, mock_ctx_factory):
+        """find responds ephemeral when given a non-discord message link"""
+        ctx = mock_ctx_factory(guild_id=test_guild)
+
+        from nova_core.commands.stars import stars_find
+
+        await stars_find(ctx, message_link='not-a-link')
+
+        assert ctx._responses[0]['kwargs'].get('ephemeral') is True
+        assert 'does not look like a discord message link' in ctx._responses[0]['args'][0]
+
+    async def test_find_rejects_wrong_guild_link(self, mock_ctx_factory):
+        """find responds ephemeral when the message link is from a different guild"""
+        ctx = mock_ctx_factory(guild_id=test_guild)
+        other_guild = 9999999999
+        message_link = f'https://discord.com/channels/{other_guild}/{msg_channel}/8002'
+
+        from nova_core.commands.stars import stars_find
+
+        await stars_find(ctx, message_link=message_link)
+
+        assert ctx._responses[0]['kwargs'].get('ephemeral') is True
+        assert 'different server' in ctx._responses[0]['args'][0]
+
+
+@pytest.mark.parametrize('periodic', [False, True])
+async def test_backfill_discovers_six_stars_then_reconciles_removal(cc_repos, tracked_sources, monkeypatch, periodic):
+    """history transport is stubbed, leaving CCBoard intake, discovery, locking and writes real."""
+    from nova_core.client.messages import _get_repo
+    from nova_core.tasks import message_backfill as tasks
+
+    caller, _, physical = tracked_sources
+    original = physical[msg_id_a]
+    channel = original.channel
+    original.guild.me = caller
+    await cc_repos['entry'].delete(msg_id_a)
+    await cc_repos['reaction'].soft_delete_all_for_message(msg_id_a, now=1704067210)
+    reaction = original.reactions[0]
+    reaction.count_details.normal = 6
+    reaction.users.return_value.__aiter__.return_value = [MagicMock(id=reactor_a + i, bot=False) for i in range(6)]
+    doc = _snapshot(msg_id_a)
+    if periodic:
+        await _get_repo().upsert(doc)
+        monkeypatch.setattr(tasks, 'bot', MagicMock(get_channel=lambda _: channel, get_guild=lambda _: original.guild))
+        monkeypatch.setattr(tasks.message_backfill_task, '_collect_channels', AsyncMock(return_value=[channel]))
+        channel.history.return_value.__aiter__.return_value = [original]
+        task = tasks.BoardScanTask()
+        run = task.run
+    else:
+        monkeypatch.setattr(tasks, 'build_message_doc', AsyncMock(return_value=doc))
+
+        async def run():
+            assert await tasks.message_backfill_task._reconcile_message(test_guild, original)
+
+    await run()
+    entry = await cc_repos['entry'].get(msg_id_a)
+    assert entry.net_points == 6
+    assert entry.is_dirty
+    await run()
+    assert await cc_repos['entry'].get(msg_id_a) == entry
+    original.reactions = []
+    await run()
+    assert (await cc_repos['entry'].get(msg_id_a)).net_points == 0
+    assert not await cc_repos['reaction'].list_for_message(msg_id_a, include_removed=False)

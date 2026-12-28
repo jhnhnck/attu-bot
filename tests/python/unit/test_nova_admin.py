@@ -365,7 +365,7 @@ def test_require_guild_true_when_set():
     assert result is True
 
 
-@pytest.mark.parametrize('operation', ['convert', 'recover'])
+@pytest.mark.parametrize('operation', ['recover'])
 @pytest.mark.parametrize(('args', 'dry_run'), [('', True), (' --confirm', False)])
 def test_ccboard_explicit_confirmation(operation, args, dry_run):
     from nova_admin import AdminCmd
@@ -383,7 +383,7 @@ def test_ccboard_explicit_confirmation(operation, args, dry_run):
     assert client.request.call_args.kwargs['json'] == {'dry_run': dry_run, 'resume': False}
 
 
-@pytest.mark.parametrize(('command', 'operation'), [('convert --confirm --resume', 'convert'), ('regen --linked-only --resume', 'regen-linked'), ('status', 'status')])
+@pytest.mark.parametrize(('command', 'operation'), [('regen --linked-only --resume', 'regen-linked'), ('status', 'status')])
 def test_board_progress(command, operation, capsys):
     from nova_admin import AdminCmd
 

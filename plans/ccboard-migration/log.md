@@ -197,3 +197,18 @@ a local database reproduction placed 50 inaccessible linked entries ahead of one
 the operator confirmed the new build and reported two snapshots. dirty entries fell from 4,650 to 4,632 and linked edits fell from 3,453 to 3,435. unposted entries stayed at 1,197. original `1585867739191582900` remained dirty and unlinked with 12 positive points, net 12 and no previous sync. this confirms progress on edits while the original waited. it does not establish how many unposted entries qualify.
 
 the new queue order and `ccboard backlog` still need production verification. after deployment, check for the missing post and compare the eligible counts over successive polls. do not start another regeneration for this check.
+
+### 2026-12-28 - phase 3 opened
+
+Operator waived remaining observation and live verification. Starting on trunk at 840bbd9. Retire legacy handlers, conversion, configuration and routes. Preserve stored data, post links and redirects. Cover automatic discovery and reconciliation in backfill. Baseline 1,830 offline tests, 110 lint findings and two Wiki example formatting differences.
+
+### 2026-12-28 - phase 3 review and retrospective
+
+- Behavior yes. Removed the legacy feature package, one-time converter, toggles, admin operations and command fallbacks. Kept historical data, links, exclusion IDs and display redirects. Existing checkpoints remain readable. Start fresh jobs for pre-retirement checkpoints because the old settings fingerprint is unavailable.
+- Discovery yes. Message backfill ran only at startup. Added CCBoard checks there and in manual backfill, plus a recurring task processing up to one page per guild per minute over 30 days. Fresh manual recovery includes channels without prior board entries. New runs may take longer. A restart resets the automatic cursor.
+- Reports yes. The requester changed the visibility requirement. Public blame reports include active voters and labeled stored links even for inaccessible sources. Discord controls access to linked content. Incomplete IDs show an unknown location. Supplied and original message checks, disabled mentions and invoker-only paging remain.
+- Tests yes. 1,409 unit, 174 component and 21 integration tests passed. Removed obsolete legacy and conversion tests. Replaced conversion setup with direct CCBoard fixtures and isolated mutable guild entries. Covered six-star discovery, last vote removal, repeated scans, cursor rotation, guild access, fresh recovery and durable resume.
+- Mock compensation yes. Offline tests exercise pycord command loading, followup routing, view controls and history pagination. Component tests use the development database. Discord transport remains mocked.
+- Admin and configuration yes. Removed routes, feature controls and Playground opt-out. No added mutations, config fields, migrations, predicates or command extensions. Rollback and new-field plumbing not applicable.
+- Documentation and reference review yes. README, Wiki 130afd2, maintenance guidance and backlog updated. Diff checks yes. New lint findings no. Ruff reports 105 existing diagnostics, down from 110, and two unchanged Wiki formatting examples. Changed Python files pass formatting.
+- Operator observation and remaining live checks waived by request. No Discord interaction, data deletion, deployment or push. No remaining feature blockers.

@@ -118,71 +118,12 @@ def test_invalidate_cache_valid_signature(client, bridge_config):
     assert r.json() == {'success': True}
 
 
-@pytest.mark.parametrize('operation', ['convert', 'regen', 'regen-linked', 'status', 'recover', 'recount'])
+@pytest.mark.parametrize('operation', ['regen', 'regen-linked', 'status', 'recover', 'recount'])
 def test_ccboard_routes_require_signature(client, operation):
     assert client.post(f'/bridge/ops/ccboard/{operation}', json={'guild_id': '111'}).status_code == 401
 
 
-def test_signed_conversion_preview_and_paused_guard(client, bridge_config, make_guild, monkeypatch):
-    from nova_core.ccboard import migration
-    from nova_core.client.core import config
-
-    monkeypatch.setattr(config, 'guild_entries', [])
-    cfg = make_guild(guild_id=111)
-    cfg.ccboard.emojis = {'⭐': 1}
-    path = '/bridge/ops/ccboard/convert'
-
-    def send(body):
-        signature = _sign(bridge_config.secret, 'POST', path, body, int(time.time()))
-        return client.post(path, content=body, headers={'x-bridge-signature': signature, 'content-type': 'application/json'})
-
-    with patch.object(migration, 'job_convert_starboard_to_ccboard', return_value={'entries_processed': 2}) as job:
-        assert send(b'{"guild_id":"111"}').json() == {'dry_run': True, 'stats': {'entries_processed': 2}}
-        job.assert_awaited_once_with(111, dry_run=True, paused_config=None)
-        assert 'disable both' in send(b'{"guild_id":"111","dry_run":false}').json()['blocked']
-        assert send(b'{"guild_id":"111","dry_run":"false"}').status_code == 422
-        assert send(b'{"guild_id":"112"}').status_code == 404
-        job.assert_awaited_once()
-
-
-async def test_conversion_rejects_overlapping_previews(make_guild):
-    from nova_core.ccboard import migration
-
-    cfg = make_guild()
-    cfg.ccboard.emojis = {'⭐': 1}
-
-    async def nested_preview(*args, **kwargs):
-        with pytest.raises(migration.ConversionBlockedError, match='already running'):
-            await migration.convert_guild(cfg.id)
-        raise TimeoutError
-
-    with patch.object(migration, 'job_convert_starboard_to_ccboard', side_effect=nested_preview), pytest.raises(TimeoutError):
-        await migration.convert_guild(cfg.id)
-    assert cfg.id not in migration._converting
-
-
-async def test_conversion_requires_paused_boards_and_matching_settings(make_guild):
-    from nova_core.ccboard.migration import ConversionBlockedError, convert_guild
-
-    cfg = make_guild()
-    with pytest.raises(ConversionBlockedError, match='weights'):
-        await convert_guild(cfg.id)
-    cfg.ccboard.emojis = {'⭐': 1}
-    cfg.starboard.enabled = False
-    cfg.ccboard.enabled = True
-    with pytest.raises(ConversionBlockedError, match='disable both'):
-        await convert_guild(cfg.id, dry_run=False)
-    cfg.ccboard.enabled = False
-    cfg.starboard.channel_id = 456
-    with pytest.raises(ConversionBlockedError, match='existing starboard channel'):
-        await convert_guild(cfg.id, dry_run=False)
-    cfg.ccboard.channel_id = 456
-    cfg.starboard.emojis = {'🔥': '#ffeedd'}
-    with pytest.raises(ConversionBlockedError, match='legacy emoji'):
-        await convert_guild(cfg.id, dry_run=False)
-
-
-@pytest.mark.parametrize('operation', ['convert', 'regen-linked', 'recover', 'status'])
+@pytest.mark.parametrize('operation', ['regen-linked', 'recover', 'status'])
 def test_signed_maintenance(client, bridge_config, operation):
     from nova_core.ccboard import maintenance
 
@@ -198,7 +139,7 @@ def test_signed_maintenance(client, bridge_config, operation):
         elif operation == 'recover':
             start.assert_awaited_once_with(111, 'recover', resume=True, dry_run=False)
         else:
-            start.assert_awaited_once_with(111, 'convert' if operation == 'convert' else 'linked', resume=True)
+            start.assert_awaited_once_with(111, 'linked', resume=True)
 
 
 def test_signed_recovery_defaults_to_preview(client, bridge_config):
@@ -285,7 +226,7 @@ async def test_admin_client_signed_json_reaches_bot(bridge_config):
     from attu_server.config import BridgeConfig
 
     from nova_core.bridge.router import build_app
-    from nova_core.ccboard import maintenance, migration
+    from nova_core.ccboard import maintenance
     from nova_core.client.core import config
 
     settings = BridgeConfig(secret=bridge_config.secret)
@@ -296,10 +237,6 @@ async def test_admin_client_signed_json_reaches_bot(bridge_config):
         with patch.object(maintenance, 'status', return_value={'state': 'idle'}) as status:
             assert await bridge.post_op('/bridge/ops/ccboard/status', payload, timeout=3600.0) == {'state': 'idle'}
             status.assert_awaited_once_with(111)
-        with patch.object(migration, 'convert_guild', return_value={'entries_processed': 1}) as preview:
-            result = await bridge.post_op('/bridge/ops/ccboard/convert', {**payload, 'dry_run': True})
-            assert result['dry_run'] is True
-            preview.assert_awaited_once_with(111)
         with patch('nova_core.bridge.router.di.invalidate_guild_cache') as invalidate, patch.object(config, 'load_guild', return_value=True) as reload_guild:
             await bridge.invalidate_guild_cache(111)
             await bridge.trigger_reload('guild', 111)

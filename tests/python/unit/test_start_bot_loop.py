@@ -425,7 +425,7 @@ async def test_commands_registered_once_after_feature_loading(monkeypatch):
     loader = FeatureContext(bot, MagicMock(), MagicMock(), MagicMock())
     loader.load_base(BASE_PACKAGE)
     with patch.object(loader, '_wire_documents'), patch.object(wiki, 'get_wiki'):
-        loader.load_all(['nova_core.ccboard', 'nova_core.eggs', 'nova_core.modlog', 'nova_core.starboard', 'nova_core.trees', 'nova_core.wiki', 'nova_core.reminders'])
+        loader.load_all(['nova_core.ccboard', 'nova_core.eggs', 'nova_core.modlog', 'nova_core.trees', 'nova_core.wiki', 'nova_core.reminders'])
 
     # inspect the actual bulk requests without contacting Discord
     with patch.object(bot, 'http', AsyncMock()) as http:

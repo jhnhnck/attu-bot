@@ -12,7 +12,6 @@ from nova_core.client.core import config
 from nova_core.client.personality import render
 from nova_core.config import BotConfig, GuildCCBoard
 from nova_core.eggs import hatching
-from nova_core.starboard import _starboard_enabled
 
 
 pytestmark = pytest.mark.unit
@@ -37,8 +36,6 @@ async def test_no_secondary_game_even_with_stale_settings(guild_pair):
     primary, second = guild_pair
     assert config.eggs_enabled(primary.id)
     second.eggs = True
-    second.starboard.enabled = True
-    assert not _starboard_enabled(second.id)
     assert await hatching.collect_egg(second.id, 42, 'Pat') == ('disabled', None)
     assert await hatching.hatch_egg(second.id, 42) == ('disabled', None)
     assert await hatching.get_or_create_user_thread(second.id, 42, 'Pat') is None

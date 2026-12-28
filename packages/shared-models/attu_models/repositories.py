@@ -54,7 +54,6 @@ class ConfigRepository:
             'epoch': config.epoch.model_dump(),
             'roles': config.roles.model_dump(),
             'users': config.users.model_dump(),
-            'starboard': config.starboard.model_dump(),
             'ccboard': config.ccboard.model_dump(),
             'gregorian': config.gregorian.model_dump() if config.gregorian else None,
             'wiki': config.wiki.model_dump() if config.wiki else None,

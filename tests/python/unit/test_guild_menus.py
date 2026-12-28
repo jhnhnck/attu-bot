@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from attu_wiki.client import WikiClient
-from nova_core import ccboard, client, starboard
+from nova_core import ccboard, client
 from nova_core.client.core import config
 from nova_core.client.menus import CommandMenus
 from nova_core.loader import FeatureContext
@@ -33,8 +33,8 @@ async def setup_menus(guild_pair, monkeypatch):
         client._register_core_commands()
         for extension in client.extensions_list:
             importlib.import_module(extension).setup(bot)
-    with patch.object(starboard, 'init_repos'), patch.object(ccboard, 'init_repos'):
-        FeatureContext(bot, MagicMock(), MagicMock(), MagicMock()).load_all(['nova_core.starboard', 'nova_core.ccboard'])
+    with patch.object(ccboard, 'init_repos'):
+        FeatureContext(bot, MagicMock(), MagicMock(), MagicMock()).load_all(['nova_core.ccboard'])
     calls = []
 
     async def register(app, guild, commands):

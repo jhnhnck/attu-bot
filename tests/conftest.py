@@ -127,6 +127,7 @@ def restore_config_state():
     saved_guilds = dict(config.guilds)
     saved_authorized_guilds = set(config.authorized_guilds)
     saved_valid_guilds = list(config.valid_guilds)
+    saved_entries = list(config.guild_entries)
     saved_owner_ids = set(config.owner_ids)
     # event states must be saved separately - the events dict is mutated in-place
     saved_events = {k: v.is_set() for k, v in config._events.items()}
@@ -161,17 +162,16 @@ def restore_config_state():
     config.authorized_guilds.clear()
     config.authorized_guilds.update(saved_authorized_guilds)
     config.valid_guilds[:] = saved_valid_guilds
+    config.guild_entries[:] = saved_entries
     config.owner_ids.clear()
     config.owner_ids.update(saved_owner_ids)
 
     # clear repo/db handles that may be bound to a different event loop
     config.config_repo = None
     from nova_core.client.core import db
-    from nova_core.starboard import handlers as _starboard_module
 
     db.client = None
     db.db = None
-    _starboard_module._starboard_repo = None
 
     for k, was_set in saved_events.items():
         ev = config._events.get(k)

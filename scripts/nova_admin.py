@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 
 
-_CONFIG_SECTIONS = ('channels', 'epoch', 'roles', 'users', 'starboard', 'ccboard', 'intake', 'retention')
+_CONFIG_SECTIONS = ('channels', 'epoch', 'roles', 'users', 'ccboard', 'intake', 'retention')
 
 
 def _parse_message_id(arg: str) -> int | None:
@@ -227,7 +227,7 @@ class AdminCmd(cmd.Cmd):
             raise RuntimeError
         intake = {'enabled': False, 'excluded': targets['excluded']}
         setting('intake', intake)
-        for key in ('starboard.enabled', 'eggs', 'rotate_icon', 'rotate_logo_emoji', 'year_lookup'):
+        for key in ('eggs', 'rotate_icon', 'rotate_logo_emoji', 'year_lookup'):
             setting(key, False)
         setting('ccboard', board)
         setting('profile', 'playground')
@@ -612,20 +612,19 @@ class AdminCmd(cmd.Cmd):
 
     def _board_maintenance(self, sub: str, flags: list[str]) -> None:
         allowed = {
-            'convert': [[], ['--confirm'], ['--confirm', '--resume']],
             'recover': [[], ['--confirm'], ['--resume'], ['--confirm', '--resume']],
             'regen': [[], ['--linked-only'], ['--linked-only', '--resume']],
             'status': [[]],
         }
         if flags not in allowed[sub]:
-            print('usage: ccboard convert [--confirm [--resume]] | regen --linked-only [--resume] | regen | status | recover [--confirm] [--resume]')
+            print('usage: ccboard regen --linked-only [--resume] | regen | status | recover [--confirm] [--resume]')
             return
         if not self.session.require_guild():
             return
         slug = self.session.guild_slug()
         operation = 'regen-linked' if '--linked-only' in flags else sub
         body = {'resume': '--resume' in flags}
-        if sub in ('convert', 'recover'):
+        if sub == 'recover':
             body['dry_run'] = '--confirm' not in flags
         result = self.session._request(self.client, 'POST', f'/api/admin/ops/{slug}/ccboard/{operation}', json=body)
         if result is None:
@@ -720,14 +719,14 @@ class AdminCmd(cmd.Cmd):
         print(f'edits {data["edits"]:,} - {data["edits"] - data["blocked_edits"]:,} eligible, {data["blocked_edits"]:,} blocked')
 
     def do_ccboard(self, arg: str) -> None:
-        """ccboard convert [--confirm [--resume]] | regen --linked-only [--resume] | regen | status | backlog [--json] | duplicates [--json] [--confirm] | purge <id> | recover [--confirm] [--resume] | cleanup [--confirm] | recount [<id>] [--confirm] | reactions <id>."""
+        """ccboard regen --linked-only [--resume] | regen | status | backlog [--json] | duplicates [--json] [--confirm] | purge <id> | recover [--confirm] [--resume] | cleanup [--confirm] | recount [<id>] [--confirm] | reactions <id>."""
         parts = arg.split()
         if not parts:
-            print('usage: ccboard convert [--confirm [--resume]] | regen --linked-only [--resume] | regen | status | backlog [--json] | duplicates [--json] [--confirm] | purge <id> | recover [--confirm] [--resume] | cleanup [--confirm] | recount [<id>] [--confirm] | reactions <id>')
+            print('usage: ccboard regen --linked-only [--resume] | regen | status | backlog [--json] | duplicates [--json] [--confirm] | purge <id> | recover [--confirm] [--resume] | cleanup [--confirm] | recount [<id>] [--confirm] | reactions <id>')
             return
         sub = parts[0]
 
-        if sub in ('convert', 'regen', 'recover', 'status'):
+        if sub in ('regen', 'recover', 'status'):
             self._board_maintenance(sub, parts[1:])
 
         elif sub == 'backlog':
@@ -814,7 +813,7 @@ class AdminCmd(cmd.Cmd):
                         print(f'  {r["emoji_str"]} by {r["user_id"]} {r["point_value"]:+d}{super_tag}{removed}')
 
         else:
-            print('usage: ccboard convert [--confirm [--resume]] | regen --linked-only [--resume] | regen | status | backlog [--json] | duplicates [--json] [--confirm] | purge <id> | recover [--confirm] [--resume] | cleanup [--confirm] | recount [<id>] [--confirm] | reactions <id>')
+            print('usage: ccboard regen --linked-only [--resume] | regen | status | backlog [--json] | duplicates [--json] [--confirm] | purge <id> | recover [--confirm] [--resume] | cleanup [--confirm] | recount [<id>] [--confirm] | reactions <id>')
 
     # --- trigger ---
 

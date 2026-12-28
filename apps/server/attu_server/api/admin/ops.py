@@ -164,17 +164,6 @@ async def ops_ccboard_purge(
     return await bridge.post_op('/bridge/ops/ccboard/purge', {'guild_id': guild_id, 'message_id': body.message_id})
 
 
-@router.post('/ops/{slug}/ccboard/convert')
-async def ops_ccboard_convert(
-    slug: str,
-    body: PreviewMaintenanceBody,
-    config: Annotated[ServerConfig, Depends(get_config)],
-    bridge: Annotated[BridgeClient, Depends(get_bridge)],
-) -> Any:
-    guild_id = await _resolve_guild(slug, config, bridge)
-    return await _maintenance(bridge, guild_id, 'convert', body)
-
-
 async def _maintenance(bridge: BridgeClient, guild_id: int, operation: str, body: MaintenanceBody) -> Any:
     payload = {'guild_id': str(guild_id), **body.model_dump()}
     result = await bridge.post_op(f'/bridge/ops/ccboard/{operation}', payload, timeout=3600.0)

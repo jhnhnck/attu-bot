@@ -170,21 +170,21 @@ def test_info_epoch_forwards_to_bridge(client, mock_bridge):
 
 
 @pytest.mark.parametrize(('body', 'dry_run'), [({}, True), ({'dry_run': False}, False)])
-def test_convert_forwards_string_guild_id(client, mock_bridge, body, dry_run):
-    response = client.post('/api/admin/ops/test-guild/ccboard/convert', json=body, headers=auth)
+def test_recover_forwards_string_guild_id(client, mock_bridge, body, dry_run):
+    response = client.post('/api/admin/ops/test-guild/ccboard/recover', json=body, headers=auth)
     assert response.status_code == 200
-    mock_bridge.post_op.assert_awaited_once_with('/bridge/ops/ccboard/convert', {'guild_id': '111', 'resume': False, 'dry_run': dry_run}, timeout=3600.0)
+    mock_bridge.post_op.assert_awaited_once_with('/bridge/ops/ccboard/recover', {'guild_id': '111', 'resume': False, 'dry_run': dry_run}, timeout=3600.0)
 
 
-def test_convert_rejects_invalid_or_blocked_requests(client, mock_bridge):
-    path = '/api/admin/ops/test-guild/ccboard/convert'
+def test_recover_rejects_invalid_or_blocked_requests(client, mock_bridge):
+    path = '/api/admin/ops/test-guild/ccboard/recover'
     assert client.post(path, json={'dry_run': 'false'}, headers=auth).status_code == 422
     assert client.post(path, json={}).status_code in (401, 403)
     mock_bridge.post_op.assert_not_awaited()
-    mock_bridge.post_op.return_value = {'blocked': 'disable both boards before converting'}
+    mock_bridge.post_op.return_value = {'blocked': 'enable ccboard first'}
     response = client.post(path, json={'dry_run': False}, headers=auth)
     assert response.status_code == 409
-    assert 'disable both' in response.json()['detail']
+    assert 'enable ccboard' in response.json()['detail']
 
 
 @pytest.mark.parametrize('operation', ['recover', 'recount'])
@@ -199,11 +199,11 @@ def test_ccboard_recovery_forwards_string_ids(client, mock_bridge, operation):
     mock_bridge.post_op.assert_awaited_once_with(f'/bridge/ops/ccboard/{operation}', {'guild_id': '111', **body}, timeout=120.0 if operation == 'recount' else 3600.0)
 
 
-@pytest.mark.parametrize('operation', ['convert', 'regen-linked', 'recover', 'status'])
+@pytest.mark.parametrize('operation', ['regen-linked', 'recover', 'status'])
 def test_board_maintenance_forwarding(client, mock_bridge, operation):
     path = f'/api/admin/ops/test-guild/ccboard/{operation}'
     body = {'resume': operation != 'status'}
-    if operation in ('convert', 'recover'):
+    if operation == 'recover':
         assert client.post(path, json={'dry_run': 'false'}, headers=auth).status_code == 422
         body['dry_run'] = False
     if operation != 'status':
@@ -276,4 +276,9 @@ def test_ccboard_backlog_is_read_only_and_guild_scoped(client, mock_bridge):
     assert client.get(path.replace('test-guild', 'unknown'), headers=auth).status_code == 404
     assert client.get(path, headers=auth).json() == {'ok': True}
     mock_bridge.get_op.assert_awaited_once_with('/bridge/ops/ccboard/backlog', params={'guild_id': '111'}, timeout=90.0)
+    mock_bridge.post_op.assert_not_awaited()
+
+
+def test_conversion_route_removed(client, mock_bridge):
+    assert client.post('/api/admin/ops/test-guild/ccboard/convert', json={}, headers=auth).status_code == 404
     mock_bridge.post_op.assert_not_awaited()

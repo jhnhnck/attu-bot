@@ -14,7 +14,6 @@ from nova_core.database.models import (
     MessageAuthor,
     MessageContent,
     MessageDocument,
-    StarredMessageDocument,
     SystemConfigDocument,
 )
 from nova_core.database.repositories import (
@@ -23,7 +22,6 @@ from nova_core.database.repositories import (
     YearMarkerRepository,
     YearRepository,
 )
-from nova_core.starboard.repositories import StarboardRepository
 
 
 pytestmark = pytest.mark.component
@@ -98,7 +96,7 @@ async def db():
 
 def _make_guild_config(guild_id: int = 1111111111):
     """return a minimal GuildConfig-like object for repo tests"""
-    from nova_core.config import GuildCCBoard, GuildChannels, GuildConfig, GuildEpoch, GuildRoles, GuildStarboard, GuildUsers
+    from nova_core.config import GuildCCBoard, GuildChannels, GuildConfig, GuildEpoch, GuildRoles, GuildUsers
 
     return GuildConfig(
         id=guild_id,
@@ -106,7 +104,6 @@ def _make_guild_config(guild_id: int = 1111111111):
         epoch=GuildEpoch(time=1704067200, year=3, length=14, paused=False, rollover_minutes=1020),
         roles=GuildRoles(announcements=500),
         users=GuildUsers(markers=[600, 700]),
-        starboard=GuildStarboard(channel_id=800, emojis={'⭐': '#EEDD20'}),
         ccboard=GuildCCBoard(
             enabled=True,
             channel_id=900,
@@ -129,18 +126,6 @@ def _make_message_doc(message_id=1, guild_id=2222222222, channel_id=3333333333, 
         author=MessageAuthor(id=author_id, name='TestUser'),
         content=MessageContent(text='hello world'),
         created_at=created_at or int(time.time()),
-    )
-
-
-def _make_star_doc(message_id=1, guild_id=2222222222, channel_id=3333333333, author_id=4444444444):
-    return StarredMessageDocument(
-        message_id=message_id,
-        channel_id=channel_id,
-        guild_id=guild_id,
-        author_id=author_id,
-        reactions={'⭐': [1, 2, 3]},
-        total_reactions=3,
-        weighted_total=3.0,
     )
 
 
@@ -250,7 +235,7 @@ class TestConfigRepositoryGuild:
         silent-default failure mode where a missing line in load_guild() would cause
         ccboard fields to revert to defaults regardless of the saved document.
         """
-        from nova_core.config import GuildCCBoard, GuildChannels, GuildConfig, GuildEpoch, GuildRoles, GuildStarboard, GuildUsers
+        from nova_core.config import GuildCCBoard, GuildChannels, GuildConfig, GuildEpoch, GuildRoles, GuildUsers
 
         repo = ConfigRepository(db)
         await repo.init_indexes()
@@ -266,7 +251,6 @@ class TestConfigRepositoryGuild:
             epoch=GuildEpoch(**doc.epoch),
             roles=GuildRoles(**doc.roles),
             users=GuildUsers(**doc.users),
-            starboard=GuildStarboard(**doc.starboard),
             ccboard=GuildCCBoard(**doc.ccboard),
         )
         assert reloaded.ccboard.enabled is True
@@ -278,40 +262,6 @@ class TestConfigRepositoryGuild:
         assert reloaded.ccboard.positive_color == '#00ff00'
         assert reloaded.ccboard.negative_color == '#ff0000'
         assert reloaded.ccboard.weights_updated_at == 1735689600
-
-    async def test_starboard_enabled_roundtrip_through_load_guild(self, db):
-        """save a guild with starboard.enabled=False, reconstruct via the same code path
-        load_guild() uses, and assert the value survives. catches the silent-default
-        failure mode where a missing line in load_guild() would revert enabled to True.
-        """
-        from nova_core.config import GuildCCBoard, GuildChannels, GuildConfig, GuildEpoch, GuildRoles, GuildStarboard, GuildUsers
-
-        repo = ConfigRepository(db)
-        await repo.init_indexes()
-        cfg = GuildConfig(
-            id=9876543210,
-            channels=GuildChannels(activity=100, logs=200, lore_channels=[]),
-            epoch=GuildEpoch(time=1704067200, year=3, length=14, paused=False, rollover_minutes=1020),
-            roles=GuildRoles(announcements=500),
-            users=GuildUsers(markers=[]),
-            starboard=GuildStarboard(enabled=False, channel_id=800, emojis={'⭐': '#EEDD20'}),
-            ccboard=GuildCCBoard(),
-        )
-        await repo.save_guild(cfg)
-
-        doc = await repo.get_guild(9876543210)
-        assert doc is not None
-        reloaded = GuildConfig(
-            id=9876543210,
-            channels=GuildChannels(**doc.channels),
-            epoch=GuildEpoch(**doc.epoch),
-            roles=GuildRoles(**doc.roles),
-            users=GuildUsers(**doc.users),
-            starboard=GuildStarboard(**doc.starboard),
-            ccboard=GuildCCBoard(**doc.ccboard),
-        )
-        assert reloaded.starboard.enabled is False
-        assert reloaded.starboard.channel_id == 800
 
 
 class TestConfigRepositoryTheme:
@@ -760,217 +710,11 @@ class TestMessageRepository:
         assert ids == {1, 2, 3}
 
 
-# --- StarboardRepository ---
-
-
-sb_guild = 7777777777
-sb_channel = 8888888888
-
-
-class TestStarboardRepository:
-    async def test_upsert_and_get(self, db):
-        repo = StarboardRepository(db)
-        await repo.init_indexes()
-        doc = _make_star_doc(message_id=1, guild_id=sb_guild, channel_id=sb_channel)
-        await repo.upsert(doc)
-        result = await repo.get(1)
-        assert result is not None
-        assert result.total_reactions == 3
-
-    async def test_get_missing_returns_none(self, db):
-        repo = StarboardRepository(db)
-        await repo.init_indexes()
-        assert await repo.get(999) is None
-
-    async def test_get_by_starboard_message(self, db):
-        repo = StarboardRepository(db)
-        await repo.init_indexes()
-        doc = _make_star_doc(message_id=1, guild_id=sb_guild, channel_id=sb_channel)
-        await repo.upsert(doc)
-        await repo.set_starboard_message(1, starboard_message_id=42)
-        result = await repo.get_by_starboard_message(42)
-        assert result is not None
-        assert result.message_id == 1
-
-    async def test_get_by_starboard_message_missing(self, db):
-        repo = StarboardRepository(db)
-        await repo.init_indexes()
-        assert await repo.get_by_starboard_message(999) is None
-
-    async def test_add_reaction(self, db):
-        repo = StarboardRepository(db)
-        await repo.init_indexes()
-        doc = StarredMessageDocument(message_id=1, channel_id=sb_channel, guild_id=sb_guild, author_id=10)
-        await repo.upsert(doc)
-        result = await repo.add_reaction(1, '⭐', user_id=99)
-        assert 99 in result.reactions.get('⭐', [])
-        assert result.total_reactions == 1
-
-    async def test_add_reaction_not_found_returns_none(self, db):
-        repo = StarboardRepository(db)
-        await repo.init_indexes()
-        assert await repo.add_reaction(999, '⭐', user_id=1) is None
-
-    async def test_add_reaction_deduplicates(self, db):
-        repo = StarboardRepository(db)
-        await repo.init_indexes()
-        doc = StarredMessageDocument(message_id=1, channel_id=sb_channel, guild_id=sb_guild, author_id=10)
-        await repo.upsert(doc)
-        await repo.add_reaction(1, '⭐', user_id=99)
-        await repo.add_reaction(1, '⭐', user_id=99)
-        result = await repo.get(1)
-        assert result.reactions['⭐'].count(99) == 1
-
-    async def test_add_super_reaction(self, db):
-        repo = StarboardRepository(db)
-        await repo.init_indexes()
-        doc = StarredMessageDocument(message_id=1, channel_id=sb_channel, guild_id=sb_guild, author_id=10)
-        await repo.upsert(doc)
-        result = await repo.add_super_reaction(1, '⭐', user_id=99)
-        assert 99 in result.super_reactions.get('⭐', [])
-
-    async def test_add_super_reaction_removes_normal(self, db):
-        """adding a super reaction should evict the same user from normal reactions"""
-        repo = StarboardRepository(db)
-        await repo.init_indexes()
-        doc = StarredMessageDocument(message_id=1, channel_id=sb_channel, guild_id=sb_guild, author_id=10, reactions={'⭐': [99]})
-        await repo.upsert(doc)
-        result = await repo.add_super_reaction(1, '⭐', user_id=99)
-        assert 99 not in result.reactions.get('⭐', [])
-        assert 99 in result.super_reactions.get('⭐', [])
-
-    async def test_remove_reaction(self, db):
-        repo = StarboardRepository(db)
-        await repo.init_indexes()
-        doc = StarredMessageDocument(message_id=1, channel_id=sb_channel, guild_id=sb_guild, author_id=10, reactions={'⭐': [1, 2, 3]}, total_reactions=3)
-        await repo.upsert(doc)
-        result = await repo.remove_reaction(1, '⭐', user_id=2)
-        assert 2 not in result.reactions.get('⭐', [])
-        assert result.total_reactions == 2
-
-    async def test_remove_reaction_not_found_returns_none(self, db):
-        repo = StarboardRepository(db)
-        await repo.init_indexes()
-        assert await repo.remove_reaction(999, '⭐', user_id=1) is None
-
-    async def test_remove_super_reaction(self, db):
-        repo = StarboardRepository(db)
-        await repo.init_indexes()
-        doc = StarredMessageDocument(message_id=1, channel_id=sb_channel, guild_id=sb_guild, author_id=10, super_reactions={'⭐': [99]}, total_reactions=1, weighted_total=1.5)
-        await repo.upsert(doc)
-        result = await repo.remove_super_reaction(1, '⭐', user_id=99)
-        assert 99 not in result.super_reactions.get('⭐', [])
-
-    async def test_set_starboard_message(self, db):
-        repo = StarboardRepository(db)
-        await repo.init_indexes()
-        doc = _make_star_doc(message_id=1, guild_id=sb_guild, channel_id=sb_channel)
-        await repo.upsert(doc)
-        await repo.set_starboard_message(1, 42)
-        result = await repo.get(1)
-        assert result.starboard_message_id == 42
-
-    async def test_set_starboard_message_unlink(self, db):
-        repo = StarboardRepository(db)
-        await repo.init_indexes()
-        doc = _make_star_doc(message_id=1, guild_id=sb_guild, channel_id=sb_channel)
-        await repo.upsert(doc)
-        await repo.set_starboard_message(1, 42)
-        await repo.set_starboard_message(1, None)
-        result = await repo.get(1)
-        assert result.starboard_message_id is None
-
-    async def test_total_for_guild(self, db):
-        repo = StarboardRepository(db)
-        await repo.init_indexes()
-        for i in range(1, 4):
-            await repo.upsert(_make_star_doc(message_id=i, guild_id=sb_guild, channel_id=sb_channel))
-        assert await repo.total_for_guild(sb_guild) == 3
-
-    async def test_sum_reactions_for_guild(self, db):
-        repo = StarboardRepository(db)
-        await repo.init_indexes()
-        doc1 = StarredMessageDocument(message_id=1, channel_id=sb_channel, guild_id=sb_guild, author_id=10, total_reactions=5, weighted_total=5.0)
-        doc2 = StarredMessageDocument(message_id=2, channel_id=sb_channel, guild_id=sb_guild, author_id=10, total_reactions=3, weighted_total=3.0)
-        await repo.upsert(doc1)
-        await repo.upsert(doc2)
-        total = await repo.sum_reactions_for_guild(sb_guild)
-        assert total == 8
-
-    async def test_all_for_guild(self, db):
-        repo = StarboardRepository(db)
-        await repo.init_indexes()
-        for i in range(1, 3):
-            await repo.upsert(_make_star_doc(message_id=i, guild_id=sb_guild, channel_id=sb_channel))
-        docs = await repo.all_for_guild(sb_guild)
-        assert len(docs) == 2
-
-    async def test_leaderboard_most_stars(self, db):
-        repo = StarboardRepository(db)
-        await repo.init_indexes()
-        # author 10 has 3 stars, author 20 has 5
-        doc1 = StarredMessageDocument(message_id=1, channel_id=sb_channel, guild_id=sb_guild, author_id=10, reactions={'⭐': [1, 2, 3]})
-        doc2 = StarredMessageDocument(message_id=2, channel_id=sb_channel, guild_id=sb_guild, author_id=20, reactions={'⭐': [1, 2, 3, 4, 5]})
-        await repo.upsert(doc1)
-        await repo.upsert(doc2)
-        rows = await repo.leaderboard_most_stars(sb_guild)
-        assert rows[0]['_id'] == 20
-        assert rows[0]['total_stars'] == 5
-
-    async def test_leaderboard_most_starred(self, db):
-        repo = StarboardRepository(db)
-        await repo.init_indexes()
-        doc1 = StarredMessageDocument(message_id=1, channel_id=sb_channel, guild_id=sb_guild, author_id=10, starboard_message_id=100)
-        doc2 = StarredMessageDocument(message_id=2, channel_id=sb_channel, guild_id=sb_guild, author_id=10, starboard_message_id=200)
-        doc3 = StarredMessageDocument(message_id=3, channel_id=sb_channel, guild_id=sb_guild, author_id=20, starboard_message_id=None)
-        await repo.upsert(doc1)
-        await repo.upsert(doc2)
-        await repo.upsert(doc3)
-        rows = await repo.leaderboard_most_starred(sb_guild)
-        assert rows[0]['_id'] == 10
-        assert rows[0]['starred_messages'] == 2
-
-    async def test_leaderboard_most_given(self, db):
-        repo = StarboardRepository(db)
-        await repo.init_indexes()
-        doc = StarredMessageDocument(message_id=1, channel_id=sb_channel, guild_id=sb_guild, author_id=10, reactions={'⭐': [1, 2, 3]})
-        await repo.upsert(doc)
-        rows = await repo.leaderboard_most_given(sb_guild)
-        assert len(rows) == 3
-
-    async def test_get_random(self, db):
-        repo = StarboardRepository(db)
-        await repo.init_indexes()
-        doc = StarredMessageDocument(message_id=1, channel_id=sb_channel, guild_id=sb_guild, author_id=10, total_reactions=5)
-        await repo.upsert(doc)
-        result = await repo.get_random(sb_guild, min_total=1)
-        assert result is not None
-        assert result.message_id == 1
-
-    async def test_get_random_no_match(self, db):
-        repo = StarboardRepository(db)
-        await repo.init_indexes()
-        result = await repo.get_random(sb_guild, min_total=99)
-        assert result is None
-
-    async def test_total_synced_after_add_reaction(self, db):
-        """_sync_totals should correct drifted total_reactions on the stored doc"""
-        repo = StarboardRepository(db)
-        await repo.init_indexes()
-        # store a doc with deliberately wrong totals
-        doc = StarredMessageDocument(message_id=1, channel_id=sb_channel, guild_id=sb_guild, author_id=10, reactions={'⭐': []}, total_reactions=99, weighted_total=99.0)
-        await repo.upsert(doc)
-        result = await repo.add_reaction(1, '⭐', user_id=1)
-        # total should now be 1, not 99
-        assert result.total_reactions == 1
-
-
 async def test_board_settings_survive_guild_reload(db, monkeypatch):
     from nova_core.client.core import config
 
     repo = ConfigRepository(db)
     guild = _make_guild_config()
-    guild.ccboard.migration_overrides = {'9007199254740998': {'expected_post_id': None, 'reply_to': None, 'votes': {'9007199254740999': {'emoji': '⭐'}}}}
     guild.ccboard.negative_threshold = -6
     guild.ccboard.display_names = {'9007199254740993': 'Old Name'}
     guild.ccboard.account_links = {'9007199254740993': '9007199254740995'}
@@ -983,7 +727,6 @@ async def test_board_settings_survive_guild_reload(db, monkeypatch):
     monkeypatch.setattr(config, 'valid_guilds', [])
     assert await config.load_guild(guild.id)
     assert config.guilds[guild.id].ccboard.migration_exclusions == guild.ccboard.migration_exclusions
-    assert config.guilds[guild.id].ccboard.migration_overrides == guild.ccboard.migration_overrides
     assert config.guilds[guild.id].ccboard.negative_threshold == -6
     assert config.guilds[guild.id].ccboard.display_names == {'9007199254740993': 'Old Name'}
     await repo.update_guild_field(guild.id, 'ccboard.display_names.9007199254740995', 'New Name')

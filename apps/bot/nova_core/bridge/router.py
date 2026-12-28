@@ -264,9 +264,9 @@ async def ops_ccboard_purge(req: CcboardPurgeRequest) -> dict[str, Any]:
     return {'purged': True, 'message_id': entry.message_id, 'deleted_post': deleted_post}
 
 
-async def _maintenance(req: MaintenanceRequest, operation: Literal['convert', 'linked', 'recover', 'status']) -> dict[str, Any]:
+async def _maintenance(req: MaintenanceRequest, operation: Literal['linked', 'recover', 'status']) -> dict[str, Any]:
     from nova_core.ccboard import maintenance
-    from nova_core.ccboard.migration import ConversionBlockedError, convert_guild
+    from nova_core.ccboard.guards import MaintenanceBlockedError
     from nova_core.config import UnauthorizedGuild
 
     if not req.guild_id.isdecimal() or len(req.guild_id) > 20:
@@ -277,21 +277,12 @@ async def _maintenance(req: MaintenanceRequest, operation: Literal['convert', 'l
             return await maintenance.status(guild_id)
         if operation == 'recover' and isinstance(req, PreviewMaintenanceRequest):
             return await maintenance.start(guild_id, operation, resume=req.resume, dry_run=req.dry_run)
-        if isinstance(req, PreviewMaintenanceRequest) and req.dry_run:
-            if req.resume:
-                return {'blocked': 'resume requires confirmation'}
-            return {'dry_run': True, 'stats': await convert_guild(guild_id)}
         return {'dry_run': False, **await maintenance.start(guild_id, operation, resume=req.resume)}
     except UnauthorizedGuild as err:
         raise HTTPException(status_code=404, detail='guild unavailable') from err
-    except ConversionBlockedError as err:
+    except MaintenanceBlockedError as err:
         logger.warning(f'ccboard maintenance blocked for guild {guild_id}', exc_info=True)
         return {'blocked': err.reason}
-
-
-@signed.post('/ops/ccboard/convert')
-async def ops_ccboard_convert(req: PreviewMaintenanceRequest) -> dict[str, Any]:
-    return await _maintenance(req, 'convert')
 
 
 @signed.post('/ops/ccboard/regen-linked')
@@ -362,14 +353,14 @@ async def ops_ccboard_duplicates(guild_id: Snowflake) -> dict[str, Any]:
 @signed.post('/ops/ccboard/duplicates')
 async def ops_ccboard_remove_duplicates(req: DuplicateRemovalRequest) -> dict[str, Any]:
     from nova_core.ccboard.duplicates import remove_duplicates
-    from nova_core.ccboard.migration import ConversionBlockedError
+    from nova_core.ccboard.guards import MaintenanceBlockedError
 
     _check_board_guild(int(req.guild_id))
     if not req.confirm:
         return {'blocked': 'duplicate removal requires confirmation'}
     try:
         return await remove_duplicates(config.guild(int(req.guild_id)), req.revision)
-    except ConversionBlockedError as err:
+    except MaintenanceBlockedError as err:
         logger.warning(f'ccboard duplicate removal blocked for guild {req.guild_id}', exc_info=True)
         return {'blocked': err.reason}
 

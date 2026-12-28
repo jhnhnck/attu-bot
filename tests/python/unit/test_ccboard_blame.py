@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""tests.unit.test_ccboard_blame | private vote reporting and page controls."""
+"""tests.unit.test_ccboard_blame | public vote reporting and page controls."""
 
 from unittest.mock import AsyncMock, MagicMock
 
@@ -12,8 +12,7 @@ from nova_core.config import GuildCCBoard
 
 
 @pytest.fixture
-def report(monkeypatch):
-    monkeypatch.setattr(inventory, 'visible', lambda caller, channel: True)
+def report():
     caller = MagicMock(id=90, guild=MagicMock(id=1))
     entry = MagicMock(guild_id=1, author_id=99, effective_author_id=None, net_points=0, positive_points=0)
     target = MagicMock(caller_id=90, entry=entry, settings=GuildCCBoard(account_links={'12': '11'}), channels={4: 5}, votes={})
@@ -46,14 +45,14 @@ def test_missing_location_and_empty(report):
     target.entry.net_points = 9
     assert 'no active voter records' in vote_pages(target, caller)[0]
     target.votes[10] = vote(10, 1)
-    target.channels.clear()
+    target.votes[10].source_channel_id = 0
     (page,) = vote_pages(target, caller)
-    assert 'totals hidden' in page
-    assert '<@' not in page
-    assert '9' not in page
+    assert 'location unknown' in page
+    assert '<@10>' in page
+    assert 'https://' not in page
 
 
-async def test_private_navigation(report, monkeypatch):
+async def test_public_navigation(report, monkeypatch):
     """component tests exercise real ownership reads replaced here to isolate pycord callbacks."""
     target, caller = report
     target.votes = {i: vote(i, 1) for i in range(100, 151)}
@@ -63,7 +62,7 @@ async def test_private_navigation(report, monkeypatch):
     validate = AsyncMock()
     monkeypatch.setattr(inventory, 'validate_target', validate)
     origin = AsyncMock()
-    view = BlameView(target, origin)
+    view = BlameView(target)
     assert view.to_components()[0]['components'][0]['disabled']
     interaction = AsyncMock(guild_id=1, user=MagicMock(id=91))
     await view.next_page.callback(interaction)
@@ -78,5 +77,6 @@ async def test_private_navigation(report, monkeypatch):
     validate.side_effect = inventory.SourceError
     await view.previous.callback(interaction)
     assert interaction.edit_original_response.await_args.kwargs['view'] is None
-    await BlameView(target, origin).on_timeout()
-    origin.edit_original_response.assert_awaited_once_with(view=None)
+    view.message = origin
+    await view.on_timeout()
+    origin.edit.assert_awaited_once_with(view=None)

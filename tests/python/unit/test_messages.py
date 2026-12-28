@@ -676,18 +676,17 @@ class TestLogDelete:
 
     async def test_skips_known_starboard_post(self, mock_message_repo, guild):
         from nova_core.client.messages import log_delete
-        from nova_core.database.models import StarredMessageDocument
 
         stored_doc = _make_msg_doc(created_at=1000)
         mock_message_repo.get = AsyncMock(return_value=stored_doc)
         mock_message_repo.mark_deleted = AsyncMock()
 
-        sb_doc = StarredMessageDocument(message_id=test_message, channel_id=test_channel, guild_id=test_guild, author_id=test_user, starboard_message_id=test_message + 1)
+        sb_doc = MagicMock()
         mock_sb_repo = AsyncMock()
         mock_sb_repo.get_by_starboard_message = AsyncMock(return_value=sb_doc)
 
         logs_ch = _make_logs_channel()
-        with patch('nova_core.client.messages._get_logs_channel', return_value=logs_ch), patch('nova_core.starboard.handlers._get_repo', return_value=mock_sb_repo):
+        with patch('nova_core.client.messages._get_logs_channel', return_value=logs_ch), patch('nova_core.ccboard._entry_repo', mock_sb_repo):
             await log_delete(_make_raw_delete_payload())
 
         mock_message_repo.mark_deleted.assert_not_called()
@@ -695,11 +694,11 @@ class TestLogDelete:
 
     async def test_skips_unknown_message_in_starboard_channel(self, mock_message_repo, make_guild):
         from nova_core.client.messages import log_delete
-        from nova_core.config import GuildStarboard
+        from nova_core.config import GuildCCBoard
 
         sb_channel = 8888888888
         gc = make_guild()
-        gc.starboard = GuildStarboard(channel_id=sb_channel, emojis={})
+        gc.ccboard = GuildCCBoard(channel_id=sb_channel, emojis={})
 
         mock_message_repo.get = AsyncMock(return_value=None)
         mock_message_repo.mark_deleted = AsyncMock()

@@ -1,45 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 """attu_models.documents | pydantic models for MongoDB documents."""
 
-from typing import Annotated, Literal, NotRequired, TypedDict
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, TypeAdapter, field_validator, with_config
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, TypeAdapter, field_validator
 
 from attu_models.personalities import Messages, Profile
 from attu_models.wiki import WikiSettings
 
 
 _SnowflakeString = Annotated[str, Field(strict=True, pattern=r'^[1-9][0-9]{0,19}$')]
-
-
-@with_config(ConfigDict(extra='forbid'))
-class VoteOverride(TypedDict):
-    emoji: Annotated[str, Field(strict=True, min_length=1)]
-    is_super: NotRequired[StrictBool]
-
-
-@with_config(ConfigDict(extra='forbid'))
-class BoardOverride(TypedDict):
-    expected_post_id: _SnowflakeString | None
-    original_id: NotRequired[_SnowflakeString]
-    merge_into: NotRequired[_SnowflakeString]
-    reply_to: NotRequired[_SnowflakeString | None]
-    post_id: NotRequired[_SnowflakeString | None]
-    votes: NotRequired[Annotated[dict[_SnowflakeString, VoteOverride | None], Field(min_length=1)]]
-
-
-def _check_overrides(overrides: dict[str, BoardOverride]) -> dict[str, BoardOverride]:
-    for source, correction in overrides.items():
-        if len(correction) == 1 or source in (correction.get('original_id'), correction.get('merge_into')):
-            raise ValueError('expected a correction to the source entry')
-        if 'merge_into' in correction and (len(correction) != 2 or 'merge_into' in overrides.get(correction['merge_into'], {})):
-            raise ValueError('merge directly into a retained entry and apply corrections there')
-    return overrides
-
-
-BoardOverrides = Annotated[dict[_SnowflakeString, BoardOverride], AfterValidator(_check_overrides)]
-_board_overrides = TypeAdapter(BoardOverrides)
 
 
 def _direct_links(links: dict[str, str]) -> dict[str, str]:
@@ -100,7 +71,6 @@ class GuildConfigDocument(BaseModel):
     epoch: dict
     roles: dict
     users: dict
-    starboard: dict = {}
     ccboard: dict = {}
     features: dict = {}
     gregorian: GregorianCalendar | None = None
@@ -117,8 +87,6 @@ class GuildConfigDocument(BaseModel):
     @field_validator('ccboard')
     @classmethod
     def validate_ccboard(cls, value: dict) -> dict:
-        if 'migration_overrides' in value:
-            _board_overrides.validate_python(value['migration_overrides'])
         if 'display_names' in value:
             _board_display_names.validate_python(value['display_names'])
         if 'account_links' in value:

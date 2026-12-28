@@ -178,11 +178,12 @@ async def _on_raw_reaction_clear_emoji(payload) -> None:
 
 
 from nova_core.ccboard.manager import manager_task  # noqa: E402 - after module state; manager imports ccboard at top level
+from nova_core.tasks.message_backfill import board_scan_task  # noqa: E402 - load tasks after board repository state
 
 
 manifest = FeatureManifest(
     name='ccboard',
-    tasks=[manager_task],
+    tasks=[manager_task, board_scan_task],
     event_handlers={
         'on_raw_reaction_add': _on_raw_reaction_add,
         'on_raw_reaction_remove': _on_raw_reaction_remove,

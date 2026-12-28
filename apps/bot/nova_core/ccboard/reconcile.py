@@ -106,10 +106,10 @@ async def _finish(scan: inventory.Inventory, *, dry_run: bool, refresh: bool) ->
     return result
 
 
-async def reconcile_link(caller: discord.Member, link: str, *, dry_run: bool, refresh: bool = False) -> PassResult:
+async def reconcile_link(caller: discord.Member, link: str, *, dry_run: bool, refresh: bool = False, discover: bool = False) -> PassResult:
     """share inventory and writes across explicit finds and routine audits."""
     try:
-        target = await inventory.resolve_target(caller, link, recover=refresh and not dry_run)
+        target = await inventory.resolve_target(caller, link, recover=(refresh or discover) and not dry_run)
         if not target.settings.emojis:
             return PassResult(kind='reconcile_entry', dry_run=dry_run, summary='no configured voting emojis', user_error='ccboard has no voting emojis configured')
         scan = await inventory.inspect_sources(target, caller)

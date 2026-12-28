@@ -60,7 +60,7 @@ a restore loses database changes since the snapshot. recovery is best effort. Di
 
 **dod:** no live legacy dependencies, /stars and CCBoard pass offline and operator checks, docs and backlog reflect retirement. retain fallback code if any guild still depends on it.
 
-**merge gate:** all guilds verified and observation complete
+**gate revision 2026-12-28:** operator waived observation and live verification. retire now, with offline regressions and scheduled CCBoard discovery.
 
 before removing the package, move rendering and jump-link parsing used by `ccboard/builder.py` and `ccboard/watcher.py`. account for the legacy repository and document imports in the watcher, converter, overrides and maintenance. remove the default-on feature flag together with its consumers, including the explicit opt-out in `playground open`. preserve existing board links and vote redirects.
 
@@ -70,10 +70,12 @@ before removing the package, move rendering and jump-link parsing used by `ccboa
 |---|---|
 | 0 - preview and conversion controls | closed in 68f3d78 |
 | 1 - rehearsal | offline rehearsal passed, controlled Discord check unverified |
-| 2 - cutover and observation | in progress, Attu converted and Playground enabled |
-| 3 - retire legacy starboard | blocked on observation and guild verification |
+| 2 - cutover and observation | Attu converted and Playground enabled, remaining observation waived |
+| 3 - retire legacy starboard | in progress |
 
-## observation checklist - 2026-12-24
+## historical observation checklist - 2026-12-24
+
+Remaining unchecked items were waived by the operator on 2026-12-28. They are not recorded as passed.
 
 see the [operator results](log.md#attu-project) for counts and exceptions. production proceeded before all rehearsal evidence was recorded. do not repeat conversion to fill those gaps.
 

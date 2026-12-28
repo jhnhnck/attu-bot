@@ -54,7 +54,6 @@ def sample_doc():
         epoch={'year': 100, 'rollover_minutes': 1020},
         roles={'announcements_role': 111010},
         users={},
-        starboard={'channel': 111001, 'log_channel': 111001, 'threshold': 3},
         ccboard={'channel': 111002, 'threshold': 5},
     )
 
@@ -103,10 +102,10 @@ def test_get_config_roundtrip(client, sample_doc):
     """GET returns the stored value for a real GuildConfigDocument field."""
     mock_repo = _make_repo_mock(sample_doc)
     with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=mock_repo):
-        r = client.get('/api/admin/guilds/test-guild/config/starboard.channel', headers=auth)
+        r = client.get('/api/admin/guilds/test-guild/config/channels.log_channel', headers=auth)
     assert r.status_code == 200
     data = r.json()
-    assert data['key'] == 'starboard.channel'
+    assert data['key'] == 'channels.log_channel'
     assert data['value'] == 111001
 
 
@@ -131,7 +130,7 @@ def test_get_config_404_unknown_guild(client, sample_doc):
     """GET with an unrecognized guild slug returns 404."""
     mock_repo = _make_repo_mock(sample_doc)
     with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=mock_repo):
-        r = client.get('/api/admin/guilds/no-such-guild/config/starboard.channel', headers=auth)
+        r = client.get('/api/admin/guilds/no-such-guild/config/channels.log_channel', headers=auth)
     assert r.status_code == 404
 
 
@@ -148,15 +147,15 @@ def test_patch_config_roundtrip(client, sample_doc, mock_bridge):
     mock_repo = _make_repo_mock(sample_doc, update_field=record_update)
     with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=mock_repo):
         r = client.patch(
-            '/api/admin/guilds/test-guild/config/starboard.threshold',
+            '/api/admin/guilds/test-guild/config/ccboard.threshold',
             json={'value': 7},
             headers=auth,
         )
     assert r.status_code == 200
     data = r.json()
-    assert data['key'] == 'starboard.threshold'
+    assert data['key'] == 'ccboard.threshold'
     assert data['value'] == 7
-    assert update_calls == [(111, 'starboard.threshold', 7)]
+    assert update_calls == [(111, 'ccboard.threshold', 7)]
 
 
 def test_patch_config_slug_to_snowflake(client, sample_doc, mock_bridge):
@@ -169,7 +168,7 @@ def test_patch_config_slug_to_snowflake(client, sample_doc, mock_bridge):
     mock_repo = _make_repo_mock(sample_doc, update_field=record_update)
     with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=mock_repo):
         r = client.patch(
-            '/api/admin/guilds/test-guild/config/starboard.log_channel',
+            '/api/admin/guilds/test-guild/config/channels.log_channel',
             json={'value': 'general'},
             headers=auth,
         )
@@ -177,7 +176,7 @@ def test_patch_config_slug_to_snowflake(client, sample_doc, mock_bridge):
     data = r.json()
     # 'general' slug resolved to snowflake 111001
     assert data['value'] == 111001
-    assert update_calls == [(111, 'starboard.log_channel', 111001)]
+    assert update_calls == [(111, 'channels.log_channel', 111001)]
 
 
 def test_patch_config_slug_to_snowflake_not_slug(client, sample_doc, mock_bridge):
@@ -190,7 +189,7 @@ def test_patch_config_slug_to_snowflake_not_slug(client, sample_doc, mock_bridge
     mock_repo = _make_repo_mock(sample_doc, update_field=record_update)
     with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=mock_repo):
         r = client.patch(
-            '/api/admin/guilds/test-guild/config/starboard.log_channel',
+            '/api/admin/guilds/test-guild/config/channels.log_channel',
             json={'value': '111001'},
             headers=auth,
         )
@@ -219,7 +218,7 @@ def test_patch_config_422_type_mismatch(client, sample_doc, mock_bridge):
     mock_repo = _make_repo_mock(sample_doc)
     with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=mock_repo):
         r = client.patch(
-            '/api/admin/guilds/test-guild/config/starboard.log_channel',
+            '/api/admin/guilds/test-guild/config/channels.log_channel',
             json={'value': 'not-a-number-or-slug'},
             headers=auth,
         )
@@ -231,7 +230,7 @@ def test_patch_config_404_unknown_guild(client, sample_doc):
     mock_repo = _make_repo_mock(sample_doc)
     with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=mock_repo):
         r = client.patch(
-            '/api/admin/guilds/no-such-guild/config/starboard.threshold',
+            '/api/admin/guilds/no-such-guild/config/ccboard.threshold',
             json={'value': 10},
             headers=auth,
         )
@@ -243,7 +242,7 @@ def test_patch_config_calls_bridge_invalidate_and_reload(client, sample_doc, moc
     mock_repo = _make_repo_mock(sample_doc)
     with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=mock_repo):
         r = client.patch(
-            '/api/admin/guilds/test-guild/config/starboard.threshold',
+            '/api/admin/guilds/test-guild/config/ccboard.threshold',
             json={'value': 5},
             headers=auth,
         )
@@ -333,40 +332,12 @@ def test_ccboard_account_links(client, sample_doc, mock_bridge):
     mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)
 
 
-@pytest.mark.parametrize(
-    'change',
-    [
-        {'original_id': '201'},
-        {'expected_post_id': None},
-        {'expected_post_id': None, 'post_id': 200},
-        {'expected_post_id': None, 'reply_to': 'unknown'},
-        {'expected_post_id': None, 'merge_into': '100'},
-        {'expected_post_id': None, 'merge_into': '201', 'post_id': None},
-        {'expected_post_id': None, 'votes': {'12': {'emoji': '⭐', 'is_super': 'false'}}},
-        {'expected_post_id': None, 'votes': {'12': {'emoji': '⭐', 'points': 10}}},
-        {'expected_post_id': None, 'wrong_field': True},
-    ],
-)
-def test_invalid_migration_overrides(client, sample_doc, mock_bridge, change):
+def test_retired_override_rejected(client, sample_doc):
     repo = _make_repo_mock(sample_doc)
     with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo):
-        response = client.patch('/api/admin/guilds/test-guild/config/ccboard.migration_overrides', json={'value': {'100': change}}, headers=auth)
+        response = client.patch('/api/admin/guilds/test-guild/config/ccboard.migration_overrides', json={'value': {}}, headers=auth)
     assert response.status_code == 422
-    assert 'migration_overrides' in response.text
     repo.update_guild_field.assert_not_awaited()
-    mock_bridge.trigger_reload.assert_not_awaited()
-
-
-def test_save_migration_overrides(client, sample_doc, mock_bridge):
-    repo = _make_repo_mock(sample_doc)
-    changes = {'9007199254740993': {'expected_post_id': None, 'votes': {'201': {'emoji': '⭐', 'is_super': True}, '202': None}}}
-    with patch('attu_server.api.admin.config_routes.ConfigRepository', return_value=repo):
-        response = client.patch('/api/admin/guilds/test-guild/config/ccboard.migration_overrides', json={'value': changes}, headers=auth)
-    assert response.status_code == 200
-    assert response.json()['value'] == changes
-    repo.update_guild_field.assert_awaited_once_with(111, 'ccboard.migration_overrides', changes)
-    mock_bridge.invalidate_guild_cache.assert_awaited_once_with(111)
-    mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)
 
 
 @pytest.mark.parametrize('names', [{'abc': 'User'}, {'123': 123}, {'123': ''}, {'123': '  '}, {'123': 'a\nb'}, {'123': 'x' * 81}, None])

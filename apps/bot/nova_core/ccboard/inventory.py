@@ -10,6 +10,7 @@ import discord
 from nova_core import ccboard
 from nova_core.ccboard.auditor import _LiveReaction, collect_live_reactions
 from nova_core.ccboard.documents import BoardEntryDocument, ReactionDocument
+from nova_core.ccboard.presentation import parse_jump_url
 from nova_core.ccboard.sources import source_channels
 from nova_core.ccboard.watcher import _get_entry_repo, _get_message_repo, _get_reaction_repo, board_header_target
 from nova_core.client import intake
@@ -17,7 +18,6 @@ from nova_core.client.core import bot, config
 from nova_core.client.messages import message_header
 from nova_core.client.util import format_message_link
 from nova_core.config import GuildCCBoard
-from nova_core.starboard.handlers import parse_jump_url
 
 
 _SCAN_SECONDS = 15

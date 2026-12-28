@@ -14,7 +14,7 @@ import structlog
 import tomlkit
 from pydantic import BaseModel, Field, PrivateAttr, StrictBool, ValidationError, model_validator
 
-from attu_models.documents import AccountLinks, BoardBotIDs, BoardDisplayNames, BoardExclusions, BoardOverrides, GregorianCalendar, MessageIntake, NegativeThreshold, StandaloneBotPosts
+from attu_models.documents import AccountLinks, BoardBotIDs, BoardDisplayNames, BoardExclusions, GregorianCalendar, MessageIntake, NegativeThreshold, StandaloneBotPosts
 from attu_models.personalities import Messages, Profile
 from attu_models.wiki import Installation, WikiBinding, WikiSettings
 from nova_core import __config_version__, __schema__
@@ -169,28 +169,15 @@ class GuildEntry(BaseModel):
     role: str
 
 
-class GuildStarboard(BaseModel):
-    enabled: bool = True  # set False to silence the legacy starboard for a guild without removing code
-    channel_id: int = 0  # channel where starboard posts are sent
-    emojis: dict[str, str] = {}  # emoji_str -> hex color (e.g. '⭐' -> '#EEDD20')
-    valid_bots: list[int] = []  # bot IDs allowed to contribute legacy stars
-
-
 class GuildCCBoard(BaseModel):
-    """ccboard config - replacement reaction-board with signed emoji weights and attribution.
-
-    when `enabled` is False, the legacy starboard remains active and ccboard is dormant.
-    on the False -> True transition, the bot reloads the ccboard extension and re-syncs
-    slash commands so the new /stars and /fix ccboard commands take effect.
-    """
+    """reaction board settings with signed emoji weights and attribution."""
 
     display_names: BoardDisplayNames = Field(default_factory=dict)
     account_links: AccountLinks = Field(default_factory=dict)
     shared_credit_bots: BoardBotIDs = Field(default_factory=list)
     standalone_bot_posts: StandaloneBotPosts = Field(default_factory=list)
-    migration_overrides: BoardOverrides = Field(default_factory=dict)
     migration_exclusions: BoardExclusions = Field(default_factory=dict)
-    enabled: bool = False  # feature flag; False keeps the legacy starboard active
+    enabled: bool = False
     channel_id: int = 0  # channel where ccboard posts are sent
     emojis: dict[str, int] = {}  # emoji_str -> signed integer point value (e.g. {'⭐': 1, '💀': -1})
     super_bonus: int = 1  # extra points for a burst/super reaction
@@ -250,7 +237,6 @@ class GuildConfig(BaseModel):
     epoch: GuildEpoch
     roles: GuildRoles
     users: GuildUsers
-    starboard: GuildStarboard = GuildStarboard()
     ccboard: GuildCCBoard = GuildCCBoard()
     gregorian: GregorianCalendar | None = None
     wiki: WikiSettings | None = None
@@ -485,7 +471,7 @@ class NovaConfig:
                 raise ConfigLoadError('invalid bridge configuration (check [bridge] section)')
 
         features_raw = self._raw.get('features', {})
-        self.features_enabled = list(features_raw.get('enabled', []))
+        self.features_enabled = [name for name in features_raw.get('enabled', []) if name != 'nova_core.starboard']
 
         self._get_event('init').set()
 
@@ -690,7 +676,6 @@ class NovaConfig:
                     epoch=GuildEpoch(**doc.epoch),
                     roles=GuildRoles(**doc.roles),
                     users=GuildUsers(**doc.users),
-                    starboard=GuildStarboard(**doc.starboard),
                     ccboard=GuildCCBoard(**doc.ccboard),
                     gregorian=doc.gregorian,
                     wiki=doc.wiki,

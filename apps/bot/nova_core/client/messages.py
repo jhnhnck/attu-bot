@@ -449,7 +449,7 @@ async def _get_message_delete_actor(guild: discord.Guild, author_id: int, channe
     return None
 
 
-async def log_delete(payload: RawMessageDeleteEvent) -> None:  # noqa: PLR0912, PLR0915 - multiple early-exit guard branches for bot/starboard filtering plus inline embed assembly
+async def log_delete(payload: RawMessageDeleteEvent) -> None:  # noqa: PLR0912 - early exits for board posts, bot actions and unavailable message history
     """post a message-deleted embed to the guild's logs channel."""
     if payload.guild_id is None:
         return
@@ -466,14 +466,11 @@ async def log_delete(payload: RawMessageDeleteEvent) -> None:  # noqa: PLR0912, 
     if stored and stored.author.bot:
         return
 
-    # skip known starboard posts (reference still in db - e.g. mod deleted the post)
-    try:
-        from nova_core.starboard.handlers import _get_repo as _get_sb_repo
+    # linked posts can be deleted before their stored message is available
+    from nova_core import ccboard
 
-        if await _get_sb_repo().get_by_starboard_message(payload.message_id) is not None:
-            return
-    except Exception:
-        logger.debug(f'starboard repo not ready for delete check: {payload.message_id}')
+    if ccboard._entry_repo and await ccboard._entry_repo.get_by_starboard_message(payload.message_id):
+        return
 
     # skip bot-deleted starboard posts where the reference was already cleared before the event fired
     if stored is None:
@@ -481,7 +478,7 @@ async def log_delete(payload: RawMessageDeleteEvent) -> None:  # noqa: PLR0912, 
             from nova_core.client.core import config as _config
 
             gc = _config.guild(payload.guild_id)
-            if gc.starboard.channel_id and gc.starboard.channel_id == payload.channel_id:
+            if gc.ccboard.channel_id and gc.ccboard.channel_id == payload.channel_id:
                 return
         except Exception:
             logger.debug(f'guild config not available for starboard channel check: {payload.guild_id}')

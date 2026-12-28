@@ -11,8 +11,6 @@ from discord.utils import time_snowflake
 from nova_core.client import intake, retention
 from nova_core.client.core import bot, config
 from nova_core.client.messages import _get_repo, build_message_doc
-from nova_core.starboard import _starboard_enabled
-from nova_core.starboard.handlers import backfill_message_reactions
 from nova_core.tasks.base import BaseTask
 
 
@@ -100,8 +98,6 @@ class MessageBackfillTask(BaseTask):
                 total_new += count
                 total_channels += 1
                 await self._reconcile_recent_channel(guild_id, channel)
-
-            await self._reconcile_pending_starred_docs(guild_id)
 
         logger.debug(f'backfill complete: {total_new} new messages stored across {total_channels} channels')
 
@@ -193,7 +189,7 @@ class MessageBackfillTask(BaseTask):
         return count
 
     async def _reconcile_message(self, guild_id: int, message: discord.Message, *, refresh_all: bool = True) -> bool:
-        """fetches a single message, persists it, and refreshes starboard reactions."""
+        """store the latest message and reconcile eligible board sources."""
 
         if not intake.allows_message(guild_id, message):
             return False
@@ -202,53 +198,105 @@ class MessageBackfillTask(BaseTask):
             if not intake.allows_message(guild_id, message):
                 return False
             await _get_repo().upsert(doc)
-            if (refresh_all or message.reactions) and _starboard_enabled(guild_id) and intake.allows_message(guild_id, message):
-                await backfill_message_reactions(message, guild_id)
         except Exception:
             logger.exception(f'backfill: failed to reconcile message {message.id} in channel {message.channel.id}')
             return False
+        if config.guild(guild_id).ccboard.enabled:
+            try:
+                await reconcile_board_message(guild_id, message, refresh_all=refresh_all)
+            except Exception:
+                logger.exception(f'backfill: board check failed for message {message.id}')
         return True
 
-    async def _reconcile_pending_starred_docs(self, guild_id: int) -> None:
-        """re-check starred docs with no starboard post; catches stars added during an outage."""
-        from nova_core.starboard.handlers import _get_repo as _get_sb_repo
-        from nova_core.starboard.handlers import _sync_starboard_post, backfill_message_reactions
 
-        try:
-            guild_config = config.guild(guild_id)
-            if not _starboard_enabled(guild_id):
-                return
-            sb_repo = _get_sb_repo()
-            pending = await sb_repo.get_all_pending(guild_id)
-        except Exception as err:
-            logger.warning(f'backfill: could not fetch pending starred docs for guild {guild_id}: {err}')
+async def reconcile_board_message(guild_id: int, message: discord.Message, *, refresh_all: bool = True) -> None:
+    """discover originals and check tracked votes without forcing an unchanged edit."""
+    from nova_core import ccboard
+    from nova_core.ccboard import guards
+    from nova_core.ccboard.reconcile import reconcile_link
+    from nova_core.client.util import format_message_link
+
+    if guild_id in guards.running or not intake.allows_message(guild_id, message):
+        return
+    cfg = config.guild(guild_id).ccboard
+    if not cfg.enabled or not cfg.emojis or ccboard._entry_repo is None or ccboard._reaction_repo is None:
+        return
+    candidate = any(str(reaction.emoji) in cfg.emojis for reaction in message.reactions)
+    if not candidate:
+        if not refresh_all:
             return
-
-        if not pending:
+        # an empty reaction list can mean the last vote was removed while offline
+        repo = ccboard._entry_repo
+        if not await repo.get(message.id) and not (message.author.bot and (await repo.get_by_starboard_message(message.id) or await repo.get_by_display_message(message.id))):
             return
+    link = format_message_link(guild_id, message.channel.id, message.id)
+    result = await reconcile_link(message.guild.me, link, dry_run=False, discover=candidate)
+    if result.user_error:
+        logger.debug(f'ccboard: skipped backfill for {message.id} reason={result.user_error}')
 
-        logger.debug(f'backfill: found {len(pending)} pending starred docs for guild {guild_id}')
 
-        for starred_doc in pending:
-            if not _starboard_enabled(guild_id):
+async def board_channels(guild: discord.Guild) -> list[int]:
+    """include readable channels and active threads even before their first board entry."""
+    channels = await message_backfill_task._collect_channels(guild, config.guild(guild.id).channels.logs, guild.me)
+    return [channel.id for channel in channels if intake.allows_channel(guild.id, channel)]
+
+
+class BoardScanTask(BaseTask):
+    """rotate through recent channel history, independently of the message archive cursor."""
+
+    name = 'CCBoardScan'
+    interval = timedelta(minutes=1)
+    run_immediately = False
+
+    def __init__(self):
+        super().__init__()
+        self.pending: dict[int, list[tuple[int, int]]] = {}
+
+    async def on_start(self) -> None:
+        await config.wait_for_load()
+        await bot.wait_until_ready()
+
+    async def run(self) -> None:
+        for guild_id in list(config.valid_guilds):
+            if not intake.enabled(guild_id) or not config.guild(guild_id).ccboard.enabled:
+                self.pending.pop(guild_id, None)
+                continue
+            guild = bot.get_guild(guild_id)
+            if not guild or not guild.me:
+                continue
+            try:
+                await self.scan_page(guild)
+            except Exception:
+                logger.exception(f'[{guild!s}] ccboard history scan failed')
+
+    async def scan_page(self, guild: discord.Guild) -> None:
+        queue = self.pending.setdefault(guild.id, [])
+        if not queue:
+            before = time_snowflake(datetime.now(UTC))
+            queue.extend((channel_id, before) for channel_id in await board_channels(guild))
+        if not queue:
+            return
+        channel_id, before = queue.pop(0)
+        channel = bot.get_channel(channel_id)
+        if not intake.allows_channel(guild.id, channel):
+            return
+        since = max(datetime.now(UTC) - timedelta(days=30), datetime.fromtimestamp(retention.cutoff(guild.id), tz=UTC))
+        after = time_snowflake(since)
+        if before <= after:
+            return
+        page = [message async for message in channel.history(limit=100, before=Object(id=before), after=Object(id=after), oldest_first=False)]
+        if len(page) == 100:
+            queue.append((channel_id, page[-1].id))
+        for message in page:
+            if not intake.allows_channel(guild.id, channel):
                 return
             try:
-                channel = bot.get_channel(starred_doc.channel_id)
-                if not intake.allows_channel(guild_id, channel):
-                    continue
-                fresh_msg = await channel.fetch_message(starred_doc.message_id)  # type: ignore[union-attr]
-                if not intake.allows_message(guild_id, fresh_msg):
-                    continue
-                await backfill_message_reactions(fresh_msg, guild_id)
-                updated = await sb_repo.get(starred_doc.message_id)
-                if updated and _starboard_enabled(guild_id) and intake.allows_message(guild_id, fresh_msg):
-                    await _sync_starboard_post(guild_id, updated, guild_config)
-            except discord.NotFound:
-                await sb_repo.mark_source_deleted(starred_doc.message_id)
-                logger.info(f'backfill: marked starred doc {starred_doc.message_id} as stale (original message deleted)')
-            except Exception as err:
-                logger.warning(f'backfill: failed to reconcile pending starred doc {starred_doc.message_id}: {err}')
+                await reconcile_board_message(guild.id, message)
+            except Exception:
+                logger.exception(f'[{guild!s}] ccboard history check failed for message {message.id}')
 
+
+board_scan_task = BoardScanTask()
 
 # singleton instance for registration
 message_backfill_task = MessageBackfillTask()

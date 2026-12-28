@@ -106,11 +106,11 @@ class DuplicateReview:
 
 
 async def review_duplicates(guild: GuildConfig, bot_id: int) -> DuplicateReview:
-    from nova_core.ccboard import migration
+    from nova_core.ccboard import watcher
 
-    rows = await migration._get_entry_repo().duplicate_audit_rows(guild.id)
+    rows = await watcher._get_entry_repo().duplicate_audit_rows(guild.id)
     parents = _duplicate_targets(rows, guild.id, bot_id)
-    votes = await migration._get_reaction_repo().guild_votes(guild.id) if parents else {}
+    votes = await watcher._get_reaction_repo().guild_votes(guild.id) if parents else {}
     cfg = guild.ccboard
     reviewed = {key: (rows[key], votes.get(key, {})) for key in parents.keys() | set(parents.values())}
     data = (guild.id, bot_id, cfg.channel_id, cfg.account_links, cfg.emojis, cfg.super_bonus, cfg.migration_exclusions, parents, reviewed)
@@ -491,12 +491,12 @@ class AuditorTask:
 
     async def discover_page(self, guild: GuildConfig, channel_id: int, *, after: int, before: int, dry_run: bool, stats: dict[str, int]) -> int | None:
         """scan one history page, returning the exclusive cursor for the next page."""
-        from nova_core.ccboard import migration
+        from nova_core.ccboard import guards, watcher
         from nova_core.ccboard.watcher import _ensure_entry, _recompute_and_mark, is_board_output
 
         bot = _get_bot()
         cfg = guild.ccboard
-        entries = migration._get_entry_repo()
+        entries = watcher._get_entry_repo()
         page_size = 100
         try:
             channel = bot.get_channel(channel_id) or await bot.fetch_channel(channel_id)
@@ -528,7 +528,7 @@ class AuditorTask:
                 if dry_run:
                     stats['would_create'] += 1
                     continue
-                migration._check_board_settings(guild)
+                guards.check_board_settings(guild)
                 now = int(time.time())
                 entry = await _ensure_entry(
                     real_message_id=message.id,

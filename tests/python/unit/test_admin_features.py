@@ -102,17 +102,17 @@ def test_enable_feature_db_write(client, sample_doc):
     update_calls = []
     mock_repo = _make_repo_mock(sample_doc, update_calls=update_calls)
     with patch('attu_server.api.admin.features.ConfigRepository', return_value=mock_repo):
-        r = client.post('/api/admin/guilds/test-guild/features/starboard/enable', headers=auth)
+        r = client.post('/api/admin/guilds/test-guild/features/ccboard/enable', headers=auth)
     assert r.status_code == 200
-    assert r.json() == {'feature': 'starboard', 'enabled': True}
-    assert update_calls == [(111, 'starboard.enabled', True)]
+    assert r.json() == {'feature': 'ccboard', 'enabled': True}
+    assert update_calls == [(111, 'ccboard.enabled', True)]
 
 
 def test_enable_feature_bridge_calls(client, sample_doc, mock_bridge):
     """enable calls bridge.invalidate_guild_cache and bridge.trigger_reload after the db write."""
     mock_repo = _make_repo_mock(sample_doc)
     with patch('attu_server.api.admin.features.ConfigRepository', return_value=mock_repo):
-        r = client.post('/api/admin/guilds/test-guild/features/starboard/enable', headers=auth)
+        r = client.post('/api/admin/guilds/test-guild/features/ccboard/enable', headers=auth)
     assert r.status_code == 200
     mock_bridge.invalidate_guild_cache.assert_awaited_once_with(111)
     mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)
@@ -143,7 +143,7 @@ def test_feature_enable_404_unknown_guild(client, sample_doc):
     """unknown guild slug returns 404 before any db or bridge calls."""
     mock_repo = _make_repo_mock(sample_doc)
     with patch('attu_server.api.admin.features.ConfigRepository', return_value=mock_repo):
-        r = client.post('/api/admin/guilds/no-such-guild/features/starboard/enable', headers=auth)
+        r = client.post('/api/admin/guilds/no-such-guild/features/ccboard/enable', headers=auth)
     assert r.status_code == 404
 
 
@@ -151,7 +151,7 @@ def test_feature_enable_404_no_guild_config(client, mock_bridge):
     """guild in config but no doc in db returns 404."""
     mock_repo = _make_repo_mock(None)
     with patch('attu_server.api.admin.features.ConfigRepository', return_value=mock_repo):
-        r = client.post('/api/admin/guilds/test-guild/features/starboard/enable', headers=auth)
+        r = client.post('/api/admin/guilds/test-guild/features/ccboard/enable', headers=auth)
     assert r.status_code == 404
 
 
@@ -159,7 +159,7 @@ def test_feature_toggle_401_without_key(client, sample_doc):
     """feature endpoints require a valid bearer token."""
     mock_repo = _make_repo_mock(sample_doc)
     with patch('attu_server.api.admin.features.ConfigRepository', return_value=mock_repo):
-        r = client.post('/api/admin/guilds/test-guild/features/starboard/enable')
+        r = client.post('/api/admin/guilds/test-guild/features/ccboard/enable')
     assert r.status_code == 401
 
 
@@ -172,3 +172,8 @@ def test_year_lookup_feature_default_and_toggle(client, sample_doc, mock_bridge)
     repo.update_guild_field.assert_awaited_once_with(111, 'year_lookup', False)
     mock_bridge.trigger_reload.assert_awaited_once_with('guild', 111)
     mock_bridge.invalidate_guild_cache.assert_awaited_once_with(111)
+
+
+def test_retired_board_toggle_is_unavailable(client):
+    result = client.post('/api/admin/guilds/test-guild/features/starboard/enable', headers=auth)
+    assert result.status_code == 400

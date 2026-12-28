@@ -34,7 +34,6 @@ def configured_targets(cfg: GuildConfig, *, primary: bool, emoji_host: bool) -> 
         activity=target(channels.activity),
         eggs=target(channels.eggs) if primary and cfg.eggs is not False else None,
         ccboard=target(cfg.ccboard.channel_id) if cfg.ccboard.enabled else None,
-        starboard=target(cfg.starboard.channel_id) if primary and cfg.starboard.enabled and not cfg.ccboard.enabled else None,
         bot_color=target(roles.bot_color),
         excluded=cfg.intake.excluded if cfg.intake else [],
         emoji_host=emoji_host,
@@ -122,7 +121,6 @@ class GuildAudit:
         self.channel('year links', t.year_links, 'read_message_history', 'send_messages')
         self.channel('wiki reactions', t.activity, 'read_message_history', 'add_reactions', 'external_emojis')
         self.channel('ccboard', t.ccboard, 'read_message_history', 'send_messages', 'embed_links', 'attach_files')
-        self.channel('starboard', t.starboard, 'read_message_history', 'send_messages', 'embed_links')
         if t.eggs:
             self.channel('eggs', t.eggs, 'send_messages', 'create_public_threads', 'send_messages_in_threads', 'read_message_history', 'manage_messages', *(() if t.emoji_host else ('external_emojis',)))
         else:
@@ -158,7 +156,7 @@ class GuildAudit:
                 self.record('history', target, 'skipped', 'excluded from storage')
                 continue
             self.channel('history', target, 'read_message_history')
-            if (t.ccboard or t.starboard) and target not in {t.ccboard, t.starboard}:
+            if t.ccboard and target != t.ccboard:
                 self.channel('board reaction cleanup', target, 'manage_messages')
 
 
@@ -183,11 +181,8 @@ async def audit_permissions(guild: discord.Guild, targets: PermissionTargets, *,
         audit.record('inventory', targets.guild_id, 'unknown', 'active thread inventory unavailable')
         threads = guild.threads
     audit.channels.update({str(thread.id): thread for thread in threads})
-    if current_config:
-        if current_config.ccboard.enabled and not targets.ccboard:
-            audit.record('ccboard', targets.guild_id, 'missing', 'configure the board channel')
-        elif not current_config.ccboard.enabled and current_config.starboard.enabled and not targets.starboard:
-            audit.record('starboard', targets.guild_id, 'missing', 'configure the board channel')
+    if current_config and current_config.ccboard.enabled and not targets.ccboard:
+        audit.record('ccboard', targets.guild_id, 'missing', 'configure the board channel')
     audit.destinations()
     audit.sources()
     return audit.report()

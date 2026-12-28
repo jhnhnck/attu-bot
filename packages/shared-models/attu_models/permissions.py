@@ -26,7 +26,6 @@ class PermissionTargets(BaseModel):
     activity: Snowflake | None = None
     eggs: Snowflake | None = None
     ccboard: Snowflake | None = None
-    starboard: Snowflake | None = None
     bot_color: Snowflake | None = None
     emoji_host: bool = False
     rotate_icon: bool = False

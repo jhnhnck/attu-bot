@@ -23,7 +23,6 @@ _FEATURE_FIELDS: dict[str, str] = {
     'eggs': 'eggs',
     'year_lookup': 'year_lookup',
     'ccboard': 'ccboard.enabled',
-    'starboard': 'starboard.enabled',
 }
 
 # default enabled state when the field is absent from the document
@@ -33,7 +32,6 @@ _FEATURE_DEFAULTS: dict[str, bool] = {
     'eggs': False,
     'year_lookup': False,
     'ccboard': False,
-    'starboard': True,
 }
 
 
@@ -62,7 +60,7 @@ async def _toggle_feature(
     if doc is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='guild config not found')
 
-    if enabled and feature in {'eggs', 'starboard'} and slug_map[slug]['role'] != 'primary':
+    if enabled and feature == 'eggs' and slug_map[slug]['role'] != 'primary':
         raise HTTPException(status_code=422, detail='feature requires the primary guild')
     await repo.update_guild_field(guild_id, _FEATURE_FIELDS[feature], enabled)
     await bridge.invalidate_guild_cache(guild_id)
@@ -94,7 +92,7 @@ async def list_features(
         enabled = subdoc.get('enabled', default) if isinstance(subdoc, dict) else default
         if name in {'year_lookup', 'eggs', 'rotate_icon', 'rotate_logo_emoji'}:
             enabled = subdoc if subdoc is not None else slug_map[slug]['role'] == 'primary'
-        if name in {'eggs', 'starboard'} and slug_map[slug]['role'] != 'primary':
+        if name == 'eggs' and slug_map[slug]['role'] != 'primary':
             enabled = False
         features.append({'name': name, 'enabled': bool(enabled)})
 

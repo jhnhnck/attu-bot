@@ -16,7 +16,7 @@ For edits, switch to `trunk` inside `docs/` and pull with `--ff-only` before mak
 
 - tracks in-universe time and automates year transitions: announcements, channel name updates, wiki edits
 - retrieves year info and links to specific years in lore channels
-- starboard and ccboard reaction boards, message backfill, and moderation logging
+- the CCBoard reaction board, message backfill, and moderation logging
 - egg collection game with rarity-based hatching, trading, and leaderboards
 - reminders for in-universe dates
 - FamilyEcho family tree links and family tree editor account linking
@@ -60,10 +60,10 @@ Use `profile list`, `profile preview playground` and `profile compare playground
   - **/eggs leaderboard collected**: top collectors by most complete set
 
 - **/stars**: starboard browsing and leaderboards
-  - **/stars random**: shows a random message with a CCBoard post (legacy Starboard uses 2 or more stars)
-  - **/stars lost**: shows a random tracked message without a CCBoard post (legacy Starboard uses exactly 1 star)
+  - **/stars random**: shows a random message with a CCBoard post
+  - **/stars lost**: shows a random tracked message without a CCBoard post
   - **/stars find \<message_link\>** returns the board link, reconciles votes across known copies and queues a refresh (primary admin only)
-  - **/stars blame \<message_link\>** privately lists tracked CCBoard reactions by value, with source links, voters and tracked times
+  - **/stars blame \<message_link\>** publicly lists tracked CCBoard reactions by value, with labeled source links, voters and tracked times
   - **/stars leaderboard most-stars**: top users by total stars received
   - **/stars leaderboard most-starred**: top users by number of messages on the starboard
   - **/stars leaderboard most-given**: top users by total stars given
@@ -105,7 +105,7 @@ repair and diagnostic operations are no longer slash commands. they live on attu
 |---|---|
 | guilds | list guilds, channels, roles; read and patch per-guild config keys; enable or disable features |
 | reload | guild, theme, or system reload signals |
-| ops | retention inventory (`POST /api/admin/ops/{slug}/retention`), guild permission audit (`POST /api/admin/ops/{slug}/permissions`), message backfill (channel or guild), [ccboard conversion](/jhn/doom-bot/-/wikis/features/ccboard#starboard-cutover) (`POST /api/admin/ops/{slug}/ccboard/convert`, `POST /api/admin/ops/{slug}/ccboard/regen-linked` and `POST /api/admin/ops/{slug}/ccboard/status`), background recovery (`POST /api/admin/ops/{slug}/ccboard/recover`), duplicate preview and confirmed removal (`GET` and `POST /api/admin/ops/{slug}/ccboard/duplicates`), live queue counts via `ccboard backlog [--json]` (`GET /api/admin/ops/{slug}/ccboard/backlog`), ccboard regen/purge/cleanup/recount, logo and emoji-sync and year-links triggers, version/scheduler/year-stats/epoch info, message inspection |
+| ops | retention inventory (`POST /api/admin/ops/{slug}/retention`), guild permission audit (`POST /api/admin/ops/{slug}/permissions`), message backfill (channel or guild), [CCBoard maintenance](/jhn/doom-bot/-/wikis/features/ccboard#starboard-cutover) (`POST /api/admin/ops/{slug}/ccboard/regen-linked` and `POST /api/admin/ops/{slug}/ccboard/status`), background recovery (`POST /api/admin/ops/{slug}/ccboard/recover`), duplicate preview and confirmed removal (`GET` and `POST /api/admin/ops/{slug}/ccboard/duplicates`), live queue counts via `ccboard backlog [--json]` (`GET /api/admin/ops/{slug}/ccboard/backlog`), ccboard regen/purge/cleanup/recount, logo and emoji-sync and year-links triggers, version/scheduler/year-stats/epoch info, message inspection |
 
 Production Compose publishes the API at `http://127.0.1.6:8080` on the host. Use that address as the local forwarding target.
 

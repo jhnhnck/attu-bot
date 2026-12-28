@@ -41,7 +41,7 @@ def _owned_id(raw: Any, items: dict[str, dict[str, Any]], *, allow_zero: bool = 
 
 async def _resolve_snowflake(key: str, raw_value: Any, guild_id: int, bridge: BridgeClient) -> Any:
     section, _, terminal = key.partition('.')
-    if key == section and section in {'channels', 'roles', 'ccboard', 'starboard'}:
+    if key == section and section in {'channels', 'roles', 'ccboard'}:
         if not isinstance(raw_value, dict):
             raise HTTPException(status_code=422, detail='expected a configuration object')
         return {field: await _resolve_snowflake(f'{section}.{field}', value, guild_id, bridge) for field, value in raw_value.items()}
@@ -68,6 +68,8 @@ def _traverse(doc: GuildConfigDocument, segments: list[str]) -> Any:
     note: GuildConfigDocument sub-fields (channels, epoch, roles, etc.) are all plain
     dicts, so model_fields validation only binds at depth 1 (the top-level document).
     """
+    if segments[:2] == ['ccboard', 'migration_overrides']:
+        raise HTTPException(status_code=422, detail='board conversion has been retired')
     current: Any = doc
     for seg in segments:
         if isinstance(current, BaseModel):
@@ -245,16 +247,11 @@ async def patch_guild_config(
 
 
 def _validate_patch(doc_data: dict, key: str, *, primary: bool) -> None:
-    if not primary:
-        if key == 'eggs' and doc_data['eggs'] is True:
-            raise HTTPException(status_code=422, detail='eggs require the primary guild')
-        if key.partition('.')[0] == 'starboard' and isinstance(doc_data['starboard'], dict) and doc_data['starboard'].get('enabled'):
-            raise HTTPException(status_code=422, detail='starboard requires the primary guild')
+    if not primary and key == 'eggs' and doc_data['eggs'] is True:
+        raise HTTPException(status_code=422, detail='eggs require the primary guild')
     try:
         GuildConfigDocument.model_validate(doc_data)
     except ValidationError as exc:
-        if key.startswith('ccboard.migration_overrides'):
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='invalid ccboard.migration_overrides, use string IDs, expected_post_id and a correction or a direct merge') from exc
         if key.startswith('ccboard.display_names'):
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='ccboard.display_names must map user ID strings to nonblank single-line names up to 80 characters') from exc
         if key.startswith('ccboard.account_links'):
@@ -262,5 +259,5 @@ def _validate_patch(doc_data: dict, key: str, *, primary: bool) -> None:
         if key == 'ccboard.negative_threshold':
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='ccboard.negative_threshold must be a negative integer or null') from exc
         if any(error['loc'][:1] == ('ccboard',) for error in exc.errors()):
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='invalid ccboard configuration, check display_names, account_links, negative_threshold, migration_overrides, migration_exclusions, shared_credit_bots and standalone_bot_posts') from exc
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='invalid ccboard configuration, check display_names, account_links, negative_threshold, migration_exclusions, shared_credit_bots and standalone_bot_posts') from exc
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail='invalid guild configuration') from exc

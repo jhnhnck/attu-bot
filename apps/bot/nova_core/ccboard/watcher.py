@@ -13,7 +13,6 @@ from nova_core.ccboard.documents import BoardEntryDocument, ReactionDocument
 from nova_core.client import intake, retention
 from nova_core.client.core import config
 from nova_core.config import GuildCCBoard
-from nova_core.starboard.repositories import StarboardRepository
 
 
 logger = structlog.stdlib.get_logger(__name__)
@@ -92,24 +91,7 @@ async def _resolve_reply_snapshot(snapshot: MessageDocument, guild_id: int) -> M
     return await _fetch_message_from_discord(snapshot.refs.reply_to, snapshot.channel_id, guild_id)
 
 
-async def _legacy_display_source(reply: MessageDocument, legacy: StarboardRepository) -> int | None:
-    """older /stars results can lack refs.starboard_post. verify the bot and the linked record."""
-    from nova_core.client.core import bot
-    from nova_core.starboard.handlers import parse_jump_url, parse_starboard_content
-
-    if not bot.user or reply.author.id != bot.user.id:
-        return None
-    counts, url = parse_starboard_content(reply.content.text)
-    target = parse_jump_url(url) if counts and url and reply.content.text.endswith(f' | {url}') else None
-    if not target or target[0] != reply.guild_id:
-        return None
-    record = await legacy.get(target[2])
-    if record and (record.guild_id, record.channel_id, record.message_id) == target:
-        return record.message_id
-    return None
-
-
-async def board_reply_context(snapshot: MessageDocument, reply: MessageDocument | None, *, legacy: StarboardRepository | None = None) -> MessageDocument | None:
+async def board_reply_context(snapshot: MessageDocument, reply: MessageDocument | None) -> MessageDocument | None:
     """quote the original behind a board post or /stars display without changing vote attribution."""
     if snapshot.content.forwarded or not snapshot.refs.reply_to or (reply and reply.guild_id != snapshot.guild_id):
         return None
@@ -118,12 +100,6 @@ async def board_reply_context(snapshot: MessageDocument, reply: MessageDocument 
 
     target = snapshot.refs.reply_to
     original_id = reply.refs.starboard_post if reply else None
-    if not original_id and legacy is not None:
-        record = await legacy.get_by_starboard_message(target)
-        if record and record.guild_id == snapshot.guild_id:
-            original_id = record.message_id
-        elif reply:
-            original_id = await _legacy_display_source(reply, legacy)
 
     entries = _get_entry_repo()
     if original_id:

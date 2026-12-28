@@ -37,9 +37,6 @@ class ReactionRepository:
     def __init__(self, db: AsyncDatabase):
         self.db = db
 
-    async def has_guild_data(self, guild_id: int) -> bool:
-        return await self.db[self.COLLECTION].find_one({'guild_id': guild_id}, {'_id': 1}) is not None
-
     async def init_indexes(self):
         # natural primary key; one vote per (message, user) at the db level
         await self.db[self.COLLECTION].create_index([('message_id', ASCENDING), ('user_id', ASCENDING)], unique=True)
@@ -177,9 +174,6 @@ class EntryRepository:
 
     def __init__(self, db: AsyncDatabase):
         self.db = db
-
-    async def has_guild_data(self, guild_id: int) -> bool:
-        return await self.db[self.COLLECTION].find_one({'guild_id': guild_id}, {'_id': 1}) is not None
 
     async def init_indexes(self):
         await self.db[self.COLLECTION].create_index('message_id', unique=True)
@@ -458,25 +452,11 @@ class EntryRepository:
 
 
 class MaintenanceRepository:
-    """one durable checkpoint per guild, shared by conversion, linked edits and recovery."""
+    """one durable checkpoint per guild, shared by linked edits and recovery."""
 
     def __init__(self, db: AsyncDatabase):
         self.db = db
         self.collection = db['ccboard_maintenance']
-
-    async def imported_entries(self, guild_id: int) -> dict[int, dict]:
-        fields = ('message_id', 'author_id', 'effective_author_id', 'starboard_message_id', 'net_points', 'positive_points', 'is_dirty')
-        cursor = self.db[EntryRepository.COLLECTION].find({'guild_id': guild_id}, dict.fromkeys(fields, 1))
-        return {row['message_id']: row async for row in cursor}
-
-    async def imported_votes(self, guild_id: int) -> dict[int, dict[int, tuple[str, int, bool]]]:
-        fields = ('message_id', 'user_id', 'emoji_str', 'point_value', 'is_super', 'removed')
-        cursor = self.db[ReactionRepository.COLLECTION].find({'guild_id': guild_id}, dict.fromkeys(fields, 1))
-        result = {}
-        async for row in cursor:
-            emoji = '' if row['removed'] else row['emoji_str']
-            result.setdefault(row['message_id'], {})[row['user_id']] = (emoji, row['point_value'], row['is_super'])
-        return result
 
     async def load(self, guild_id: int) -> dict | None:
         return await self.collection.find_one({'_id': guild_id})
