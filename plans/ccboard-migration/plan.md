@@ -71,7 +71,7 @@ before removing the package, move rendering and jump-link parsing used by `ccboa
 | 0 - preview and conversion controls | closed in 68f3d78 |
 | 1 - rehearsal | offline rehearsal passed, controlled Discord check unverified |
 | 2 - cutover and observation | Attu converted and Playground enabled, remaining observation waived |
-| 3 - retire legacy starboard | in progress |
+| 3 - retire legacy starboard | closed locally in `5ff084e` |
 
 ## historical observation checklist - 2026-12-24
 
@@ -88,3 +88,7 @@ see the [operator results](log.md#attu-project) for counts and exceptions. produ
 - [x] Playground intake enabled with all eight exclusions and `30/90` retention confirmed by readback
 - [ ] verify a permitted Playground post and its reactions. confirm excluded channels stay out of storage and the board
 - [ ] record the observation period and final feature state for both guilds. check for recurring duplicates or unresolved edits before retiring legacy code
+
+## 2026-12-28 release readiness
+
+Ship. Local trunk includes implementation `5ff084e` and Wiki `130afd2`. No open blockers. Historical data remains in place. Production observation and Discord checks were waived. Publication and deployment remain pending. Publish the Wiki first when authorized.
