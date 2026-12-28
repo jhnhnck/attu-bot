@@ -52,3 +52,7 @@ Starting on feature/stars-find-blame in .worktrees/stars-find-blame. Scope and e
 - Review yes. The linked account tie can select a negative reaction even when its positive counterpart appears first. Sharing the scorer's winner selection keeps the display consistent. Coverage includes self votes, removed rows, missing locations and time, mismatched totals, unknown and disabled responses. No open phase defects.
 
 Phase 3 closed locally in `5db31ac` with Wiki `a750615`. Landing, publishing, deployment and live checks remain pending.
+
+## 2026-12-28 - local landing
+
+Fast-forwarded trunk to `99871ef` and Wiki trunk to `a750615`. Verified both commits by ancestry and confirmed the submodule pointer matches. Publication, deployment and live verification remain pending.

@@ -68,4 +68,4 @@ Record local verification, commit, landing and operator results separately. No s
 
 ## 2026-12-28 readiness
 
-Ship. All four phases passed local verification. No feature blockers or deferred fixes. Offline tests cover Discord interactions through fixtures. Live operator verification remains unperformed. The branch is unmerged and unpublished. Publish the Wiki before sharing the parent commit once authorized.
+Ship. All four phases passed local verification. No feature blockers or deferred fixes. Offline tests cover Discord interactions through fixtures. Live operator verification remains unperformed. Local trunk includes the feature and Wiki commits. Both remain unpublished. Publish the Wiki before sharing the parent commit once authorized.
