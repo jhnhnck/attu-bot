@@ -3,7 +3,6 @@
 
 import mimetypes
 import re
-from datetime import datetime
 from pathlib import Path
 
 import discord
@@ -31,43 +30,32 @@ def _looks_like_image_url(url: str) -> bool:
     return ext in _IMAGE_EXTENSIONS
 
 
-def _should_merge_stored_embed(stored: dict) -> bool:
-    if not stored.get('description'):
-        return False
-    if stored.get('title') or stored.get('fields') or stored.get('author_name') or stored.get('footer_text'):  # noqa: SIM103 - multi-condition early return is more readable than a negated compound expression
-        return False
-    return True
+def _hydrate_stored_embed(stored: dict, *, main: discord.Embed | None = None) -> discord.Embed:
+    """keep board attribution when the stored embed supplies the message body."""
+    title = stored.get('title') or ''
+    description = stored.get('description') or ''
+    if main is None:
+        embed = discord.Embed(color=stored.get('color'), title=title or None, description=description or None, url=stored.get('url'))
+        if stored.get('author_name'):
+            embed.set_author(name=stored['author_name'], url=stored.get('author_url'), icon_url=stored.get('author_icon_url'))
+    else:
+        embed = main
+        heading = title or stored.get('author_name')
+        body = f'# {heading}\n{description}'.rstrip() if heading else description
+        embed.description = body[:4095] + '…' if len(body) > 4096 else body or None
+        if not embed.url and stored.get('url'):
+            embed.url = stored['url']
 
-
-def _hydrate_stored_embed(stored: dict) -> discord.Embed:
-    color = stored.get('color')
-    embed = discord.Embed(color=color)
-    if stored.get('title'):
-        embed.title = stored['title']
-    if stored.get('description'):
-        embed.description = stored['description']
-    if stored.get('url'):
-        embed.url = stored['url']
-    image_url = stored.get('image_url') or stored.get('video_url') or stored.get('thumbnail_url')
-    if image_url:
-        embed.set_image(url=image_url)
-    if stored.get('fields'):
-        for field in stored['fields']:
-            embed.add_field(name=field['name'], value=field['value'], inline=field.get('inline', False))
-    if stored.get('footer_text'):
-        embed.set_footer(text=stored['footer_text'], icon_url=stored.get('footer_icon_url'))
-    if stored.get('author_name'):
-        embed.set_author(
-            name=stored['author_name'],
-            url=stored.get('author_url'),
-            icon_url=stored.get('author_icon_url'),
-        )
-    timestamp = stored.get('timestamp')
-    if timestamp:
-        try:  # noqa: SIM105 - inline try/except is clearer than contextlib.suppress for a single-line value assignment
-            embed.timestamp = datetime.fromisoformat(timestamp)
-        except ValueError:
-            pass
+    image = stored.get('image_url') or stored.get('video_url')
+    thumbnail = stored.get('thumbnail_url')
+    if thumbnail and (main is not None or image):
+        embed.set_thumbnail(url=thumbnail)
+    elif thumbnail:
+        image = thumbnail
+    if image and not embed.image:
+        embed.set_image(url=image)
+    for field in stored.get('fields') or []:
+        embed.add_field(name=field['name'], value=field['value'], inline=field.get('inline', False))
     return embed
 
 

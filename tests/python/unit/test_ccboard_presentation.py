@@ -3,7 +3,7 @@
 
 from datetime import UTC, datetime
 
-from nova_core.ccboard.presentation import _hydrate_stored_embed, _is_image, _looks_like_image_url, _parse_color, _should_merge_stored_embed, parse_jump_url
+from nova_core.ccboard.presentation import _hydrate_stored_embed, _is_image, _looks_like_image_url, _parse_color, parse_jump_url
 
 
 guild, channel, message = 1, 2, 3
@@ -53,17 +53,7 @@ def test_looks_like_image_url_false_without_ext():
     assert not _looks_like_image_url('https://cdn.example.com/file?size=1')
 
 
-def test_should_merge_stored_embed_description_only():
-    stored = {'description': 'preview', 'image_url': 'https://cdn.example.com/1.png'}
-    assert _should_merge_stored_embed(stored)
-
-
-def test_should_not_merge_when_title_present():
-    stored = {'description': 'preview', 'title': 'Title'}
-    assert not _should_merge_stored_embed(stored)
-
-
-def test_hydrate_stored_embed_populates_all_fields():
+def test_hydrate_stored_embed_omits_source_footer():
     stored = {
         'title': 'Title',
         'description': 'desc',
@@ -85,5 +75,6 @@ def test_hydrate_stored_embed_populates_all_fields():
     assert embed.color.value == 0xFF00FF
     assert embed.image.url == 'https://example.com/img.png'
     assert embed.fields[0].name == 'Field'
-    assert embed.footer.text == 'Footer'
+    assert not embed.footer
+    assert not embed.timestamp
     assert embed.author.name == 'Author'

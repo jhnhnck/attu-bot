@@ -15,7 +15,6 @@ from nova_core.ccboard.presentation import (
     _hydrate_stored_embed,
     _is_image,
     _parse_color,
-    _should_merge_stored_embed,
 )
 from nova_core.client.util import format_message_link
 from nova_core.config import GuildCCBoard
@@ -133,8 +132,8 @@ def rule_base(entry: BoardEntryDocument, config: GuildCCBoard, state: _State) ->
 
 
 def _ensure_description(embed: discord.Embed, *, has_media: bool = False) -> None:
-    if not (embed.description or '').strip():
-        embed.description = '*no content*' if embed.image or has_media else '*idk, see original message*'
+    if not (embed.description or '').strip() and not embed.fields and not embed.thumbnail and not embed.image:
+        embed.description = '*no content*' if has_media else '*idk, see original message*'
 
 
 def _winning_answer(fields: dict) -> str:
@@ -255,40 +254,29 @@ def rule_extra_images(entry: BoardEntryDocument, config: GuildCCBoard, state: _S
 
 def _has_preview_content(stored: dict) -> bool:
     """discord rejects an embed containing only metadata such as a url or color."""
-    keys = ('title', 'description', 'author_name', 'footer_text', 'image_url', 'video_url', 'thumbnail_url')
+    keys = ('title', 'description', 'author_name', 'image_url', 'video_url', 'thumbnail_url')
     return bool(stored.get('fields')) or any((stored.get(key) or '').strip() for key in keys)
 
 
 def rule_link_previews(entry: BoardEntryDocument, config: GuildCCBoard, state: _State) -> _State:
-    """hydrate stored embed metadata.
-
-    simple previews (description-only or image-only) merge into the main embed;
-    richer ones (with title, fields, author, footer) become extra embeds.
-    """
-    stored_list = entry.snapshot.content.embeds
-    if not stored_list:
-        return state
-
-    has_attachment_image = bool(state.image_attachments)
-    main_text = state.main_embed.description
-    main_has_image = bool(state.main_embed.image and state.main_embed.image.url)
-
-    for stored in stored_list:
-        if not main_text and _render_poll_result(stored, state.main_embed, state.reply_embed):
-            main_text = state.main_embed.description
+    """use the first standalone embed as the body and retain additional previews."""
+    main = state.main_embed
+    needs_body = not main.description
+    for stored in entry.snapshot.content.embeds:
+        if needs_body and _render_poll_result(stored, main, state.reply_embed):
+            needs_body = False
             continue
-        # gif previews are handled in rule_gif so they pick up the gif url, not the png proxy
-        if _looks_like_gif_embed(stored) or not _has_preview_content(stored):
+        if not _has_preview_content(stored):
             continue
-        if not main_text and not main_has_image and _should_merge_stored_embed(stored):
-            # description-only merges land on the main embed
-            if stored.get('description') and not state.main_embed.description:
-                state.main_embed.description = stored['description']
-                main_text = state.main_embed.description
-            stored_image = stored.get('image_url') or stored.get('video_url') or stored.get('thumbnail_url')
-            if stored_image and not has_attachment_image and not main_has_image:
-                state.main_embed.set_image(url=stored_image)
-                main_has_image = True
+        preview = stored
+        if _looks_like_gif_embed(stored):
+            if not needs_body or not any(stored.get(key) for key in ('title', 'description', 'fields', 'author_name')):
+                continue
+            # leave the image slot for rule_gif to select the animated version
+            preview = dict(stored, image_url=None, video_url=None)
+        if needs_body:
+            _hydrate_stored_embed(preview, main=main)
+            needs_body = False
         else:
             state.extra_embeds.append(_hydrate_stored_embed(stored))
     return state

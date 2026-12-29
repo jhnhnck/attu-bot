@@ -462,3 +462,55 @@ def test_tenor_preview_falls_back_to_thumbnail_instead_of_embedding_mp4_as_image
         (main,) = build_embeds(entry, make_config())
         assert main.to_dict()['image']['url'] == thumbnail
         assert main.description == link
+
+
+def test_standalone_embed_preserves_board_header_and_copies_body():
+    import discord
+
+    from nova_core.client.messages import _serialize_embeds
+
+    source = discord.Embed(title='Results', description='Round one', color=123, url='https://example.com/results')
+    source.set_author(name='Original attribution')
+    source.set_footer(text='source footer')
+    source.set_thumbnail(url='https://example.com/thumb.png')
+    source.set_image(url='https://example.com/full.png')
+    source.add_field(name='First', value='One', inline=True)
+    source.add_field(name='Second', value='Two', inline=False)
+    snapshot = make_msg(auth_name='BoardBot', auth_bot=True, embeds=_serialize_embeds([source]))
+    (main,) = build_embeds(make_entry(snapshot=snapshot), make_config())
+    assert main.author.name == 'BoardBot'
+    assert main.author.url == jump_url
+    assert main.timestamp.timestamp() == snapshot.created_at
+    assert main.color != source.color
+    assert not main.title
+    assert not main.footer
+    assert main.description == '# Results\nRound one'
+    assert main.url == source.url
+    assert main.image.url == source.image.url
+    assert main.thumbnail.url == source.thumbnail.url
+    assert main.to_dict()['fields'] == source.to_dict()['fields']
+
+
+def test_fields_only_need_no_placeholder_and_later_embeds_keep_their_content():
+    stored = [{'footer_text': 'ignore'}, {'fields': [{'name': 'Result', 'value': '42'}]}, {'title': 'Next', 'footer_text': 'ignore'}]
+    main, extra = build_embeds(make_entry(snapshot=make_msg(embeds=stored)), make_config())
+    assert not main.description
+    assert main.fields[0].value == '42'
+    assert extra.title == 'Next'
+    assert not extra.footer
+
+
+def test_embed_heading_fits_description_limit():
+    stored = {'title': 'Heading', 'description': 'a' * 4096}
+    (main,) = build_embeds(make_entry(snapshot=make_msg(embeds=[stored])), make_config())
+    assert main.description.startswith('# Heading\n')
+    assert len(main.description) == 4096
+    assert main.description.endswith('…')
+
+
+def test_standalone_animated_embed_keeps_title_and_image():
+    url = 'https://example.com/cat.gif'
+    stored = {'title': 'Cat', 'image_url': url}
+    (main,) = build_embeds(make_entry(snapshot=make_msg(embeds=[stored])), make_config())
+    assert main.description == '# Cat'
+    assert main.image.url == url
