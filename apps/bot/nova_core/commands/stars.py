@@ -60,10 +60,11 @@ async def _show_ccboard_random(ctx: ApplicationContext, guild_id: int, guild_con
         await deliver(entry, cc_cfg, ctx.guild, ctx.interaction.edit_original_response)
     else:
         await deliver(entry, cc_cfg, ctx.guild, ctx.respond)
+    interaction = ctx.interaction
+    if interaction is None:
+        logger.warning('ccboard: could not store /stars display_message_id: missing interaction')
+        return
     try:
-        interaction = ctx.interaction
-        if interaction is None:
-            raise RuntimeError('missing interaction')
         response_msg = await interaction.original_response()
         await entry_repo.append_display_message_id(entry.message_id, response_msg.id, channel_id=response_msg.channel.id)
     except Exception as err:
@@ -135,7 +136,7 @@ async def _find_ccboard(ctx: ApplicationContext, link: str) -> None:
         await ctx.respond("I couldn't finish checking that message", ephemeral=True)
         return
     channel_id = config.guild(ctx.guild.id).ccboard.channel_id
-    private = bool(result.user_error or result.details.get('partial') or not intake.public_source(ctx.guild.id, channel_id))
+    private = bool(result.user_error or result.details.get('partial') or not intake.allows_id(ctx.guild.id, channel_id))
     content = _find_response(result.details, result.user_error)
     if private:
         await ctx.interaction.edit_original_response(content=content, allowed_mentions=discord.AllowedMentions.none())
@@ -321,7 +322,7 @@ async def stars_top_messages(ctx: ApplicationContext):
         return
 
     entries = await entry_repo.leaderboard_top_messages(guild_id, limit=_PAGE_SIZE)
-    entries = [entry for entry in entries if intake.public_source(guild_id, entry.channel_id)]
+    entries = [entry for entry in entries if intake.allows_id(guild_id, entry.channel_id)]
     await _cc_top_messages_embed(ctx, entries, guild_id, 'Top Messages', points_label=guild_config.ccboard.points_label)
 
 

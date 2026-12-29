@@ -80,7 +80,7 @@ def public_source(guild_id: int, channel_id: int) -> bool:
 
 def allows_snapshot(guild_id: int, snapshot: MessageDocument) -> bool:
     # historical forwards have no verifiable origin in the stored document
-    return snapshot.guild_id == guild_id and snapshot.public and not snapshot.content.forwarded and public_source(guild_id, snapshot.channel_id)
+    return snapshot.guild_id == guild_id and not snapshot.content.forwarded and allows_id(guild_id, snapshot.channel_id)
 
 
 def allows_entry(guild_id: int, entry: BoardEntryDocument) -> bool:

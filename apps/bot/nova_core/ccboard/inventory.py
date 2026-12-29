@@ -74,13 +74,12 @@ _FEEDBACK = {
     'location': "the message location doesn't match the board records",
     'timeout': 'the board check timed out, try again',
     'orphan_votes': 'active votes already exist without a board entry',
-    'private': 'the board requires a channel visible to everyone',
     'changed': 'the board records or settings changed during the check, try again',
     'ownership': 'multiple board entries claim the same message',
     'link': "I couldn't verify that message link for this server",
     'disabled': 'ccboard is disabled here',
     'excluded': 'that message is excluded from the board',
-    'snapshot_missing': "I couldn't get a public copy of that message for the board",
+    'snapshot_missing': "I couldn't get a snapshot of that message for the board",
     'author': "I couldn't verify the original author for that board entry",
 }
 
@@ -98,13 +97,7 @@ class UntrackedError(SourceError):
 
 
 def visible(caller: discord.Member, channel_id: int) -> bool:
-    channel = bot.get_channel(channel_id)
-    if not intake.allows_channel(caller.guild.id, channel):
-        return False
-    permissions = channel.permissions_for(caller)
-    if isinstance(channel, discord.Thread) and channel.is_private() and not permissions.manage_threads and not any(member.id == caller.id for member in channel.members):
-        return False
-    return permissions.view_channel and permissions.read_message_history
+    return intake.allows_channel(caller.guild.id, bot.get_channel(channel_id))
 
 
 async def _read(caller: discord.Member, channel_id: int, message_id: int) -> discord.Message:
@@ -225,8 +218,6 @@ async def _resolve(caller: discord.Member, link: str, *, recover: bool = False) 
             raise
         from nova_core.ccboard.watcher import prepare_entry
 
-        if not intake.public_source(guild_id, channel_id):
-            raise SourceError('private') from None
         candidate = await prepare_entry(original_id, channel_id, guild_id, settings, int(time.time()))
         if candidate is None:
             raise SourceError('snapshot_missing') from None

@@ -111,10 +111,11 @@ class TestFindSettled:
         for mid in range(1, 51):
             blocked = _entry(mid)
             blocked.starboard_message_id = 1000 + mid
-            blocked.snapshot.public = False
+            blocked.channel_id = blocked.snapshot.channel_id = guild.channels.logs
             await entry_repo.upsert(blocked)
         for mid in (53, 52, 51):
             candidate = _entry(mid)
+            candidate.snapshot.public = False
             candidate.positive_points = candidate.net_points = 12
             await entry_repo.upsert(candidate)
 
@@ -122,7 +123,7 @@ class TestFindSettled:
         assert [call.args[0].message_id for call in sync.await_args_list] == [51, 52, 53]
         pending = await entry_repo.find_settled(test_guild, now=_now())
         assert [entry.message_id for entry in pending] == list(range(50, 0, -1))
-        blocked.snapshot.public = True
+        blocked.channel_id = blocked.snapshot.channel_id = candidate.channel_id
         await entry_repo.upsert(blocked)
         await task.run()
         assert sync.await_count == 4
@@ -156,7 +157,7 @@ async def test_independent_queue_limits_and_backlog(entry_repo, guild, public_ch
             if mid >= 9:
                 row.starboard_message_id = 2000 - mid
             if mid in (8, 12):
-                row.snapshot.public = False
+                row.channel_id = row.snapshot.channel_id = guild.channels.logs
             if mid == 7:
                 row.last_reaction_at = _now() - 59
             if mid in (4, 6):

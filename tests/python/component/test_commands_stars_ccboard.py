@@ -575,7 +575,7 @@ async def test_inventory_partial_and_forbidden_sources(tracked_sources):
     board = physical[board_post_a]
     board.content = board.content.replace(str(msg_id_a), str(msg_id_c))
     display = physical[msg_id_b]
-    display.channel.permissions_for.side_effect = lambda who: discord.Permissions(view_channel=who != caller, read_message_history=True)
+    display.channel.permissions_for.side_effect = lambda who: discord.Permissions(view_channel=who is not display.guild.me, read_message_history=True)
     result = await inspect_sources(await resolve_target(caller, link), caller)
     assert result.incomplete == {board_post_a, msg_id_b}
     assert set(result.rows) == {msg_id_a}
@@ -907,13 +907,22 @@ async def test_blame_unknown_and_disabled(cc_repos, tracked_sources, mock_ctx_fa
     assert 'unavailable here' in ctx._responses[-1]['args'][0]
 
 
-async def test_find_recovers_six_live_stars_after_purge(cc_repos, tracked_sources, mock_ctx_factory):
+async def test_find_recovers_six_live_stars_after_purge(cc_repos, tracked_sources, mock_ctx_factory, monkeypatch):
     """purge removes the entry but leaves removed reaction rows and live Discord stars."""
+    import discord
+
+    from nova_core.ccboard import inventory
+    from nova_core.client import intake
     from nova_core.client.messages import _get_repo
     from nova_core.commands.stars import stars_blame, stars_find
 
     caller, link, physical = tracked_sources
-    await _get_repo().upsert(_snapshot(msg_id_a))
+    channel = physical[msg_id_a].channel
+    channel.permissions_for.side_effect = lambda who: discord.Permissions(view_channel=who is channel.guild.me, read_message_history=True)
+    monkeypatch.setattr(intake.bot, 'get_channel', inventory.bot.get_channel)
+    doc = _snapshot(msg_id_a)
+    doc.public = False
+    await _get_repo().upsert(doc)
     await cc_repos['entry'].delete(msg_id_a)
     ctx = mock_ctx_factory(guild_id=test_guild)
     ctx.author = caller
@@ -980,6 +989,7 @@ async def test_backfill_discovers_six_stars_then_reconciles_removal(cc_repos, tr
     reaction.count_details.normal = 6
     reaction.users.return_value.__aiter__.return_value = [MagicMock(id=reactor_a + i, bot=False) for i in range(6)]
     doc = _snapshot(msg_id_a)
+    doc.public = False
     if periodic:
         await _get_repo().upsert(doc)
         monkeypatch.setattr(tasks, 'bot', MagicMock(get_channel=lambda _: channel, get_guild=lambda _: original.guild))

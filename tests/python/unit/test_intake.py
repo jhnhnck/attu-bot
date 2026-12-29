@@ -106,10 +106,10 @@ async def test_cached_reply_and_queued_post_rechecked(guild, public_channels, mo
 
     guild.ccboard.enabled = True
     guild.intake = MessageIntake(enabled=True, excluded=['333'])
-    snapshot = MagicMock(guild_id=guild.id, channel_id=444, public=True)
+    snapshot = MagicMock(guild_id=guild.id, channel_id=444, public=False)
     snapshot.content.forwarded = False
     snapshot.refs.reply_to = 777
-    reply = MagicMock(guild_id=guild.id, channel_id=333, public=True)
+    reply = MagicMock(guild_id=guild.id, channel_id=333, public=False)
     reply.content.forwarded = False
     repo = AsyncMock()
     repo.get.return_value = reply

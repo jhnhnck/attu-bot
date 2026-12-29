@@ -128,10 +128,10 @@ async def _remove_reaction_from_discord(channel_id: int, message_id: int, user_i
             channel = await bot.fetch_channel(channel_id)
         message = channel.get_partial_message(message_id)  # type: ignore[union-attr]
         await message.remove_reaction(emoji_str, discord.Object(id=user_id))
-        return True
     except Exception as err:
         logger.debug(f'ccboard: could not remove {emoji_str} from {user_id} on {message_id}: {err}')
         return False
+    return True
 
 
 async def _safe_remove_reaction(channel_id: int, message_id: int, user_id: int, emoji_str: str) -> bool:
@@ -265,7 +265,7 @@ async def _backfill_existing_reactions(
 
 async def prepare_entry(real_message_id: int, real_channel_id: int, guild_id: int, cfg: GuildCCBoard, now: int) -> BoardEntryDocument | None:
     """prepare the same snapshot for discovery and find without importing votes twice."""
-    if cfg.is_excluded(real_message_id) or not intake.public_source(guild_id, real_channel_id):
+    if cfg.is_excluded(real_message_id) or not intake.allows_id(guild_id, real_channel_id):
         return None
     snapshot = await _resolve_snapshot(real_message_id, real_channel_id, guild_id)
     if snapshot is None:
@@ -320,7 +320,7 @@ async def _ensure_entry(
     on first creation, walks discord's reactions and imports them via _backfill_existing_reactions.
     returns None if the snapshot cannot be resolved (deleted message with no db record).
     """
-    if cfg.is_excluded(real_message_id) or not intake.public_source(guild_id, real_channel_id):
+    if cfg.is_excluded(real_message_id) or not intake.allows_id(guild_id, real_channel_id):
         return None
 
     entry_repo = _get_entry_repo()

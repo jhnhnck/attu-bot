@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""tests.unit.test_ccboard_inventory | caller visibility and source inspection boundaries."""
+"""tests.unit.test_ccboard_inventory | bot visibility and source inspection boundaries."""
 
 import asyncio
 from unittest.mock import AsyncMock, MagicMock
@@ -11,14 +11,18 @@ from nova_core.ccboard import inventory
 
 
 @pytest.mark.parametrize(('member', 'manage', 'history', 'visible'), [(True, False, True, True), (False, False, True, False), (False, True, True, True), (True, True, False, False)])
-def test_private_thread_visibility(monkeypatch, member, manage, history, visible):
-    caller = MagicMock(id=123)
+def test_private_thread_visibility(guild, monkeypatch, member, manage, history, visible):
+    caller = MagicMock(id=123, guild=MagicMock(id=guild.id, unavailable=False))
     thread = MagicMock(spec=discord.Thread)
+    thread.guild = caller.guild
+    thread.id = 1
+    thread.parent_id = thread.parent.id = 2
+    thread.parent.guild = thread.guild
+    thread.me = thread.guild.me if member else None
     thread.is_private.return_value = True
-    thread.members = [caller] if member else []
-    thread.permissions_for.return_value = discord.Permissions(view_channel=True, read_message_history=history, manage_threads=manage)
+    thread.members = []
+    thread.permissions_for.side_effect = lambda who: discord.Permissions(view_channel=who is thread.guild.me, read_message_history=history, manage_threads=manage)
     monkeypatch.setattr(inventory.bot, 'get_channel', lambda channel: thread)
-    monkeypatch.setattr(inventory.intake, 'allows_channel', lambda guild, channel: True)
     assert inventory.visible(caller, 1) is visible
 
 
